@@ -27,6 +27,7 @@ import androidx.media3.common.Player
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import androidx.transition.TransitionManager
+import com.google.android.material.card.MaterialCardView
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.slider.Slider
 import com.litho.cairn.R
@@ -1174,10 +1175,11 @@ class PlayerActivity : AppCompatActivity() {
             return
         }
 
-        val miniCoverRect = if (!showingLyrics &&
-            binding.coverCard.visibility == View.VISIBLE &&
-            binding.coverCard.width > 0 &&
-            binding.coverCard.height > 0
+        // Lyrics mode hides the big cover, so its header thumbnail flies back instead.
+        val heroCover = if (showingLyrics) binding.miniHeaderCover else binding.coverCard
+        val miniCoverRect = if (heroCover.visibility == View.VISIBLE &&
+            heroCover.width > 0 &&
+            heroCover.height > 0
         ) {
             CairnMotion.captureReturnMiniCoverRect()
         } else {
@@ -1185,7 +1187,7 @@ class PlayerActivity : AppCompatActivity() {
         }
 
         if (miniCoverRect != null) {
-            animateHeroExit(miniCoverRect)
+            animateHeroExit(heroCover, miniCoverRect)
         } else {
             val endY = binding.playerRoot.height.toFloat()
                 .takeIf { it > 0f } ?: resources.displayMetrics.heightPixels.toFloat()
@@ -1200,21 +1202,28 @@ class PlayerActivity : AppCompatActivity() {
         }
     }
 
-    private fun animateHeroExit(origin: Rect) {
+    private fun animateHeroExit(heroCover: View, origin: Rect) {
         val density = resources.displayMetrics.density
         val startRadiusPx = 4f * density
         val endRadiusPx = 8f * density
         val endElevationPx = 8f * density
+        // Only the big cover card carries a shadow and a radius that must settle onto the mini cover.
+        val coverCard = heroCover as? MaterialCardView
 
-        binding.coverCard.translationX = 0f
-        binding.coverCard.translationY = 0f
-        binding.coverCard.scaleX = 1f
-        binding.coverCard.scaleY = 1f
+        if (heroCover === binding.miniHeaderCover) {
+            // Keep the header cover above the content it flies over on its way down.
+            binding.playerTopBar.translationZ = 16f * density
+        }
 
-        val targetW = binding.coverCard.width.toFloat().coerceAtLeast(1f)
-        val targetH = binding.coverCard.height.toFloat().coerceAtLeast(1f)
+        heroCover.translationX = 0f
+        heroCover.translationY = 0f
+        heroCover.scaleX = 1f
+        heroCover.scaleY = 1f
+
+        val targetW = heroCover.width.toFloat().coerceAtLeast(1f)
+        val targetH = heroCover.height.toFloat().coerceAtLeast(1f)
         val targetLoc = IntArray(2)
-        binding.coverCard.getLocationOnScreen(targetLoc)
+        heroCover.getLocationOnScreen(targetLoc)
         val targetCenterX = targetLoc[0] + targetW / 2f
         val targetCenterY = targetLoc[1] + targetH / 2f
 
@@ -1253,8 +1262,8 @@ class PlayerActivity : AppCompatActivity() {
                 .start()
         }
 
-        binding.coverCard.pivotX = targetW / 2f
-        binding.coverCard.pivotY = targetH / 2f
+        heroCover.pivotX = targetW / 2f
+        heroCover.pivotY = targetH / 2f
         var cancelled = false
         heroAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
             duration = 250L
@@ -1264,13 +1273,15 @@ class PlayerActivity : AppCompatActivity() {
                 val xProgress = t * t
                 val sx = lerp(1f, endScaleX, t)
                 val sy = lerp(1f, endScaleY, t)
-                binding.coverCard.translationX = lerp(0f, deltaX, xProgress)
-                binding.coverCard.translationY = lerp(0f, deltaY, t)
-                binding.coverCard.scaleX = sx
-                binding.coverCard.scaleY = sy
-                val visualEndRadius = (startRadiusPx / sx.coerceAtLeast(0.05f)).coerceAtMost(targetW / 2f)
-                binding.coverCard.radius = lerp(endRadiusPx, visualEndRadius, t)
-                binding.coverCard.cardElevation = lerp(endElevationPx, 0f, t)
+                heroCover.translationX = lerp(0f, deltaX, xProgress)
+                heroCover.translationY = lerp(0f, deltaY, t)
+                heroCover.scaleX = sx
+                heroCover.scaleY = sy
+                if (coverCard != null) {
+                    val visualEndRadius = (startRadiusPx / sx.coerceAtLeast(0.05f)).coerceAtMost(targetW / 2f)
+                    coverCard.radius = lerp(endRadiusPx, visualEndRadius, t)
+                    coverCard.cardElevation = lerp(endElevationPx, 0f, t)
+                }
             }
             doOnCancel { cancelled = true }
             doOnEnd {
@@ -1314,16 +1325,25 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun chromeTransitionViews(includeHiddenCoverDetails: Boolean = false): List<View> {
-        val views = ArrayList<View>(binding.playerContentContainer.childCount + 2)
+        val views = ArrayList<View>(binding.playerContentContainer.childCount + 4)
         for (i in 0 until binding.playerContentContainer.childCount) {
             val child = binding.playerContentContainer.getChildAt(i)
             if (child.id == R.id.centerStage) {
+                if (showingLyrics) {
+                    views.add(binding.lyricsPanel)
+                }
                 if (includeHiddenCoverDetails || binding.coverPanel.visibility == View.VISIBLE) {
                     views.add(binding.coverMetaGroup)
                     if (includeHiddenCoverDetails || binding.waveformView.visibility == View.VISIBLE) {
                         views.add(binding.waveformView)
                     }
                 }
+            } else if (showingLyrics && child.id == R.id.playerTopBar) {
+                // The header cover is the exit hero, so it stays out of the chrome that fades away.
+                views.add(binding.btnCollapsePlayer)
+                views.add(binding.btnMore)
+                views.add(binding.miniHeaderTitle)
+                views.add(binding.miniHeaderArtist)
             } else {
                 views.add(child)
             }
