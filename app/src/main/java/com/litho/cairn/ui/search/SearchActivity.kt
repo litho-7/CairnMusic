@@ -7,6 +7,7 @@ import android.text.TextWatcher
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
+import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -152,12 +153,20 @@ class SearchActivity : AppCompatActivity() {
         searchJob = lifecycleScope.launch {
             if (!immediateOnline) delay(400)
             binding.searchProgress.visibility = View.VISIBLE
-            val onlineMatches = locator.flavorCapabilities.onlineSourceEngine.search(query)
-            val merged = (localMatches + onlineMatches).distinctBy { it.id }
+            val report = locator.flavorCapabilities.onlineSourceEngine.searchWithReport(query)
+            val merged = (localMatches + report.tracks).distinctBy { it.id }
             currentResults = merged
             adapter.submitList(merged)
             binding.searchProgress.visibility = View.GONE
             updateEmptyResultState(query, merged, isSearchingOnline = false)
+            if (report.errors.isNotEmpty()) {
+                val firstErr = report.errors.first()
+                Toast.makeText(
+                    this@SearchActivity,
+                    "${firstErr.pluginName}：${firstErr.message}",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
         }
     }
 

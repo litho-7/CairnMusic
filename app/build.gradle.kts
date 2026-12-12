@@ -70,6 +70,7 @@ dependencies {
     // Online audio source plugins & networking exist ONLY in the `full` flavor.
     "fullImplementation"(libs.okhttp)
     "fullImplementation"(libs.quickjs.kt.android)
+    "fullImplementation"(libs.zxing.core)
 
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.junit)

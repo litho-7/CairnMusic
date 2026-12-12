@@ -24,7 +24,9 @@ import com.litho.cairn.core.CairnServiceLocator
 import com.litho.cairn.databinding.ActivitySettingsBinding
 import com.litho.cairn.ui.common.enableSeamlessEdgeToEdge
 import com.litho.cairn.ui.me.MeFragment
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Dedicated settings screen launched from the Me tab toolbar.
@@ -94,7 +96,12 @@ class SettingsActivity : AppCompatActivity() {
 
         binding.settingClearCache.setOnClickListener {
             locator.artworkLoader.clearMemoryCache()
-            Toast.makeText(this, "已清理封面内存缓存", Toast.LENGTH_SHORT).show()
+            lifecycleScope.launch {
+                withContext(Dispatchers.IO) {
+                    locator.flavorCapabilities.onlineSourceEngine.clearCaches()
+                }
+                Toast.makeText(this@SettingsActivity, "已清理封面与在线缓存", Toast.LENGTH_SHORT).show()
+            }
         }
 
         binding.textVersion.text = "版本 ${BuildConfig.VERSION_NAME}"

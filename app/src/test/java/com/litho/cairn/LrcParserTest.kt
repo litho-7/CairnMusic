@@ -63,14 +63,25 @@ class LrcParserTest {
         assertEquals("content://media/external/audio/media/42", local.toPlaybackUri())
 
         val online = Track(
-            id = Track.pluginTrackId("qz_src", "song_99"),
+            id = Track.pluginTrackId("cairn_src", "song_99"),
             sourceType = TrackSourceType.PLUGIN,
-            pluginId = "qz_src",
+            pluginId = "cairn_src",
             sourceTrackId = "song_99",
             title = "Online Song",
             artist = "Artist",
             album = "Album"
         )
-        assertEquals("cairn-plugin://qz_src/song_99", online.toPlaybackUri())
+        assertEquals("cairn-plugin://cairn_src/song_99", online.toPlaybackUri())
+    }
+
+    @Test
+    fun pluginUriRoundTripHandlesSpecialCharacters() {
+        val standardUri = Track.buildPluginUri("cairn_src", "song_99")
+        assertEquals("cairn-plugin://cairn_src/song_99", standardUri)
+        assertEquals("cairn_src" to "song_99", Track.parsePluginUri(standardUri))
+
+        val specialId = "dir/song?id=1#frag%20 name"
+        val encodedUri = Track.buildPluginUri("cairn_src", specialId)
+        assertEquals("cairn_src" to specialId, Track.parsePluginUri(encodedUri))
     }
 }

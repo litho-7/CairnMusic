@@ -3,6 +3,7 @@ package com.litho.cairn.flavor
 import android.content.Context
 import android.content.Intent
 import com.litho.cairn.data.db.CairnDatabaseHelper
+import com.litho.cairn.plugin.NetworkUrlValidator
 import com.litho.cairn.plugin.OkHttpRemoteArtworkFetcher
 import com.litho.cairn.plugin.PluginManagerActivity
 import com.litho.cairn.plugin.QuickJsPluginEngine
@@ -16,6 +17,8 @@ import java.util.concurrent.TimeUnit
 object FlavorCapabilitiesProvider {
     fun create(context: Context, database: CairnDatabaseHelper): FlavorCapabilities {
         val httpClient = OkHttpClient.Builder()
+            .dns(NetworkUrlValidator.createSafeDns())
+            .addInterceptor(NetworkUrlValidator.createSafeInterceptor())
             .connectTimeout(10, TimeUnit.SECONDS)
             .readTimeout(12, TimeUnit.SECONDS)
             .writeTimeout(10, TimeUnit.SECONDS)

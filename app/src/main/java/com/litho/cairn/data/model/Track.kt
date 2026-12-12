@@ -58,6 +58,63 @@ data class Track(
             "plugin:$pluginId:$sourceTrackId"
 
         fun buildPluginUri(pluginId: String, sourceTrackId: String): String =
-            "$PLUGIN_URI_SCHEME://$pluginId/$sourceTrackId"
+            "$PLUGIN_URI_SCHEME://$pluginId/${encodePathSegment(sourceTrackId)}"
+
+        fun parsePluginUri(uriString: String): Pair<String, String>? {
+            val prefix = "$PLUGIN_URI_SCHEME://"
+            if (!uriString.startsWith(prefix)) return null
+            val rest = uriString.substring(prefix.length)
+            val slashIdx = rest.indexOf('/')
+            if (slashIdx <= 0) return null
+            val pluginId = rest.substring(0, slashIdx)
+            val encodedTrackId = rest.substring(slashIdx + 1)
+            if (encodedTrackId.isEmpty()) return null
+            return pluginId to decodePathSegment(encodedTrackId)
+        }
+
+        fun encodePathSegment(value: String): String {
+            if (value.isEmpty()) return ""
+            val sb = StringBuilder(value.length)
+            val bytes = value.toByteArray(Charsets.UTF_8)
+            for (b in bytes) {
+                val c = b.toInt() and 0xFF
+                val isSafe = (c in 'a'.code..'z'.code) ||
+                    (c in 'A'.code..'Z'.code) ||
+                    (c in '0'.code..'9'.code) ||
+                    c == '-'.code || c == '_'.code || c == '.'.code || c == '~'.code
+                if (isSafe) {
+                    sb.append(c.toChar())
+                } else {
+                    sb.append('%')
+                    sb.append(HEX_CHARS[c ushr 4])
+                    sb.append(HEX_CHARS[c and 0x0F])
+                }
+            }
+            return sb.toString()
+        }
+
+        fun decodePathSegment(value: String): String {
+            if (!value.contains('%')) return value
+            val out = java.io.ByteArrayOutputStream(value.length)
+            var i = 0
+            while (i < value.length) {
+                val ch = value[i]
+                if (ch == '%' && i + 2 < value.length) {
+                    val hi = value[i + 1].digitToIntOrNull(16)
+                    val lo = value[i + 2].digitToIntOrNull(16)
+                    if (hi != null && lo != null) {
+                        out.write((hi shl 4) or lo)
+                        i += 3
+                        continue
+                    }
+                }
+                val utf8 = ch.toString().toByteArray(Charsets.UTF_8)
+                out.write(utf8, 0, utf8.size)
+                i++
+            }
+            return out.toString(Charsets.UTF_8.name())
+        }
+
+        private const val HEX_CHARS = "0123456789ABCDEF"
     }
 }

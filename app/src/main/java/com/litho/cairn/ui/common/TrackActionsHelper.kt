@@ -137,6 +137,7 @@ object TrackActionsHelper {
         title: String,
         tracks: List<Track>,
         playlistId: Long? = null,
+        allowSaveAsLocalPlaylist: Boolean = false,
         onPlayAll: ((List<Track>, Int) -> Unit)? = null
     ) {
         val locator = CairnServiceLocator.get(context)
@@ -181,6 +182,16 @@ object TrackActionsHelper {
         adapter.submitList(currentTracks)
         binding.sheetEmpty.visibility = if (currentTracks.isEmpty()) View.VISIBLE else View.GONE
 
+        binding.btnSaveAsPlaylist.visibility =
+            if (allowSaveAsLocalPlaylist && playlistId == null && currentTracks.isNotEmpty()) {
+                View.VISIBLE
+            } else {
+                View.GONE
+            }
+        binding.btnSaveAsPlaylist.setOnClickListener {
+            showSaveTracksAsPlaylistDialog(context, scope, title, currentTracks)
+        }
+
         binding.btnPlayAll.visibility = if (currentTracks.isEmpty()) View.GONE else View.VISIBLE
         binding.btnPlayAll.setOnClickListener {
             if (currentTracks.isNotEmpty()) {
@@ -194,5 +205,34 @@ object TrackActionsHelper {
         }
 
         dialog.show()
+    }
+
+    fun showSaveTracksAsPlaylistDialog(
+        context: Context,
+        scope: CoroutineScope,
+        defaultName: String,
+        tracks: List<Track>
+    ) {
+        if (tracks.isEmpty()) return
+        val locator = CairnServiceLocator.get(context)
+        val input = EditText(context).apply {
+            setText(defaultName)
+            hint = "输入本地歌单名称"
+            val pad = (16 * resources.displayMetrics.density).toInt()
+            setPadding(pad, pad, pad, pad)
+            isSingleLine = true
+        }
+        MaterialAlertDialogBuilder(context)
+            .setTitle("存为本地歌单")
+            .setView(input)
+            .setPositiveButton(R.string.action_confirm) { _, _ ->
+                val name = input.text.toString().trim().ifEmpty { defaultName }
+                scope.launch {
+                    locator.repository.saveAsLocalPlaylist(name, tracks)
+                    Toast.makeText(context, "已保存「${name}」(${tracks.size} 首)", Toast.LENGTH_SHORT).show()
+                }
+            }
+            .setNegativeButton(R.string.action_cancel, null)
+            .show()
     }
 }

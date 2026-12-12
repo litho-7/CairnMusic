@@ -110,10 +110,19 @@ class DiscoverFragment : Fragment() {
         searchJob = viewLifecycleOwner.lifecycleScope.launch {
             binding.searchProgress.visibility = View.VISIBLE
             binding.textEmptySearch.visibility = View.GONE
-            val results = locator.flavorCapabilities.onlineSourceEngine.search(keyword)
+            val report = locator.flavorCapabilities.onlineSourceEngine.searchWithReport(keyword)
+            val results = report.tracks
             lastResults = results
             adapter.submitList(results)
             binding.searchProgress.visibility = View.GONE
+            if (report.errors.isNotEmpty()) {
+                val firstErr = report.errors.first()
+                Toast.makeText(
+                    requireContext(),
+                    "${firstErr.pluginName}：${firstErr.message}",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
             if (results.isEmpty()) {
                 binding.textEmptySearch.text = "未找到「$keyword」的相关在线曲目"
                 binding.textEmptySearch.visibility = View.VISIBLE

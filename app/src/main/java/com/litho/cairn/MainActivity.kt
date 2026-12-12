@@ -238,6 +238,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun renderMiniPlayer(state: PlaybackUiState) {
+        state.lastError?.let { error ->
+            Toast.makeText(this, error, Toast.LENGTH_LONG).show()
+            locator.playbackController.clearError()
+        }
+
         val track = state.currentTrack
         if (track == null) {
             binding.miniPlayerCard.visibility = View.GONE

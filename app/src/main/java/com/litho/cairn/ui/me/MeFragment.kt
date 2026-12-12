@@ -8,6 +8,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.EditText
 import android.widget.PopupMenu
+import android.widget.Toast
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
@@ -17,11 +18,14 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.litho.cairn.R
 import com.litho.cairn.core.CairnServiceLocator
 import com.litho.cairn.data.model.Playlist
+import com.litho.cairn.data.model.PluginPlaylist
 import com.litho.cairn.databinding.FragmentMeBinding
+import com.litho.cairn.flavor.PluginExecutionException
 import com.litho.cairn.ui.common.GroupAdapter
 import com.litho.cairn.ui.common.GroupRow
 import com.litho.cairn.ui.common.TrackActionsHelper
 import com.litho.cairn.ui.settings.SettingsActivity
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 /**
@@ -35,6 +39,7 @@ class MeFragment : Fragment() {
     private val binding get() = _binding!!
 
     private var currentPlaylists: List<Playlist> = emptyList()
+    private var currentOnlinePlaylists: List<PluginPlaylist> = emptyList()
     private var hasRestoredScroll = false
 
     override fun onCreateView(
@@ -82,30 +87,208 @@ class MeFragment : Fragment() {
             startActivity(Intent(requireContext(), SettingsActivity::class.java))
         }
 
+        val onlineAdapter = GroupAdapter(
+            artworkLoader = locator.artworkLoader,
+            onClick = { row ->
+                val pl = currentOnlinePlaylists.getOrNull(row.id.toIntOrNull() ?: -1) ?: return@GroupAdapter
+                openOnlinePlaylist(pl, locator)
+            },
+            onMoreClick = { anchor, row ->
+                val pl = currentOnlinePlaylists.getOrNull(row.id.toIntOrNull() ?: -1) ?: return@GroupAdapter
+                showOnlinePlaylistMenu(anchor, pl, locator)
+            }
+        )
+        binding.recyclerOnlinePlaylists.layoutManager = LinearLayoutManager(requireContext())
+        binding.recyclerOnlinePlaylists.adapter = onlineAdapter
+
+        binding.btnRefreshOnlinePlaylists.setOnClickListener {
+            refreshOnlinePlaylists(locator, onlineAdapter, forceRefresh = true)
+        }
+        binding.btnImportOnlinePlaylist.setOnClickListener {
+            showImportOnlinePlaylistDialog(locator)
+        }
+
+        if (locator.flavorCapabilities.isOnlineEnabled) {
+            viewLifecycleOwner.lifecycleScope.launch {
+                locator.flavorCapabilities.onlineSourceEngine.reloadPlugins()
+            }
+        }
+
         viewLifecycleOwner.lifecycleScope.launch {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                locator.repository.playlists.collect { playlists ->
-                    currentPlaylists = playlists
-                    binding.textPlaylistsHeader.text = "${getString(R.string.me_playlists)} (${playlists.size})"
-                    val rows = playlists.map { pl ->
-                        GroupRow(
-                            id = pl.id.toString(),
-                            title = pl.name,
-                            subtitle = "${pl.trackCount} 首歌曲" + if (pl.isSystemFavorites) " · 系统歌单" else "",
-                            iconRes = if (pl.isSystemFavorites) R.drawable.ic_favorite else R.drawable.ic_queue_music,
-                            showMore = !pl.isSystemFavorites
-                        )
-                    }
-                    adapter.submitList(rows)
-                    binding.emptyText.visibility = if (rows.isEmpty()) View.VISIBLE else View.GONE
+                var lastOnlineSig: String? = null
+                launch {
+                    locator.repository.playlists.collect { playlists ->
+                        currentPlaylists = playlists
+                        binding.textPlaylistsHeader.text = "${getString(R.string.me_playlists)} (${playlists.size})"
+                        val rows = playlists.map { pl ->
+                            GroupRow(
+                                id = pl.id.toString(),
+                                title = pl.name,
+                                subtitle = "${pl.trackCount} 首歌曲" + if (pl.isSystemFavorites) " · 系统歌单" else "",
+                                iconRes = if (pl.isSystemFavorites) R.drawable.ic_favorite else R.drawable.ic_queue_music,
+                                showMore = !pl.isSystemFavorites
+                            )
+                        }
+                        adapter.submitList(rows)
+                        binding.emptyText.visibility = if (rows.isEmpty()) View.VISIBLE else View.GONE
 
-                    if (!hasRestoredScroll && rows.isNotEmpty()) {
-                        hasRestoredScroll = true
-                        restoreScrollPosition()
+                        if (!hasRestoredScroll && rows.isNotEmpty()) {
+                            hasRestoredScroll = true
+                            restoreScrollPosition()
+                        }
+                    }
+                }
+                if (locator.flavorCapabilities.isOnlineEnabled) {
+                    launch {
+                        locator.flavorCapabilities.onlineSourceEngine.plugins.collect { plugins ->
+                            val enabled = plugins.filter { it.enabled }
+                            val hasPlaylists = enabled.any { it.capabilities.supportsUserPlaylists }
+                            val hasImport = enabled.any { it.capabilities.supportsImportPlaylist }
+                            binding.onlinePlaylistsSection.visibility =
+                                if (hasPlaylists || hasImport) View.VISIBLE else View.GONE
+                            binding.btnImportOnlinePlaylist.visibility =
+                                if (hasImport) View.VISIBLE else View.GONE
+
+                            val sig = enabled.joinToString("|") { "${it.id}:${it.updatedAt}" }
+                            if (hasPlaylists) {
+                                if (sig != lastOnlineSig) {
+                                    lastOnlineSig = sig
+                                    refreshOnlinePlaylists(locator, onlineAdapter, forceRefresh = false)
+                                }
+                            } else {
+                                lastOnlineSig = sig
+                                currentOnlinePlaylists = emptyList()
+                                onlineAdapter.submitList(emptyList())
+                                binding.textEmptyOnlinePlaylists.visibility = View.GONE
+                            }
+                        }
                     }
                 }
             }
         }
+    }
+
+    private fun refreshOnlinePlaylists(
+        locator: CairnServiceLocator,
+        adapter: GroupAdapter,
+        forceRefresh: Boolean
+    ) {
+        viewLifecycleOwner.lifecycleScope.launch {
+            val playlists = runCatching {
+                locator.flavorCapabilities.onlineSourceEngine.getUserPlaylists(forceRefresh = forceRefresh)
+            }.getOrDefault(emptyList())
+            if (_binding == null) return@launch
+            currentOnlinePlaylists = playlists
+            binding.textOnlinePlaylistsHeader.text = "在线歌单 (${playlists.size})"
+            val rows = playlists.mapIndexed { idx, pl ->
+                val countLabel = if (pl.trackCount > 0) "${pl.trackCount} 首" else "在线"
+                val creatorPart = pl.creator?.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()
+                GroupRow(
+                    id = idx.toString(),
+                    title = pl.title,
+                    subtitle = "${pl.pluginName} · $countLabel$creatorPart",
+                    artworkUri = pl.coverUrl,
+                    iconRes = R.drawable.ic_queue_music,
+                    showMore = true
+                )
+            }
+            adapter.submitList(rows)
+            binding.textEmptyOnlinePlaylists.visibility = if (rows.isEmpty()) View.VISIBLE else View.GONE
+        }
+    }
+
+    private fun openOnlinePlaylist(playlist: PluginPlaylist, locator: CairnServiceLocator) {
+        viewLifecycleOwner.lifecycleScope.launch {
+            try {
+                val tracks = if (playlist.tracks.isNotEmpty()) {
+                    playlist.tracks
+                } else {
+                    locator.flavorCapabilities.onlineSourceEngine.getPlaylistDetail(playlist)
+                }
+                if (_binding == null) return@launch
+                if (tracks.isEmpty()) {
+                    Toast.makeText(requireContext(), "该在线歌单暂无可加载曲目", Toast.LENGTH_SHORT).show()
+                } else {
+                    TrackActionsHelper.showTrackListSheet(
+                        context = requireContext(),
+                        scope = viewLifecycleOwner.lifecycleScope,
+                        title = playlist.title,
+                        tracks = tracks,
+                        allowSaveAsLocalPlaylist = true
+                    )
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (pe: PluginExecutionException) {
+                if (_binding != null) {
+                    Toast.makeText(requireContext(), pe.userMessage, Toast.LENGTH_LONG).show()
+                }
+            } catch (t: Throwable) {
+                if (_binding != null) {
+                    Toast.makeText(requireContext(), "加载歌单失败：${t.message}", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+
+    private fun showOnlinePlaylistMenu(anchor: View, playlist: PluginPlaylist, locator: CairnServiceLocator) {
+        PopupMenu(requireContext(), anchor).apply {
+            menu.add(0, 1, 0, "存为本地歌单")
+            setOnMenuItemClickListener { item ->
+                if (item.itemId == 1) {
+                    viewLifecycleOwner.lifecycleScope.launch {
+                        val tracks = if (playlist.tracks.isNotEmpty()) {
+                            playlist.tracks
+                        } else {
+                            runCatching {
+                                locator.flavorCapabilities.onlineSourceEngine.getPlaylistDetail(playlist)
+                            }.getOrDefault(emptyList())
+                        }
+                        if (_binding == null) return@launch
+                        if (tracks.isEmpty()) {
+                            Toast.makeText(requireContext(), "歌单内暂无可保存曲目", Toast.LENGTH_SHORT).show()
+                        } else {
+                            TrackActionsHelper.showSaveTracksAsPlaylistDialog(
+                                context = requireContext(),
+                                scope = viewLifecycleOwner.lifecycleScope,
+                                defaultName = playlist.title,
+                                tracks = tracks
+                            )
+                        }
+                    }
+                    true
+                } else false
+            }
+            show()
+        }
+    }
+
+    private fun showImportOnlinePlaylistDialog(locator: CairnServiceLocator) {
+        val input = EditText(requireContext()).apply {
+            hint = "粘贴在线歌单链接或歌单 ID"
+            isSingleLine = true
+            val pad = (16 * resources.displayMetrics.density).toInt()
+            setPadding(pad, pad, pad, pad)
+        }
+        MaterialAlertDialogBuilder(requireContext())
+            .setTitle("导入在线歌单")
+            .setView(input)
+            .setPositiveButton(R.string.action_confirm) { _, _ ->
+                val raw = input.text.toString().trim()
+                if (raw.isEmpty()) return@setPositiveButton
+                viewLifecycleOwner.lifecycleScope.launch {
+                    val imported = locator.flavorCapabilities.onlineSourceEngine.importPlaylist(raw)
+                    if (_binding == null) return@launch
+                    if (imported == null) {
+                        Toast.makeText(requireContext(), "未识别或无法导入该歌单", Toast.LENGTH_SHORT).show()
+                    } else {
+                        openOnlinePlaylist(imported, locator)
+                    }
+                }
+            }
+            .setNegativeButton(R.string.action_cancel, null)
+            .show()
     }
 
     override fun onPause() {

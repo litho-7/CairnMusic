@@ -24,6 +24,9 @@ class OkHttpRemoteArtworkFetcher(
     private val cacheDir = File(context.cacheDir, "cairn_remote_art").apply { mkdirs() }
 
     override suspend fun fetch(url: String, targetSizePx: Int): Bitmap? = withContext(Dispatchers.IO) {
+        if (NetworkUrlValidator.validateUrl(url) !is NetworkUrlValidator.ValidationResult.Allowed) {
+            return@withContext null
+        }
         val cacheFile = File(cacheDir, sha256Short(url))
         val bytes = if (cacheFile.isFile && cacheFile.length() > 0L) {
             runCatching { cacheFile.readBytes() }.getOrNull()

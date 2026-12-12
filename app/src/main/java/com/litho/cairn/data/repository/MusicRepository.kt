@@ -114,6 +114,12 @@ class MusicRepository(
         id
     }
 
+    suspend fun saveAsLocalPlaylist(name: String, tracks: List<Track>): Long = withContext(Dispatchers.IO) {
+        val id = db.createPlaylistWithTracks(name, tracks)
+        refreshPlaylistsLocked()
+        id
+    }
+
     suspend fun deletePlaylist(playlistId: Long) = withContext(Dispatchers.IO) {
         db.deletePlaylist(playlistId)
         refreshPlaylistsLocked()

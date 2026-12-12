@@ -6,10 +6,12 @@ import androidx.annotation.OptIn
 import androidx.core.net.toUri
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -18,6 +20,7 @@ import androidx.media3.session.MediaSessionService
 import com.litho.cairn.MainActivity
 import com.litho.cairn.core.CairnServiceLocator
 import com.litho.cairn.data.model.Track
+import com.litho.cairn.flavor.PluginExecutionException
 import com.litho.cairn.lyrics.ParsedLyrics
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -45,6 +48,7 @@ class CairnPlaybackService : MediaSessionService() {
     private var currentTrackId: String? = null
     private var currentLyrics: ParsedLyrics = ParsedLyrics()
     private var lastPublishedLine: String? = null
+    private val lastRetryTimestamps = HashMap<String, Long>()
 
     @OptIn(UnstableApi::class)
     override fun onCreate() {
@@ -60,8 +64,9 @@ class CairnPlaybackService : MediaSessionService() {
                     if (uri.scheme != Track.PLUGIN_URI_SCHEME) {
                         return dataSpec
                     }
-                    val pluginId = uri.host.orEmpty()
-                    val sourceTrackId = uri.path?.removePrefix("/").orEmpty()
+                    val parsed = Track.parsePluginUri(uri.toString())
+                        ?: throw IOException("无效的在线曲目 URI: $uri")
+                    val (pluginId, sourceTrackId) = parsed
                     val trackId = Track.pluginTrackId(pluginId, sourceTrackId)
 
                     val resolved = runBlocking {
@@ -76,10 +81,11 @@ class CairnPlaybackService : MediaSessionService() {
                                 artist = "",
                                 album = ""
                             )
+                        val quality = locator.flavorCapabilities.onlineSourceEngine.getPreferredQuality()
                         withTimeoutOrNull(15_000L) {
-                            locator.flavorCapabilities.onlineSourceEngine.resolveStream(track)
+                            locator.flavorCapabilities.onlineSourceEngine.resolveStream(track, quality)
                         }
-                    } ?: throw IOException("无法解析在线音源链接: $pluginId/$sourceTrackId")
+                    } ?: throw IOException("音源「$pluginId」未返回可播放链接")
 
                     return dataSpec.buildUpon()
                         .setUri(resolved.url.toUri())
@@ -111,6 +117,27 @@ class CairnPlaybackService : MediaSessionService() {
                     startStatusBarLyricTicker(player)
                 } else {
                     stopStatusBarLyricTicker(clearNotification = true)
+                }
+            }
+
+            override fun onPlayerError(error: PlaybackException) {
+                val mediaItem = player.currentMediaItem ?: return
+                val track = CairnMediaItemMapper.fromMediaItem(mediaItem)
+                if (!track.isOnline) return
+                if (!isRetryableStreamExpiration(error)) return
+
+                val now = System.currentTimeMillis()
+                val lastRetry = lastRetryTimestamps[track.id] ?: 0L
+                if (now - lastRetry < RETRY_COOLDOWN_MS) return
+                lastRetryTimestamps[track.id] = now
+
+                val resumePos = player.currentPosition.coerceAtLeast(0L)
+                val shouldPlay = player.playWhenReady
+                locator.flavorCapabilities.onlineSourceEngine.invalidateStreamCache(track.id)
+                player.seekTo(player.currentMediaItemIndex, resumePos)
+                player.prepare()
+                if (shouldPlay) {
+                    player.play()
                 }
             }
         })
@@ -203,5 +230,24 @@ class CairnPlaybackService : MediaSessionService() {
             lastPublishedLine = null
             CairnServiceLocator.get(this).statusBarLyricController.clear()
         }
+    }
+
+    @OptIn(UnstableApi::class)
+    private fun isRetryableStreamExpiration(error: PlaybackException): Boolean {
+        var cursor: Throwable? = error
+        while (cursor != null) {
+            if (cursor is PluginExecutionException) return false
+            if (cursor is HttpDataSource.InvalidResponseCodeException) {
+                return cursor.responseCode in EXPIRED_HTTP_CODES
+            }
+            cursor = cursor.cause
+        }
+        return error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS ||
+            error.errorCode == PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND
+    }
+
+    companion object {
+        private const val RETRY_COOLDOWN_MS = 15_000L
+        private val EXPIRED_HTTP_CODES = setOf(401, 403, 404, 410)
     }
 }

@@ -11,8 +11,10 @@ import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
 import com.litho.cairn.data.model.Track
 import com.litho.cairn.data.repository.MusicRepository
+import com.litho.cairn.flavor.PluginExecutionException
 import com.litho.cairn.lyrics.LyricsLoader
 import com.litho.cairn.lyrics.ParsedLyrics
+import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -78,7 +80,7 @@ class PlaybackController(
             _state.update {
                 it.copy(
                     isPlaying = false,
-                    lastError = error.localizedMessage ?: "播放失败"
+                    lastError = extractReadablePlaybackError(error)
                 )
             }
         }
@@ -295,6 +297,21 @@ class PlaybackController(
                 delay(350L)
             }
         }
+    }
+
+    private fun extractReadablePlaybackError(error: PlaybackException): String {
+        var cursor: Throwable? = error.cause
+        var ioMessage: String? = null
+        while (cursor != null) {
+            if (cursor is PluginExecutionException && cursor.userMessage.isNotBlank()) {
+                return cursor.userMessage
+            }
+            if (cursor is IOException && !cursor.message.isNullOrBlank() && ioMessage == null) {
+                ioMessage = cursor.message
+            }
+            cursor = cursor.cause
+        }
+        return ioMessage ?: error.localizedMessage ?: "播放失败"
     }
 
     private fun stopProgressPolling() {

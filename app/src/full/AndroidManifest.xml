@@ -10,6 +10,10 @@
             android:name=".plugin.PluginManagerActivity"
             android:exported="false"
             android:label="@string/title_plugins" />
+        <activity
+            android:name=".plugin.PluginMarketActivity"
+            android:exported="false"
+            android:label="插件订阅市场" />
     </application>
 
 </manifest>

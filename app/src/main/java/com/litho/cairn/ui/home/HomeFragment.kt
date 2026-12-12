@@ -12,14 +12,17 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.litho.cairn.R
+import com.litho.cairn.artwork.ArtworkLoader
 import com.litho.cairn.core.CairnServiceLocator
 import com.litho.cairn.data.model.Playlist
 import com.litho.cairn.data.model.PluginChart
 import com.litho.cairn.data.model.Track
 import com.litho.cairn.databinding.FragmentHomeBinding
 import com.litho.cairn.databinding.ItemChartCardBinding
+import com.litho.cairn.flavor.PluginExecutionException
 import com.litho.cairn.ui.common.TrackActionsHelper
 import com.litho.cairn.ui.common.TrackAdapter
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import java.util.Calendar
 
@@ -67,13 +70,44 @@ class HomeFragment : Fragment() {
         binding.recyclerRecommend.layoutManager = LinearLayoutManager(requireContext())
         binding.recyclerRecommend.adapter = recommendAdapter
 
-        val chartsAdapter = ChartCardAdapter { chart ->
-            TrackActionsHelper.showTrackListSheet(
-                context = requireContext(),
-                scope = viewLifecycleOwner.lifecycleScope,
-                title = chart.title,
-                tracks = chart.tracks
-            )
+        val chartsAdapter = ChartCardAdapter(locator.artworkLoader) { chart ->
+            if (chart.tracks.isNotEmpty()) {
+                TrackActionsHelper.showTrackListSheet(
+                    context = requireContext(),
+                    scope = viewLifecycleOwner.lifecycleScope,
+                    title = chart.title,
+                    tracks = chart.tracks,
+                    allowSaveAsLocalPlaylist = true
+                )
+            } else {
+                viewLifecycleOwner.lifecycleScope.launch {
+                    try {
+                        val loaded = locator.flavorCapabilities.onlineSourceEngine.getChartDetail(chart)
+                        if (_binding == null) return@launch
+                        if (loaded.isEmpty()) {
+                            Toast.makeText(requireContext(), "该榜单暂无可加载曲目", Toast.LENGTH_SHORT).show()
+                        } else {
+                            TrackActionsHelper.showTrackListSheet(
+                                context = requireContext(),
+                                scope = viewLifecycleOwner.lifecycleScope,
+                                title = chart.title,
+                                tracks = loaded,
+                                allowSaveAsLocalPlaylist = true
+                            )
+                        }
+                    } catch (ce: CancellationException) {
+                        throw ce
+                    } catch (pe: PluginExecutionException) {
+                        if (_binding != null) {
+                            Toast.makeText(requireContext(), pe.userMessage, Toast.LENGTH_LONG).show()
+                        }
+                    } catch (t: Throwable) {
+                        if (_binding != null) {
+                            Toast.makeText(requireContext(), "加载榜单失败：${t.message}", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+            }
         }
         binding.recyclerCharts.layoutManager = LinearLayoutManager(
             requireContext(),
@@ -109,19 +143,48 @@ class HomeFragment : Fragment() {
             refreshRecommendations()
         }
 
+        binding.btnDailyRecommend.setOnClickListener {
+            binding.btnDailyRecommend.isEnabled = false
+            viewLifecycleOwner.lifecycleScope.launch {
+                try {
+                    val daily = locator.flavorCapabilities.onlineSourceEngine.getDailyRecommend()
+                    if (_binding == null) return@launch
+                    if (daily.isEmpty()) {
+                        Toast.makeText(
+                            requireContext(),
+                            "暂无每日推荐（若需账号授权，请先在插件管理中登录）",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    } else {
+                        TrackActionsHelper.showTrackListSheet(
+                            context = requireContext(),
+                            scope = viewLifecycleOwner.lifecycleScope,
+                            title = "每日推荐",
+                            tracks = daily,
+                            allowSaveAsLocalPlaylist = true
+                        )
+                    }
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (t: Throwable) {
+                    if (_binding != null) {
+                        Toast.makeText(requireContext(), "加载每日推荐失败：${t.message}", Toast.LENGTH_SHORT).show()
+                    }
+                } finally {
+                    _binding?.btnDailyRecommend?.isEnabled = true
+                }
+            }
+        }
+
         if (locator.flavorCapabilities.isOnlineEnabled) {
             viewLifecycleOwner.lifecycleScope.launch {
                 locator.flavorCapabilities.onlineSourceEngine.reloadPlugins()
-                val charts = locator.flavorCapabilities.onlineSourceEngine.getCharts()
-                if (charts.isNotEmpty() && _binding != null) {
-                    binding.chartsSection.visibility = View.VISIBLE
-                    chartsAdapter.submitList(charts)
-                }
             }
         }
 
         viewLifecycleOwner.lifecycleScope.launch {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                var lastChartPluginSig: String? = null
                 launch {
                     locator.repository.localTracks.collect { tracks ->
                         allLocalTracks = tracks
@@ -147,12 +210,38 @@ class HomeFragment : Fragment() {
                 if (locator.flavorCapabilities.isOnlineEnabled) {
                     launch {
                         locator.flavorCapabilities.onlineSourceEngine.plugins.collect { plugins ->
-                            val enabledNames = plugins.filter { it.enabled }.map { it.name }
+                            val enabled = plugins.filter { it.enabled }
+                            val enabledNames = enabled.map { it.name }
                             if (enabledNames.isNotEmpty()) {
                                 binding.textSourceFooter.visibility = View.VISIBLE
                                 binding.textSourceFooter.text = "在线音源来自 ${enabledNames.joinToString(" · ")}"
                             } else {
                                 binding.textSourceFooter.visibility = View.GONE
+                            }
+
+                            val hasDaily = enabled.any { it.capabilities.supportsDailyRecommend }
+                            binding.btnDailyRecommend.visibility = if (hasDaily) View.VISIBLE else View.GONE
+
+                            val sig = enabled.joinToString("|") { "${it.id}:${it.updatedAt}" }
+                            if (sig != lastChartPluginSig) {
+                                lastChartPluginSig = sig
+                                if (enabled.isEmpty()) {
+                                    binding.chartsSection.visibility = View.GONE
+                                    chartsAdapter.submitList(emptyList())
+                                } else {
+                                    val charts = runCatching {
+                                        locator.flavorCapabilities.onlineSourceEngine.getCharts()
+                                    }.getOrDefault(emptyList())
+                                    if (_binding != null) {
+                                        if (charts.isNotEmpty()) {
+                                            binding.chartsSection.visibility = View.VISIBLE
+                                            chartsAdapter.submitList(charts)
+                                        } else {
+                                            binding.chartsSection.visibility = View.GONE
+                                            chartsAdapter.submitList(emptyList())
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -190,6 +279,7 @@ class HomeFragment : Fragment() {
     }
 
     private class ChartCardAdapter(
+        private val artworkLoader: ArtworkLoader,
         private val onClick: (PluginChart) -> Unit
     ) : RecyclerView.Adapter<ChartCardAdapter.VH>() {
 
@@ -208,7 +298,17 @@ class HomeFragment : Fragment() {
         override fun onBindViewHolder(holder: VH, position: Int) {
             val chart = items[position]
             holder.binding.chartTitle.text = chart.title
-            holder.binding.chartSubtitle.text = "${chart.pluginName} · ${chart.tracks.size} 首"
+            holder.binding.chartSubtitle.text = when {
+                chart.tracks.isNotEmpty() -> "${chart.pluginName} · ${chart.tracks.size} 首"
+                !chart.description.isNullOrBlank() -> "${chart.pluginName} · ${chart.description}"
+                else -> chart.pluginName
+            }
+            if (!chart.coverUrl.isNullOrBlank()) {
+                holder.binding.chartCover.visibility = View.VISIBLE
+                artworkLoader.loadInto(holder.binding.chartCover, chart.coverUrl, sizePx = 120)
+            } else {
+                holder.binding.chartCover.visibility = View.GONE
+            }
             holder.binding.root.setOnClickListener { onClick(chart) }
         }
 
