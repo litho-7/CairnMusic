@@ -5,8 +5,10 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.ActivityOptions
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.graphics.Rect
+import java.lang.ref.WeakReference
 import android.os.Build
 import android.provider.Settings
 import android.view.MotionEvent
@@ -38,9 +40,8 @@ object CairnMotion {
     const val DURATION_VISIBILITY_OUT: Long = 180L
 
     const val EXTRA_ORIGIN_RECT: String = "extra_origin_rect"
-    const val EXTRA_ORIGIN_TRACK_ID: String = "extra_origin_track_id"
-    const val EXTRA_ALWAYS_RETURN_TO_ORIGIN: String = "extra_always_return_to_origin"
-    const val EXTRA_ALLOW_HERO_RETURN: String = "extra_allow_hero_return"
+
+    private var returnCoverTargetRef: WeakReference<View>? = null
 
     val standardInterpolator: Interpolator = FastOutSlowInInterpolator()
     val decelerateInterpolator: Interpolator = LinearOutSlowInInterpolator()
@@ -74,15 +75,31 @@ object CairnMotion {
         context: Context,
         intent: Intent,
         originRect: Rect?,
-        openedTrackId: String?,
-        alwaysReturnToOrigin: Boolean,
-        allowHeroReturn: Boolean
+        returnCoverView: View? = null
     ) {
         originRect?.let { intent.putExtra(EXTRA_ORIGIN_RECT, it) }
-        openedTrackId?.let { intent.putExtra(EXTRA_ORIGIN_TRACK_ID, it) }
-        intent.putExtra(EXTRA_ALWAYS_RETURN_TO_ORIGIN, alwaysReturnToOrigin)
-        intent.putExtra(EXTRA_ALLOW_HERO_RETURN, allowHeroReturn)
+        val resolvedReturnView = returnCoverView
+            ?: findActivity(context)?.findViewById<View>(R.id.miniCover)
+        returnCoverTargetRef = resolvedReturnView?.let { WeakReference(it) }
         startWithAnim(context, intent, 0, 0)
+    }
+
+    fun captureReturnMiniCoverRect(): Rect? {
+        val target = returnCoverTargetRef?.get() ?: return null
+        if (!target.isAttachedToWindow || !target.isShown || target.width <= 0 || target.height <= 0) {
+            return null
+        }
+        return captureScreenRect(target)
+    }
+
+    fun clearReturnMiniCoverTarget() {
+        returnCoverTargetRef = null
+    }
+
+    private tailrec fun findActivity(context: Context?): Activity? = when (context) {
+        is Activity -> context
+        is ContextWrapper -> findActivity(context.baseContext)
+        else -> null
     }
 
     fun configureNoSystemClose(activity: Activity) {

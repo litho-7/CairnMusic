@@ -90,11 +90,7 @@ class SearchActivity : AppCompatActivity() {
                 hideKeyboard()
                 locator.playbackController.playTracks(currentResults, index)
                 if (track.isLocal) {
-                    TrackActionsHelper.openPlayer(
-                        context = this,
-                        sharedCoverView = coverView,
-                        openedTrackId = track.id
-                    )
+                    TrackActionsHelper.openPlayer(this, coverView)
                 }
             },
             onTrackMoreClick = { anchor, track ->

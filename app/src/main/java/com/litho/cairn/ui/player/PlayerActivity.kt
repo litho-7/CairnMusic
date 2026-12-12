@@ -43,9 +43,6 @@ class PlayerActivity : AppCompatActivity() {
     private var showingLyrics = false
     private var isClosing = false
     private var originRect: Rect? = null
-    private var openedTrackId: String? = null
-    private var alwaysReturnToOrigin = false
-    private var allowHeroReturn = true
 
     private var heroAnimator: ValueAnimator? = null
     private var backgroundAnimator: ValueAnimator? = null
@@ -61,9 +58,6 @@ class PlayerActivity : AppCompatActivity() {
         CairnMotion.configureNoSystemClose(this)
 
         originRect = IntentCompat.getParcelableExtra(intent, CairnMotion.EXTRA_ORIGIN_RECT, Rect::class.java)
-        openedTrackId = intent.getStringExtra(CairnMotion.EXTRA_ORIGIN_TRACK_ID)
-        alwaysReturnToOrigin = intent.getBooleanExtra(CairnMotion.EXTRA_ALWAYS_RETURN_TO_ORIGIN, false)
-        allowHeroReturn = intent.getBooleanExtra(CairnMotion.EXTRA_ALLOW_HERO_RETURN, true)
 
         binding = ActivityPlayerBinding.inflate(layoutInflater)
         setContentView(binding.root)
@@ -449,17 +443,18 @@ class PlayerActivity : AppCompatActivity() {
             return
         }
 
-        val origin = originRect
-        val currentTrackId = locator.playbackController.state.value.currentTrack?.id
-        val canReturnHero = allowHeroReturn &&
-            !showingLyrics &&
+        val miniCoverRect = if (!showingLyrics &&
             binding.coverCard.visibility == View.VISIBLE &&
             binding.coverCard.width > 0 &&
-            binding.coverCard.height > 0 &&
-            (alwaysReturnToOrigin || currentTrackId == openedTrackId)
+            binding.coverCard.height > 0
+        ) {
+            CairnMotion.captureReturnMiniCoverRect()
+        } else {
+            null
+        }
 
-        if (canReturnHero && origin != null) {
-            animateHeroExit(origin)
+        if (miniCoverRect != null) {
+            animateHeroExit(miniCoverRect)
         } else {
             val endY = binding.playerRoot.height.toFloat()
                 .takeIf { it > 0f } ?: resources.displayMetrics.heightPixels.toFloat()
@@ -586,6 +581,9 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        if (isFinishing) {
+            CairnMotion.clearReturnMiniCoverTarget()
+        }
         cancelPlayerAnimators()
         TransitionManager.endTransitions(binding.centerStage)
         binding.playerCover.animate().cancel()

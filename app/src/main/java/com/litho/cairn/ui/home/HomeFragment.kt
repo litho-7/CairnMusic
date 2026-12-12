@@ -58,11 +58,7 @@ class HomeFragment : Fragment() {
             onTrackClick = { track, index, coverView ->
                 locator.playbackController.playTracks(recommendedTracks, index)
                 if (track.isLocal) {
-                    TrackActionsHelper.openPlayer(
-                        context = requireContext(),
-                        sharedCoverView = coverView,
-                        openedTrackId = track.id
-                    )
+                    TrackActionsHelper.openPlayer(requireContext(), coverView)
                 }
             },
             onTrackMoreClick = { anchor, track ->

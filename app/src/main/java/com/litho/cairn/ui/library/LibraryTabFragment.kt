@@ -56,14 +56,10 @@ class LibraryTabFragment : Fragment() {
     private fun bindSongs(locator: CairnServiceLocator) {
         val adapter = TrackAdapter(
             artworkLoader = locator.artworkLoader,
-            onTrackClick = { track, index, coverView ->
+            onTrackClick = { _, index, coverView ->
                 val tracks = locator.repository.localTracks.value
                 locator.playbackController.playTracks(tracks, index)
-                TrackActionsHelper.openPlayer(
-                    context = requireContext(),
-                    sharedCoverView = coverView,
-                    openedTrackId = track.id
-                )
+                TrackActionsHelper.openPlayer(requireContext(), coverView)
             },
             onTrackMoreClick = { anchor, track ->
                 TrackActionsHelper.showTrackOverflowMenu(

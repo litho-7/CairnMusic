@@ -28,10 +28,7 @@ class MiniPlayerBinder(
             if (!state.isResolving) {
                 TrackActionsHelper.openPlayer(
                     context = context,
-                    sharedCoverView = binding.miniCover,
-                    openedTrackId = state.currentTrack?.id,
-                    alwaysReturnToOrigin = true,
-                    allowHeroReturn = true
+                    sharedCoverView = binding.miniCover
                 )
             }
         }

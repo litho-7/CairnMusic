@@ -31,38 +31,26 @@ object TrackActionsHelper {
 
     fun openPlayer(
         context: Context,
-        sharedCoverView: View? = null,
-        openedTrackId: String? = null,
-        alwaysReturnToOrigin: Boolean = false,
-        allowHeroReturn: Boolean = true
+        sharedCoverView: View? = null
     ) {
         if (context is PlayerActivity) return
         val rect = CairnMotion.captureScreenRect(sharedCoverView)
         openPlayerFromRect(
             context = context,
-            originRect = rect,
-            openedTrackId = openedTrackId,
-            alwaysReturnToOrigin = alwaysReturnToOrigin,
-            allowHeroReturn = allowHeroReturn
+            originRect = rect
         )
     }
 
     fun openPlayerFromRect(
         context: Context,
-        originRect: Rect? = null,
-        openedTrackId: String? = null,
-        alwaysReturnToOrigin: Boolean = false,
-        allowHeroReturn: Boolean = true
+        originRect: Rect? = null
     ) {
         if (context is PlayerActivity) return
         val intent = Intent(context, PlayerActivity::class.java)
         CairnMotion.startPlayerWithOrigin(
             context = context,
             intent = intent,
-            originRect = originRect,
-            openedTrackId = openedTrackId,
-            alwaysReturnToOrigin = alwaysReturnToOrigin,
-            allowHeroReturn = allowHeroReturn
+            originRect = originRect
         )
     }
 
@@ -268,21 +256,11 @@ object TrackActionsHelper {
                 if (onPlayAll != null) {
                     onPlayAll(currentTracks, index)
                     dialog.dismiss()
-                    openPlayerFromRect(
-                        context = context,
-                        originRect = originRect,
-                        openedTrackId = track.id,
-                        allowHeroReturn = false
-                    )
+                    openPlayerFromRect(context = context, originRect = originRect)
                 } else if (track.isLocal) {
                     locator.playbackController.playTracks(currentTracks, index)
                     dialog.dismiss()
-                    openPlayerFromRect(
-                        context = context,
-                        originRect = originRect,
-                        openedTrackId = track.id,
-                        allowHeroReturn = false
-                    )
+                    openPlayerFromRect(context = context, originRect = originRect)
                 } else {
                     locator.playbackController.playTracks(currentTracks, index) {
                         if (dialog.isShowing) dialog.dismiss()
