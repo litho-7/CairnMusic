@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="cairn_primary">#80CBC4</color>
+    <color name="cairn_primary_variant">#4F9A94</color>
+    <color name="cairn_on_primary">#0E1D21</color>
+    <color name="cairn_secondary">#80CBC4</color>
+    <color name="cairn_secondary_variant">#4F9A94</color>
+    <color name="cairn_on_secondary">#0E1D21</color>
+
+    <color name="cairn_background">#121416</color>
+    <color name="cairn_surface">#1C1F22</color>
+    <color name="cairn_surface_elevated">#252A2E</color>
+    <color name="cairn_text_primary">#EEF1F4</color>
+    <color name="cairn_text_secondary">#9AA3AC</color>
+    <color name="cairn_divider">#2C3238</color>
+    <color name="cairn_badge_online_bg">#1D3634</color>
+    <color name="cairn_badge_online_text">#80CBC4</color>
+    <color name="cairn_favorite_active">#FF7043</color>
+</resources>

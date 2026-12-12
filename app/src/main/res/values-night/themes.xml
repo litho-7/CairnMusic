@@ -1,0 +1,18 @@
+<resources>
+    <!-- Material Design 2 Dark Theme -->
+    <style name="Base.Theme.Cairn" parent="Theme.MaterialComponents.DayNight.NoActionBar">
+        <item name="colorPrimary">@color/cairn_primary</item>
+        <item name="colorPrimaryVariant">@color/cairn_primary_variant</item>
+        <item name="colorOnPrimary">@color/cairn_on_primary</item>
+        <item name="colorSecondary">@color/cairn_secondary</item>
+        <item name="colorSecondaryVariant">@color/cairn_secondary_variant</item>
+        <item name="colorOnSecondary">@color/cairn_on_secondary</item>
+        <item name="android:colorBackground">@color/cairn_background</item>
+        <item name="colorSurface">@color/cairn_surface</item>
+        <item name="colorOnSurface">@color/cairn_text_primary</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="shapeAppearanceSmallComponent">@style/ShapeAppearance.Cairn.Small</item>
+        <item name="shapeAppearanceMediumComponent">@style/ShapeAppearance.Cairn.Medium</item>
+    </style>
+</resources>

@@ -1,0 +1,52 @@
+<resources>
+    <string name="nav_home">主页</string>
+    <string name="nav_library">曲库</string>
+    <string name="nav_me">我的</string>
+
+    <string name="tab_songs">歌曲</string>
+    <string name="tab_albums">专辑</string>
+    <string name="tab_artists">艺术家</string>
+    <string name="tab_folders">文件夹</string>
+
+    <string name="action_scan">扫描本地</string>
+    <string name="action_sort">排序</string>
+    <string name="action_timer">定时关闭</string>
+    <string name="action_search">搜索</string>
+    <string name="action_plugins">音源插件</string>
+    <string name="action_status_bar_lyric">状态栏歌词</string>
+    <string name="action_search_hint">搜索歌曲、歌手、专辑…</string>
+    <string name="action_online_search_hint">聚合搜索在线曲目…</string>
+    <string name="action_create_playlist">新建歌单</string>
+    <string name="action_add_to_playlist">加入歌单</string>
+    <string name="action_play_next">下一首播放</string>
+    <string name="action_remove_from_playlist">从歌单移除</string>
+    <string name="action_delete">删除</string>
+    <string name="action_cancel">取消</string>
+    <string name="action_confirm">确定</string>
+
+    <string name="title_plugins">JS 音源插件管理</string>
+    <string name="title_playlists">全部歌单</string>
+    <string name="title_queue">当前播放队列</string>
+    <string name="not_playing">未在播放</string>
+    <string name="tap_to_pick_music">选择一首歌曲开始播放</string>
+    <string name="no_lyrics">暂无歌词\n支持同目录 .lrc 或内嵌歌词</string>
+    <string name="empty_local_library">尚未发现本地音频\n点击右上角扫描或授予音频读取权限</string>
+    <string name="empty_playlists">暂无自定义歌单</string>
+    <string name="empty_plugins">尚未安装 JS 音源插件\n可导入 .js 文件、粘贴脚本或安装示例插件体验</string>
+    <string name="grant_permission">授予本地音频权限</string>
+    <string name="badge_online">在线</string>
+
+    <string name="home_favorites">我喜欢的</string>
+    <string name="home_shuffle_all">全部随机</string>
+    <string name="home_recommended">为你推荐</string>
+    <string name="home_refresh">换一批</string>
+    <string name="home_charts">热门榜单</string>
+    <string name="home_empty_recommend">本地曲库暂无歌曲，扫描本地音乐后将为你生成推荐</string>
+
+    <string name="me_playlists">我的歌单</string>
+    <string name="me_see_all">全部</string>
+    <string name="me_settings">设置</string>
+    <string name="search_history">历史搜索</string>
+    <string name="search_clear_history">清空</string>
+    <string name="search_empty_result">未找到与“%1$s”相关的曲目</string>
+</resources>

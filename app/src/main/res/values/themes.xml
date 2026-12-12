@@ -1,0 +1,28 @@
+<resources>
+    <!-- Material Design 2 Light Theme -->
+    <style name="Base.Theme.Cairn" parent="Theme.MaterialComponents.DayNight.NoActionBar">
+        <item name="colorPrimary">@color/cairn_primary</item>
+        <item name="colorPrimaryVariant">@color/cairn_primary_variant</item>
+        <item name="colorOnPrimary">@color/cairn_on_primary</item>
+        <item name="colorSecondary">@color/cairn_secondary</item>
+        <item name="colorSecondaryVariant">@color/cairn_secondary_variant</item>
+        <item name="colorOnSecondary">@color/cairn_on_secondary</item>
+        <item name="android:colorBackground">@color/cairn_background</item>
+        <item name="colorSurface">@color/cairn_surface</item>
+        <item name="colorOnSurface">@color/cairn_text_primary</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="shapeAppearanceSmallComponent">@style/ShapeAppearance.Cairn.Small</item>
+        <item name="shapeAppearanceMediumComponent">@style/ShapeAppearance.Cairn.Medium</item>
+    </style>
+
+    <style name="Theme.Cairn" parent="Base.Theme.Cairn" />
+
+    <style name="ShapeAppearance.Cairn.Small" parent="ShapeAppearance.MaterialComponents.SmallComponent">
+        <item name="cornerSize">4dp</item>
+    </style>
+
+    <style name="ShapeAppearance.Cairn.Medium" parent="ShapeAppearance.MaterialComponents.MediumComponent">
+        <item name="cornerSize">8dp</item>
+    </style>
+</resources>

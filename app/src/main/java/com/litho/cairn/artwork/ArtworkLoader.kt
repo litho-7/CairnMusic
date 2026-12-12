@@ -1,0 +1,175 @@
+package com.litho.cairn.artwork
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.media.MediaMetadataRetriever
+import android.net.Uri
+import android.os.Build
+import android.util.LruCache
+import android.util.Size
+import android.widget.ImageView
+import androidx.core.net.toUri
+import com.litho.cairn.R
+import com.litho.cairn.data.model.Track
+import com.litho.cairn.flavor.RemoteArtworkFetcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/**
+ * Ultra-lightweight album artwork loader tailored for <50MB background RAM:
+ * - Hard-capped 6MB RGB_565 bitmap LruCache.
+ * - Immediately evicts in-memory cache when UI hides via [clearMemoryCache].
+ * - Zero reflection, zero network code in `store` flavor.
+ */
+class ArtworkLoader(
+    private val context: Context,
+    private val remoteFetcher: RemoteArtworkFetcher?
+) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    private val memoryCache = object : LruCache<String, Bitmap>(MAX_CACHE_BYTES) {
+        override fun sizeOf(key: String, value: Bitmap): Int = value.allocationByteCount
+    }
+
+    fun loadInto(
+        imageView: ImageView,
+        track: Track?,
+        sizePx: Int = 160,
+        placeholderRes: Int = R.drawable.ic_album_placeholder
+    ) {
+        loadInto(
+            imageView = imageView,
+            artworkUri = track?.artworkUri,
+            fallbackContentUri = track?.contentUri,
+            sizePx = sizePx,
+            placeholderRes = placeholderRes
+        )
+    }
+
+    fun loadInto(
+        imageView: ImageView,
+        artworkUri: String?,
+        fallbackContentUri: String? = null,
+        sizePx: Int = 160,
+        placeholderRes: Int = R.drawable.ic_album_placeholder
+    ) {
+        (imageView.getTag(R.id.tag_artwork_job) as? Job)?.cancel()
+
+        val key = artworkUri ?: fallbackContentUri
+        if (key.isNullOrBlank()) {
+            imageView.setTag(R.id.tag_artwork_key, null)
+            imageView.setImageResource(placeholderRes)
+            return
+        }
+
+        val cacheKey = "$key#$sizePx"
+        val cached = memoryCache.get(cacheKey)
+        if (cached != null && !cached.isRecycled) {
+            imageView.setTag(R.id.tag_artwork_key, cacheKey)
+            imageView.setImageBitmap(cached)
+            return
+        }
+
+        imageView.setTag(R.id.tag_artwork_key, cacheKey)
+        imageView.setImageResource(placeholderRes)
+
+        val job = scope.launch {
+            val bitmap = decodeArtwork(artworkUri, fallbackContentUri, sizePx)
+            if (bitmap != null) {
+                memoryCache.put(cacheKey, bitmap)
+            }
+            withContext(Dispatchers.Main.immediate) {
+                if (imageView.getTag(R.id.tag_artwork_key) == cacheKey) {
+                    if (bitmap != null && !bitmap.isRecycled) {
+                        imageView.setImageBitmap(bitmap)
+                    } else {
+                        imageView.setImageResource(placeholderRes)
+                    }
+                }
+            }
+        }
+        imageView.setTag(R.id.tag_artwork_job, job)
+    }
+
+    fun clearMemoryCache() {
+        memoryCache.evictAll()
+    }
+
+    private suspend fun decodeArtwork(
+        artworkUri: String?,
+        fallbackContentUri: String?,
+        targetSizePx: Int
+    ): Bitmap? {
+        if (!artworkUri.isNullOrBlank()) {
+            if (artworkUri.startsWith("http://") || artworkUri.startsWith("https://")) {
+                return runCatching { remoteFetcher?.fetch(artworkUri, targetSizePx) }.getOrNull()
+            }
+            decodeLocalUri(artworkUri.toUri(), targetSizePx)?.let { return it }
+        }
+        if (!fallbackContentUri.isNullOrBlank()) {
+            val uri = fallbackContentUri.toUri()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                runCatching {
+                    context.contentResolver.loadThumbnail(uri, Size(targetSizePx, targetSizePx), null)
+                }.getOrNull()?.let { return it }
+            }
+            decodeEmbeddedArtwork(uri, targetSizePx)?.let { return it }
+        }
+        return null
+    }
+
+    private fun decodeLocalUri(uri: Uri, targetSizePx: Int): Bitmap? {
+        val resolver = context.contentResolver
+        return runCatching {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+
+            val opts = BitmapFactory.Options().apply {
+                inSampleSize = calculateInSampleSize(bounds.outWidth, bounds.outHeight, targetSizePx)
+                inPreferredConfig = Bitmap.Config.RGB_565
+            }
+            resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
+        }.getOrNull()
+    }
+
+    private fun decodeEmbeddedArtwork(uri: Uri, targetSizePx: Int): Bitmap? {
+        val retriever = MediaMetadataRetriever()
+        return try {
+            retriever.setDataSource(context, uri)
+            val bytes = retriever.embeddedPicture ?: return null
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            val opts = BitmapFactory.Options().apply {
+                inSampleSize = calculateInSampleSize(bounds.outWidth, bounds.outHeight, targetSizePx)
+                inPreferredConfig = Bitmap.Config.RGB_565
+            }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+        } catch (_: Exception) {
+            null
+        } finally {
+            runCatching { retriever.release() }
+        }
+    }
+
+    companion object {
+        private const val MAX_CACHE_BYTES = 6 * 1024 * 1024 // 6MB cap
+
+        fun calculateInSampleSize(width: Int, height: Int, reqSize: Int): Int {
+            var sampleSize = 1
+            if (width > reqSize || height > reqSize) {
+                val halfW = width / 2
+                val halfH = height / 2
+                while ((halfW / sampleSize) >= reqSize && (halfH / sampleSize) >= reqSize) {
+                    sampleSize *= 2
+                }
+            }
+            return sampleSize.coerceAtLeast(1)
+        }
+    }
+}
