@@ -9,7 +9,9 @@ import com.litho.cairn.flavor.FlavorCapabilities
 import com.litho.cairn.flavor.FlavorCapabilitiesProvider
 import com.litho.cairn.lyrics.LyricsLoader
 import com.litho.cairn.lyrics.StatusBarLyricController
+import com.litho.cairn.player.AudioWaveformBus
 import com.litho.cairn.player.PlaybackController
+import com.litho.cairn.player.PlayerPreferences
 
 /**
  * Zero-reflection, strictly lazy dependency container.
@@ -37,6 +39,14 @@ class CairnServiceLocator private constructor(private val appContext: Context) {
 
     val statusBarLyricController: StatusBarLyricController by lazy {
         StatusBarLyricController(appContext)
+    }
+
+    val playerPreferences: PlayerPreferences by lazy {
+        PlayerPreferences(appContext)
+    }
+
+    val waveformBus: AudioWaveformBus by lazy {
+        AudioWaveformBus()
     }
 
     val playbackController: PlaybackController by lazy {

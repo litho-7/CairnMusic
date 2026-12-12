@@ -74,7 +74,13 @@ class PlaybackController(
     private var progressJob: Job? = null
     private var lyricLoadJob: Job? = null
     private var resolveJob: Job? = null
+    private var sleepTimerJob: Job? = null
     private var loadingLyricsTrackId: String? = null
+
+    private val _sleepTimerMinutesRemaining = MutableStateFlow(0)
+    val sleepTimerMinutesRemaining: StateFlow<Int> = _sleepTimerMinutesRemaining.asStateFlow()
+    var sleepTimerSelectedMinutes: Int = 0
+        private set
 
     private val playerListener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) {
@@ -498,6 +504,24 @@ class PlaybackController(
     private fun stopProgressPolling() {
         progressJob?.cancel()
         progressJob = null
+    }
+
+    fun setSleepTimer(minutes: Int) {
+        sleepTimerJob?.cancel()
+        sleepTimerSelectedMinutes = minutes.coerceAtLeast(0)
+        _sleepTimerMinutesRemaining.value = sleepTimerSelectedMinutes
+        if (sleepTimerSelectedMinutes <= 0) return
+
+        sleepTimerJob = scope.launch {
+            while (_sleepTimerMinutesRemaining.value > 0) {
+                delay(60_000L)
+                _sleepTimerMinutesRemaining.value = (_sleepTimerMinutesRemaining.value - 1).coerceAtLeast(0)
+            }
+            sleepTimerSelectedMinutes = 0
+            if (state.value.isPlaying) {
+                togglePlayPause()
+            }
+        }
     }
 
     companion object {

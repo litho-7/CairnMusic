@@ -1,324 +1,547 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/playerRoot"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/cairn_background"
-    android:orientation="vertical">
+    android:background="@color/cairn_background">
 
-    <com.google.android.material.appbar.MaterialToolbar
-        android:id="@+id/playerToolbar"
+    <!-- Optional ambient cover-tinted gradient layer (enabled in Settings) -->
+    <View
+        android:id="@+id/dynamicBackgroundView"
         android:layout_width="match_parent"
-        android:layout_height="?attr/actionBarSize"
-        android:background="@android:color/transparent"
-        app:navigationContentDescription="@string/cd_back"
-        app:navigationIcon="@drawable/ic_arrow_back"
-        app:navigationIconTint="@color/cairn_text_primary"
-        app:titleTextColor="@color/cairn_text_primary" />
+        android:layout_height="match_parent"
+        android:visibility="gone" />
 
-    <!-- Toggleable center stage: Album Art <-> Synchronized Lyrics -->
-    <FrameLayout
-        android:id="@+id/centerStage"
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1"
-        android:paddingHorizontal="24dp"
-        android:paddingVertical="8dp">
-
-        <com.google.android.material.card.MaterialCardView
-            android:id="@+id/coverCard"
-            android:layout_width="280dp"
-            android:layout_height="280dp"
-            android:layout_gravity="center"
-            android:clickable="true"
-            android:focusable="true"
-            app:cardCornerRadius="8dp"
-            app:cardElevation="8dp"
-            app:rippleColor="?attr/colorControlHighlight"
-            app:strokeWidth="0dp">
-
-            <ImageView
-                android:id="@+id/playerCover"
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:contentDescription="@null"
-                android:scaleType="centerCrop"
-                android:src="@drawable/ic_album_placeholder" />
-        </com.google.android.material.card.MaterialCardView>
-
-        <FrameLayout
-            android:id="@+id/lyricsContainer"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:visibility="gone">
-
-            <androidx.recyclerview.widget.RecyclerView
-                android:id="@+id/lyricsRecyclerView"
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:clipToPadding="false"
-                android:paddingVertical="48dp" />
-
-            <TextView
-                android:id="@+id/textNoLyrics"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_gravity="center"
-                android:gravity="center"
-                android:text="@string/no_lyrics"
-                android:textAppearance="?attr/textAppearanceBody2"
-                android:textColor="@color/cairn_text_secondary"
-                android:visibility="gone" />
-        </FrameLayout>
-    </FrameLayout>
-
-    <!-- Single-line active lyric preview under cover when in cover mode -->
-    <TextView
-        android:id="@+id/textCurrentLyricPreview"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:background="?attr/selectableItemBackground"
-        android:clickable="true"
-        android:ellipsize="end"
-        android:focusable="true"
-        android:gravity="center"
-        android:maxLines="1"
-        android:minHeight="48dp"
-        android:paddingHorizontal="24dp"
-        android:paddingVertical="8dp"
-        android:textAppearance="?attr/textAppearanceBody2"
-        android:textColor="@color/cairn_secondary_text" />
-
-    <!-- Track Title + Artist + Favorite + Add to Playlist + Lyrics Toggle -->
     <LinearLayout
+        android:id="@+id/playerContentContainer"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:paddingStart="24dp"
-        android:paddingTop="4dp"
-        android:paddingEnd="12dp">
+        android:layout_height="match_parent"
+        android:clipChildren="false"
+        android:clipToPadding="false"
+        android:orientation="vertical">
 
+        <!-- Adaptive Top Bar: Collapse + (Source Label / Compact Lyrics Header) + More Menu -->
         <LinearLayout
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_marginEnd="4dp"
+            android:id="@+id/playerTopBar"
+            android:layout_width="match_parent"
+            android:layout_height="?attr/actionBarSize"
+            android:clipChildren="false"
+            android:clipToPadding="false"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingHorizontal="8dp">
+
+            <ImageButton
+                android:id="@+id/btnCollapsePlayer"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:background="@drawable/ripple_circle_bounded"
+                android:contentDescription="@string/cd_collapse_player"
+                android:src="@drawable/ic_keyboard_arrow_down"
+                app:tint="@color/cairn_text_primary" />
+
+            <FrameLayout
+                android:id="@+id/topHeaderSlot"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:clipChildren="false"
+                android:clipToPadding="false"
+                android:paddingHorizontal="4dp">
+
+                <!-- Cover Mode Header: Subtle Source Label -->
+                <TextView
+                    android:id="@+id/textSourceLabel"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="center"
+                    android:ellipsize="end"
+                    android:gravity="center"
+                    android:maxLines="1"
+                    android:text="@string/player_now_playing"
+                    android:textAppearance="?attr/textAppearanceCaption"
+                    android:textColor="@color/cairn_text_secondary" />
+
+                <!-- Lyrics Mode Compact Header: Thumbnail Cover + Title/Artist (Tap to return to Cover) -->
+                <LinearLayout
+                    android:id="@+id/headerLyricsMode"
+                    android:layout_width="match_parent"
+                    android:layout_height="48dp"
+                    android:layout_gravity="center_vertical"
+                    android:background="?attr/selectableItemBackground"
+                    android:clickable="true"
+                    android:clipChildren="false"
+                    android:clipToPadding="false"
+                    android:contentDescription="@string/cd_back_to_cover"
+                    android:focusable="true"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingHorizontal="8dp"
+                    android:visibility="gone">
+
+                    <com.google.android.material.imageview.ShapeableImageView
+                        android:id="@+id/miniHeaderCover"
+                        android:layout_width="40dp"
+                        android:layout_height="40dp"
+                        android:contentDescription="@null"
+                        android:scaleType="centerCrop"
+                        android:src="@drawable/ic_album_placeholder"
+                        app:shapeAppearanceOverlay="@style/ShapeAppearanceOverlay.Cairn.CoverSmall" />
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="12dp"
+                        android:layout_weight="1"
+                        android:clipChildren="false"
+                        android:clipToPadding="false"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:id="@+id/miniHeaderTitle"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:ellipsize="end"
+                            android:maxLines="1"
+                            android:text="@string/not_playing"
+                            android:textAppearance="?attr/textAppearanceSubtitle2"
+                            android:textColor="@color/cairn_text_primary" />
+
+                        <TextView
+                            android:id="@+id/miniHeaderArtist"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:ellipsize="end"
+                            android:maxLines="1"
+                            android:textAppearance="?attr/textAppearanceCaption"
+                            android:textColor="@color/cairn_text_secondary" />
+                    </LinearLayout>
+                </LinearLayout>
+            </FrameLayout>
+
+            <ImageButton
+                android:id="@+id/btnMore"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:background="@drawable/ripple_circle_bounded"
+                android:contentDescription="@string/cd_more_options"
+                android:src="@drawable/ic_more_vert"
+                app:tint="@color/cairn_text_primary" />
+        </LinearLayout>
+
+        <!-- Toggleable Center Stage: Minimalist Centered Cover Focus <-> Full-Height Lyrics -->
+        <FrameLayout
+            android:id="@+id/centerStage"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
             android:layout_weight="1"
-            android:orientation="vertical">
+            android:clipChildren="false"
+            android:clipToPadding="false">
+
+            <!-- Cover Mode Panel -->
+            <LinearLayout
+                android:id="@+id/coverPanel"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:clipChildren="false"
+                android:clipToPadding="false"
+                android:gravity="center_horizontal"
+                android:orientation="vertical">
+
+                <!-- Responsive Square Cover Area -->
+                <FrameLayout
+                    android:id="@+id/coverFrame"
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_weight="1"
+                    android:clipChildren="false"
+                    android:clipToPadding="false"
+                    android:paddingHorizontal="24dp"
+                    android:paddingVertical="8dp">
+
+                    <com.google.android.material.card.MaterialCardView
+                        android:id="@+id/coverCard"
+                        android:layout_width="280dp"
+                        android:layout_height="280dp"
+                        android:layout_gravity="center"
+                        android:clickable="true"
+                        android:contentDescription="@string/cd_toggle_lyrics"
+                        android:focusable="true"
+                        app:cardCornerRadius="8dp"
+                        app:cardElevation="8dp"
+                        app:rippleColor="?attr/colorControlHighlight"
+                        app:strokeWidth="0dp">
+
+                        <ImageView
+                            android:id="@+id/playerCover"
+                            android:layout_width="match_parent"
+                            android:layout_height="match_parent"
+                            android:contentDescription="@null"
+                            android:scaleType="centerCrop"
+                            android:src="@drawable/ic_album_placeholder" />
+                    </com.google.android.material.card.MaterialCardView>
+                </FrameLayout>
+
+                <!-- Centered Track Title + Artist + Single-Line Lyric Preview -->
+                <LinearLayout
+                    android:id="@+id/coverMetaGroup"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:clipChildren="false"
+                    android:clipToPadding="false"
+                    android:gravity="center_horizontal"
+                    android:orientation="vertical"
+                    android:paddingHorizontal="24dp"
+                    android:paddingTop="8dp">
+
+                    <LinearLayout
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:clipChildren="false"
+                        android:clipToPadding="false"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:id="@+id/playerTitle"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:ellipsize="end"
+                            android:gravity="center"
+                            android:maxLines="1"
+                            android:text="@string/not_playing"
+                            android:textAppearance="?attr/textAppearanceHeadline6"
+                            android:textColor="@color/cairn_text_primary" />
+
+                        <TextView
+                            android:id="@+id/playerOnlineBadge"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="8dp"
+                            android:background="@drawable/bg_badge_online"
+                            android:paddingHorizontal="8dp"
+                            android:paddingVertical="2dp"
+                            android:text="@string/badge_online"
+                            android:textAppearance="?attr/textAppearanceOverline"
+                            android:textColor="@color/cairn_badge_online_text"
+                            android:visibility="gone" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:id="@+id/playerArtist"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:ellipsize="end"
+                        android:gravity="center"
+                        android:maxLines="1"
+                        android:textAppearance="?attr/textAppearanceBody2"
+                        android:textColor="@color/cairn_text_secondary" />
+
+                    <TextView
+                        android:id="@+id/textCurrentLyricPreview"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:background="?attr/selectableItemBackground"
+                        android:clickable="true"
+                        android:ellipsize="end"
+                        android:focusable="true"
+                        android:gravity="center"
+                        android:maxLines="1"
+                        android:minHeight="48dp"
+                        android:paddingHorizontal="16dp"
+                        android:paddingVertical="8dp"
+                        android:textAppearance="?attr/textAppearanceBody2"
+                        android:textColor="@color/cairn_secondary_text" />
+                </LinearLayout>
+
+                <!-- Optional Real-time Audio Waveform Strip -->
+                <com.litho.cairn.ui.player.WaveformView
+                    android:id="@+id/waveformView"
+                    android:layout_width="match_parent"
+                    android:layout_height="32dp"
+                    android:layout_marginTop="4dp"
+                    android:paddingHorizontal="24dp"
+                    android:visibility="gone" />
+            </LinearLayout>
+
+            <!-- Lyrics Mode Panel -->
+            <LinearLayout
+                android:id="@+id/lyricsPanel"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <FrameLayout
+                    android:id="@+id/lyricsContainer"
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_weight="1">
+
+                    <androidx.recyclerview.widget.RecyclerView
+                        android:id="@+id/lyricsRecyclerView"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:clipToPadding="false"
+                        android:fadingEdgeLength="56dp"
+                        android:overScrollMode="never"
+                        android:paddingVertical="64dp"
+                        android:requiresFadingEdge="vertical"
+                        android:scrollbars="none" />
+
+                    <TextView
+                        android:id="@+id/textNoLyrics"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_gravity="center"
+                        android:gravity="center"
+                        android:paddingHorizontal="32dp"
+                        android:text="@string/no_lyrics"
+                        android:textAppearance="?attr/textAppearanceBody2"
+                        android:textColor="@color/cairn_text_secondary"
+                        android:visibility="gone" />
+
+                    <!-- Manual Scroll Center Seek Guideline -->
+                    <LinearLayout
+                        android:id="@+id/lyricSeekOverlay"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_gravity="center_vertical"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal"
+                        android:paddingStart="16dp"
+                        android:paddingEnd="8dp"
+                        android:visibility="gone">
+
+                        <TextView
+                            android:id="@+id/textSeekLyricTime"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:fontFeatureSettings="tnum"
+                            android:minWidth="40dp"
+                            android:text="00:00"
+                            android:textAppearance="?attr/textAppearanceCaption"
+                            android:textColor="@color/cairn_secondary_text" />
+
+                        <View
+                            android:layout_width="0dp"
+                            android:layout_height="1dp"
+                            android:layout_marginHorizontal="8dp"
+                            android:layout_weight="1"
+                            android:alpha="0.45"
+                            android:background="@color/cairn_secondary" />
+
+                        <ImageButton
+                            android:id="@+id/btnSeekLyricLine"
+                            android:layout_width="48dp"
+                            android:layout_height="48dp"
+                            android:background="@drawable/ripple_circle_bounded"
+                            android:contentDescription="@string/cd_seek_to_lyric"
+                            android:src="@drawable/ic_play"
+                            app:tint="@color/cairn_secondary" />
+                    </LinearLayout>
+                </FrameLayout>
+
+                <!-- Quick Lyric Controls Strip: Translation Toggle + Font/Alignment -->
+                <LinearLayout
+                    android:id="@+id/lyricQuickTools"
+                    android:layout_width="match_parent"
+                    android:layout_height="48dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingHorizontal="16dp">
+
+                    <ImageButton
+                        android:id="@+id/btnToggleTranslation"
+                        android:layout_width="48dp"
+                        android:layout_height="48dp"
+                        android:background="@drawable/ripple_circle_bounded"
+                        android:contentDescription="@string/cd_toggle_translation"
+                        android:src="@drawable/ic_translate"
+                        android:visibility="gone"
+                        app:tint="@color/cairn_secondary" />
+
+                    <View
+                        android:layout_width="0dp"
+                        android:layout_height="0dp"
+                        android:layout_weight="1" />
+
+                    <ImageButton
+                        android:id="@+id/btnLyricStyle"
+                        android:layout_width="48dp"
+                        android:layout_height="48dp"
+                        android:background="@drawable/ripple_circle_bounded"
+                        android:contentDescription="@string/cd_lyric_display_settings"
+                        android:src="@drawable/ic_text_fields"
+                        app:tint="@color/cairn_text_secondary" />
+                </LinearLayout>
+            </LinearLayout>
+        </FrameLayout>
+
+        <!-- Shared MD2 Slider + Tabular Timestamps -->
+        <LinearLayout
+            android:id="@+id/seekSection"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:paddingHorizontal="16dp"
+            android:paddingTop="4dp">
+
+            <com.google.android.material.slider.Slider
+                android:id="@+id/playerSeekBar"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:value="0"
+                android:valueFrom="0"
+                android:valueTo="1"
+                app:haloRadius="16dp"
+                app:labelBehavior="gone"
+                app:thumbColor="@color/cairn_secondary"
+                app:trackColorActive="@color/cairn_secondary"
+                app:trackColorInactive="@color/cairn_divider" />
 
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
+                android:orientation="horizontal"
+                android:paddingHorizontal="8dp">
 
                 <TextView
-                    android:id="@+id/playerTitle"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:ellipsize="end"
-                    android:maxLines="1"
-                    android:text="@string/not_playing"
-                    android:textAppearance="?attr/textAppearanceHeadline6"
-                    android:textColor="@color/cairn_text_primary" />
-
-                <TextView
-                    android:id="@+id/playerOnlineBadge"
+                    android:id="@+id/textElapsed"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginStart="8dp"
-                    android:background="@drawable/bg_badge_online"
-                    android:paddingHorizontal="8dp"
-                    android:paddingVertical="2dp"
-                    android:text="@string/badge_online"
-                    android:textAppearance="?attr/textAppearanceOverline"
-                    android:textColor="@color/cairn_badge_online_text"
-                    android:visibility="gone" />
-            </LinearLayout>
+                    android:fontFeatureSettings="tnum"
+                    android:text="00:00"
+                    android:textAppearance="?attr/textAppearanceCaption"
+                    android:textColor="@color/cairn_text_secondary" />
 
-            <TextView
-                android:id="@+id/playerArtist"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:ellipsize="end"
-                android:maxLines="1"
-                android:textAppearance="?attr/textAppearanceBody2"
-                android:textColor="@color/cairn_text_secondary" />
+                <View
+                    android:layout_width="0dp"
+                    android:layout_height="0dp"
+                    android:layout_weight="1" />
+
+                <TextView
+                    android:id="@+id/textDuration"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:fontFeatureSettings="tnum"
+                    android:text="00:00"
+                    android:textAppearance="?attr/textAppearanceCaption"
+                    android:textColor="@color/cairn_text_secondary" />
+            </LinearLayout>
         </LinearLayout>
 
-        <ImageButton
-            android:id="@+id/btnFavorite"
-            android:layout_width="48dp"
-            android:layout_height="48dp"
-            android:background="@drawable/ripple_circle_bounded"
-            android:contentDescription="@string/cd_favorite"
-            android:src="@drawable/ic_favorite_border"
-            app:tint="@color/cairn_text_secondary" />
-
-        <ImageButton
-            android:id="@+id/btnAddPlaylist"
-            android:layout_width="48dp"
-            android:layout_height="48dp"
-            android:background="@drawable/ripple_circle_bounded"
-            android:contentDescription="@string/action_add_to_playlist"
-            android:src="@drawable/ic_add"
-            app:tint="@color/cairn_text_primary" />
-
-        <ImageButton
-            android:id="@+id/btnToggleLyrics"
-            android:layout_width="48dp"
-            android:layout_height="48dp"
-            android:background="@drawable/ripple_circle_bounded"
-            android:contentDescription="@string/cd_toggle_lyrics"
-            android:src="@drawable/ic_lyrics"
-            app:tint="@color/cairn_text_secondary" />
-    </LinearLayout>
-
-    <!-- MD2 Slider + Timestamps -->
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="vertical"
-        android:paddingHorizontal="16dp"
-        android:paddingTop="8dp">
-
-        <com.google.android.material.slider.Slider
-            android:id="@+id/playerSeekBar"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:value="0"
-            android:valueFrom="0"
-            android:valueTo="1"
-            app:haloRadius="16dp"
-            app:labelBehavior="gone"
-            app:thumbColor="@color/cairn_secondary"
-            app:trackColorActive="@color/cairn_secondary"
-            app:trackColorInactive="@color/cairn_divider" />
-
+        <!-- Primary MD2 Transport Controls -->
         <LinearLayout
+            android:id="@+id/transportSection"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:gravity="center"
             android:orientation="horizontal"
-            android:paddingHorizontal="8dp">
+            android:paddingHorizontal="16dp"
+            android:paddingTop="8dp"
+            android:paddingBottom="8dp">
 
-            <TextView
-                android:id="@+id/textElapsed"
+            <ImageButton
+                android:id="@+id/btnShuffle"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:background="@drawable/ripple_circle_bounded"
+                android:contentDescription="@string/cd_shuffle"
+                android:src="@drawable/ic_shuffle"
+                app:tint="@color/cairn_text_secondary" />
+
+            <ImageButton
+                android:id="@+id/btnPrev"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:layout_marginStart="8dp"
+                android:background="@drawable/ripple_circle_bounded"
+                android:contentDescription="@string/cd_previous"
+                android:src="@drawable/ic_skip_prev"
+                app:tint="@color/cairn_text_primary" />
+
+            <com.google.android.material.floatingactionbutton.FloatingActionButton
+                android:id="@+id/fabPlayPause"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="00:00"
-                android:textAppearance="?attr/textAppearanceCaption"
-                android:textColor="@color/cairn_text_secondary" />
+                android:layout_marginHorizontal="16dp"
+                android:contentDescription="@string/cd_play_pause"
+                android:src="@drawable/ic_play"
+                app:backgroundTint="@color/cairn_secondary"
+                app:elevation="6dp"
+                app:tint="@color/cairn_on_secondary" />
+
+            <ImageButton
+                android:id="@+id/btnNext"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:layout_marginEnd="8dp"
+                android:background="@drawable/ripple_circle_bounded"
+                android:contentDescription="@string/cd_next"
+                android:src="@drawable/ic_skip_next"
+                app:tint="@color/cairn_text_primary" />
+
+            <ImageButton
+                android:id="@+id/btnRepeat"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:background="@drawable/ripple_circle_bounded"
+                android:contentDescription="@string/cd_repeat"
+                android:src="@drawable/ic_repeat"
+                app:tint="@color/cairn_text_secondary" />
+        </LinearLayout>
+
+        <!-- Minimalist Bottom Utility Bar: Favorite / Lyrics / Queue -->
+        <LinearLayout
+            android:id="@+id/bottomActionBar"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center"
+            android:orientation="horizontal"
+            android:paddingHorizontal="24dp"
+            android:paddingBottom="12dp">
+
+            <ImageButton
+                android:id="@+id/btnFavorite"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:background="@drawable/ripple_circle_bounded"
+                android:contentDescription="@string/cd_favorite"
+                android:src="@drawable/ic_favorite_border"
+                app:tint="@color/cairn_text_secondary" />
 
             <View
                 android:layout_width="0dp"
                 android:layout_height="0dp"
                 android:layout_weight="1" />
 
-            <TextView
-                android:id="@+id/textDuration"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="00:00"
-                android:textAppearance="?attr/textAppearanceCaption"
-                android:textColor="@color/cairn_text_secondary" />
+            <ImageButton
+                android:id="@+id/btnToggleLyrics"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:background="@drawable/ripple_circle_bounded"
+                android:contentDescription="@string/cd_toggle_lyrics"
+                android:src="@drawable/ic_lyrics"
+                app:tint="@color/cairn_text_secondary" />
+
+            <View
+                android:layout_width="0dp"
+                android:layout_height="0dp"
+                android:layout_weight="1" />
+
+            <ImageButton
+                android:id="@+id/btnQueue"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:background="@drawable/ripple_circle_bounded"
+                android:contentDescription="@string/title_queue"
+                android:src="@drawable/ic_queue_music"
+                app:tint="@color/cairn_text_secondary" />
         </LinearLayout>
     </LinearLayout>
-
-    <!-- Primary MD2 Transport Controls -->
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:gravity="center"
-        android:orientation="horizontal"
-        android:paddingHorizontal="16dp"
-        android:paddingTop="8dp"
-        android:paddingBottom="16dp">
-
-        <ImageButton
-            android:id="@+id/btnShuffle"
-            android:layout_width="48dp"
-            android:layout_height="48dp"
-            android:background="@drawable/ripple_circle_bounded"
-            android:contentDescription="@string/cd_shuffle"
-            android:src="@drawable/ic_shuffle"
-            app:tint="@color/cairn_text_secondary" />
-
-        <ImageButton
-            android:id="@+id/btnPrev"
-            android:layout_width="48dp"
-            android:layout_height="48dp"
-            android:layout_marginStart="8dp"
-            android:background="@drawable/ripple_circle_bounded"
-            android:contentDescription="@string/cd_previous"
-            android:src="@drawable/ic_skip_prev"
-            app:tint="@color/cairn_text_primary" />
-
-        <com.google.android.material.floatingactionbutton.FloatingActionButton
-            android:id="@+id/fabPlayPause"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginHorizontal="16dp"
-            android:contentDescription="@string/cd_play_pause"
-            android:src="@drawable/ic_play"
-            app:backgroundTint="@color/cairn_secondary"
-            app:elevation="6dp"
-            app:tint="@color/cairn_on_secondary" />
-
-        <ImageButton
-            android:id="@+id/btnNext"
-            android:layout_width="48dp"
-            android:layout_height="48dp"
-            android:layout_marginEnd="8dp"
-            android:background="@drawable/ripple_circle_bounded"
-            android:contentDescription="@string/cd_next"
-            android:src="@drawable/ic_skip_next"
-            app:tint="@color/cairn_text_primary" />
-
-        <ImageButton
-            android:id="@+id/btnRepeat"
-            android:layout_width="48dp"
-            android:layout_height="48dp"
-            android:background="@drawable/ripple_circle_bounded"
-            android:contentDescription="@string/cd_repeat"
-            android:src="@drawable/ic_repeat"
-            app:tint="@color/cairn_text_secondary" />
-    </LinearLayout>
-
-    <!-- Bottom Utility Row: Status Bar Lyric Toggle & Queue -->
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:paddingHorizontal="16dp"
-        android:paddingBottom="16dp">
-
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/btnStatusBarLyric"
-            style="@style/Widget.MaterialComponents.Button.TextButton"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="状态栏歌词：关"
-            app:icon="@drawable/ic_lyrics"
-            app:iconPadding="8dp"
-            app:iconSize="18dp" />
-
-        <View
-            android:layout_width="0dp"
-            android:layout_height="0dp"
-            android:layout_weight="1" />
-
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/btnQueue"
-            style="@style/Widget.MaterialComponents.Button.TextButton"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="播放队列"
-            app:icon="@drawable/ic_queue_music"
-            app:iconPadding="8dp"
-            app:iconSize="18dp" />
-    </LinearLayout>
-</LinearLayout>
+</FrameLayout>

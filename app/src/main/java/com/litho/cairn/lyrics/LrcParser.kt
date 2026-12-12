@@ -68,14 +68,39 @@ object LrcParser {
             emptyList()
         }
 
+        // Group consecutive/same-timestamp entries in file order so inline bilingual LRC lines
+        // (e.g. "[00:18.19]Original" followed by "[00:18.19]译文") merge into one LyricLine.
+        val groupedMain = ArrayList<Pair<Long, List<String>>>()
+        var currentTs: Long? = null
+        var currentTexts = ArrayList<String>()
+        for ((time, text) in mainEntries) {
+            if (currentTs == null || time != currentTs) {
+                if (currentTs != null && currentTexts.isNotEmpty()) {
+                    groupedMain.add(currentTs to currentTexts.distinct())
+                }
+                currentTs = time
+                currentTexts = ArrayList()
+            }
+            currentTexts.add(text)
+        }
+        if (currentTs != null && currentTexts.isNotEmpty()) {
+            groupedMain.add(currentTs to currentTexts.distinct())
+        }
+
         val merged = if (transEntries.isEmpty()) {
-            mainEntries.map { LyricLine(it.first, it.second) }
+            groupedMain.map { (time, texts) ->
+                val primary = texts.first()
+                val inlineTrans = if (texts.size > 1) texts.drop(1).joinToString("\n") else null
+                LyricLine(time, primary, inlineTrans)
+            }
         } else {
-            mainEntries.map { (time, text) ->
+            groupedMain.map { (time, texts) ->
+                val primary = texts.first()
                 val matchedTrans = transEntries.minByOrNull { kotlin.math.abs(it.first - time) }
                     ?.takeIf { kotlin.math.abs(it.first - time) <= 500L }
                     ?.second
-                LyricLine(time, text, matchedTrans)
+                    ?: if (texts.size > 1) texts.drop(1).joinToString("\n") else null
+                LyricLine(time, primary, matchedTrans)
             }
         }
 

@@ -60,5 +60,20 @@
     <string name="cd_repeat">切换循环模式</string>
     <string name="cd_more_options">更多操作</string>
     <string name="cd_back">返回</string>
+    <string name="cd_collapse_player">收起播放页</string>
+    <string name="cd_back_to_cover">返回封面视图</string>
+    <string name="cd_toggle_translation">显示或隐藏译文</string>
+    <string name="cd_lyric_display_settings">歌词显示设置</string>
+    <string name="cd_seek_to_lyric">跳转到该句歌词</string>
     <string name="cd_clear_search">清空搜索</string>
+
+    <string name="player_now_playing">正在播放</string>
+    <string name="player_dynamic_bg_title">封面动态取色背景</string>
+    <string name="player_dynamic_bg_summary">根据专辑封面主色柔和渲染播放页背景</string>
+    <string name="player_waveform_title">播放页音波图</string>
+    <string name="player_waveform_summary">在封面下方显示随音频律动的极简波形</string>
+    <string name="player_lyric_style_title">歌词字体与对齐</string>
+    <string name="player_lyric_copied">已复制歌词</string>
+    <string name="action_copy_lyric">复制本句歌词</string>
+    <string name="action_share_lyric">分享本句歌词</string>
 </resources>

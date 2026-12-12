@@ -26,6 +26,7 @@ import com.litho.cairn.ui.common.CairnFeedback
 import com.litho.cairn.ui.common.CairnMotion
 import com.litho.cairn.ui.common.enableSeamlessEdgeToEdge
 import com.litho.cairn.ui.me.MeFragment
+import com.litho.cairn.ui.player.LyricStyleDialog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -91,6 +92,30 @@ class SettingsActivity : AppCompatActivity() {
                 triggerLocalScan()
             } else {
                 audioPermissionLauncher.launch(arrayOf(requiredAudioPermission()))
+            }
+        }
+
+        val playerPrefs = locator.playerPreferences
+        binding.switchDynamicBg.isChecked = playerPrefs.dynamicBackground.value
+        binding.switchDynamicBg.setOnCheckedChangeListener { _, isChecked ->
+            playerPrefs.setDynamicBackground(isChecked)
+        }
+        binding.settingDynamicBg.setOnClickListener {
+            binding.switchDynamicBg.isChecked = playerPrefs.toggleDynamicBackground()
+        }
+
+        binding.switchWaveform.isChecked = playerPrefs.waveformEnabled.value
+        binding.switchWaveform.setOnCheckedChangeListener { _, isChecked ->
+            playerPrefs.setWaveformEnabled(isChecked)
+        }
+        binding.settingWaveform.setOnClickListener {
+            binding.switchWaveform.isChecked = playerPrefs.toggleWaveformEnabled()
+        }
+
+        updateLyricStyleSummary()
+        binding.settingLyricStyle.setOnClickListener {
+            LyricStyleDialog.show(this, playerPrefs) {
+                updateLyricStyleSummary()
             }
         }
 
@@ -219,5 +244,12 @@ class SettingsActivity : AppCompatActivity() {
             AppCompatDelegate.MODE_NIGHT_YES -> "深色模式"
             else -> "跟随系统"
         }
+    }
+
+    private fun updateLyricStyleSummary() {
+        val prefs = locator.playerPreferences
+        val sizeLabel = prefs.lyricFontSize.value.label
+        val alignLabel = prefs.lyricAlignment.value.label
+        binding.textLyricStyleSummary.text = "${sizeLabel}字号 · $alignLabel"
     }
 }

@@ -23,14 +23,13 @@ import com.litho.cairn.databinding.ActivityMainBinding
 import com.litho.cairn.ui.common.CairnFeedback
 import com.litho.cairn.ui.common.CairnMotion
 import com.litho.cairn.ui.common.MiniPlayerBinder
+import com.litho.cairn.ui.common.SleepTimerDialog
 import com.litho.cairn.ui.common.TrackActionsHelper
 import com.litho.cairn.ui.common.enableSeamlessEdgeToEdge
 import com.litho.cairn.ui.home.HomeFragment
 import com.litho.cairn.ui.library.LibraryFragment
 import com.litho.cairn.ui.me.MeFragment
 import com.litho.cairn.ui.search.SearchActivity
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 class MainActivity : AppCompatActivity() {
@@ -39,9 +38,6 @@ class MainActivity : AppCompatActivity() {
     private lateinit var locator: CairnServiceLocator
     private lateinit var miniPlayerBinder: MiniPlayerBinder
     private var currentTabTag: String? = null
-    private var sleepTimerJob: Job? = null
-    private var sleepTimerMinutesRemaining: Int = 0
-    private var sleepTimerSelectedMinutes: Int = 0
 
     private val audioPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -88,7 +84,7 @@ class MainActivity : AppCompatActivity() {
                     true
                 }
                 R.id.action_timer -> {
-                    showSleepTimerDialog()
+                    SleepTimerDialog.show(this, locator.playbackController)
                     true
                 }
                 R.id.action_sort -> {
@@ -156,47 +152,6 @@ class MainActivity : AppCompatActivity() {
         menu.findItem(R.id.action_scan)?.isVisible = tabId == R.id.nav_library
         menu.findItem(R.id.action_create_playlist)?.isVisible = tabId == R.id.nav_me
         menu.findItem(R.id.action_search)?.isVisible = true
-    }
-
-    private fun showSleepTimerDialog() {
-        val options = arrayOf("关闭定时", "15 分钟后", "30 分钟后", "45 分钟后", "60 分钟后")
-        val minutes = intArrayOf(0, 15, 30, 45, 60)
-        val checkedIndex = if (sleepTimerMinutesRemaining <= 0) {
-            0
-        } else {
-            minutes.indexOf(sleepTimerSelectedMinutes).coerceAtLeast(0)
-        }
-
-        MaterialAlertDialogBuilder(this)
-            .setTitle(R.string.action_timer)
-            .setSingleChoiceItems(options, checkedIndex) { dialog, which ->
-                startSleepTimer(minutes[which])
-                dialog.dismiss()
-            }
-            .setNegativeButton(R.string.action_cancel, null)
-            .show()
-    }
-
-    private fun startSleepTimer(minutes: Int) {
-        sleepTimerJob?.cancel()
-        sleepTimerSelectedMinutes = minutes
-        sleepTimerMinutesRemaining = minutes
-        if (minutes <= 0) {
-            CairnFeedback.show(this, "已关闭定时停止")
-            return
-        }
-        CairnFeedback.show(this, "将于 $minutes 分钟后暂停播放")
-        sleepTimerJob = lifecycleScope.launch {
-            while (sleepTimerMinutesRemaining > 0) {
-                delay(60_000L)
-                sleepTimerMinutesRemaining--
-            }
-            sleepTimerSelectedMinutes = 0
-            if (locator.playbackController.state.value.isPlaying) {
-                locator.playbackController.togglePlayPause()
-            }
-            CairnFeedback.show(this@MainActivity, "定时关闭已触发，已暂停播放")
-        }
     }
 
     private fun showSortDialog() {

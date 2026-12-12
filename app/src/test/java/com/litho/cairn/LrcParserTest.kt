@@ -41,6 +41,30 @@ class LrcParserTest {
     }
 
     @Test
+    fun parseInlineSameTimestampBilingualLrcMergesTranslation() {
+        val inlineBilingual = """
+            [00:18.19]Wanna be in it forever girl
+            [00:18.19]愿永困在此刻
+            [00:30.08]I want you bad
+            [00:30.08]心昭然无须隐
+        """.trimIndent()
+
+        val parsed = LrcParser.parse(inlineBilingual)
+        assertTrue(parsed.isSynced)
+        assertEquals(2, parsed.lines.size)
+
+        assertEquals(18190L, parsed.lines[0].timestampMs)
+        assertEquals("Wanna be in it forever girl", parsed.lines[0].text)
+        assertEquals("愿永困在此刻", parsed.lines[0].translation)
+
+        assertEquals(30080L, parsed.lines[1].timestampMs)
+        assertEquals("I want you bad", parsed.lines[1].text)
+        assertEquals("心昭然无须隐", parsed.lines[1].translation)
+
+        assertEquals(1, parsed.findActiveIndex(30080L))
+    }
+
+    @Test
     fun parsePlainTextLyricsFallback() {
         val raw = "Line one\nLine two"
         val parsed = LrcParser.parse(raw)

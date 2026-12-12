@@ -3,19 +3,21 @@
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:background="?attr/selectableItemBackground"
-    android:gravity="center_horizontal"
+    android:clickable="true"
+    android:focusable="true"
     android:minHeight="48dp"
     android:orientation="vertical"
-    android:paddingHorizontal="16dp"
-    android:paddingVertical="8dp">
+    android:paddingHorizontal="24dp"
+    android:paddingVertical="12dp">
 
     <TextView
         android:id="@+id/lyricText"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:gravity="center"
-        android:lineSpacingExtra="4dp"
-        android:textAppearance="?attr/textAppearanceBody2"
+        android:fontFamily="sans-serif-medium"
+        android:gravity="start"
+        android:lineSpacingMultiplier="1.2"
+        android:textAppearance="?attr/textAppearanceHeadline6"
         android:textColor="@color/cairn_text_secondary" />
 
     <TextView
@@ -23,8 +25,9 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="4dp"
-        android:gravity="center"
-        android:textAppearance="?attr/textAppearanceCaption"
+        android:gravity="start"
+        android:lineSpacingMultiplier="1.15"
+        android:textAppearance="?attr/textAppearanceBody2"
         android:textColor="@color/cairn_text_secondary"
         android:visibility="gone" />
 </LinearLayout>
