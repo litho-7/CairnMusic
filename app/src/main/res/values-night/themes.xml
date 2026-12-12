@@ -17,7 +17,6 @@
         <item name="android:actionBarItemBackground">@drawable/ripple_circle_bounded</item>
         <item name="toolbarNavigationButtonStyle">@style/Widget.Cairn.Toolbar.NavigationButton</item>
         <item name="elevationOverlayEnabled">true</item>
-        <item name="android:windowActivityTransitions">true</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="shapeAppearanceSmallComponent">@style/ShapeAppearance.Cairn.Small</item>

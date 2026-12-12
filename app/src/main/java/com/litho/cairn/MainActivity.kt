@@ -56,7 +56,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        CairnMotion.configureSharedHost(this)
         super.onCreate(savedInstanceState)
         enableSeamlessEdgeToEdge()
         binding = ActivityMainBinding.inflate(layoutInflater)

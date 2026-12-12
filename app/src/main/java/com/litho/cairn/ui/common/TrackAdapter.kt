@@ -15,7 +15,7 @@ import com.litho.cairn.databinding.ItemTrackBinding
 
 class TrackAdapter(
     private val artworkLoader: ArtworkLoader,
-    private val onTrackClick: (Track, Int) -> Unit,
+    private val onTrackClick: (Track, Int, View) -> Unit,
     private val onTrackMoreClick: (View, Track) -> Unit,
     private val onCancelResolving: (() -> Unit)? = null
 ) : ListAdapter<Track, TrackAdapter.TrackViewHolder>(DIFF_CALLBACK) {
@@ -115,7 +115,7 @@ class TrackAdapter(
             binding.root.setOnClickListener {
                 val pos = bindingAdapterPosition
                 if (pos != RecyclerView.NO_POSITION) {
-                    onTrackClick(getItem(pos), pos)
+                    onTrackClick(getItem(pos), pos, binding.trackCover)
                 }
             }
             binding.btnTrackCancelResolve.setOnClickListener {

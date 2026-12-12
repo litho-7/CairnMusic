@@ -34,7 +34,6 @@
                 android:contentDescription="@null"
                 android:scaleType="centerCrop"
                 android:src="@drawable/ic_album_placeholder"
-                android:transitionName="cairn_player_cover"
                 app:shapeAppearanceOverlay="@style/ShapeAppearanceOverlay.Cairn.CoverSmall" />
 
             <LinearLayout

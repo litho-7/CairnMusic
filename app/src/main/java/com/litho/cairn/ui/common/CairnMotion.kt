@@ -6,14 +6,13 @@ import android.app.Activity
 import android.app.ActivityOptions
 import android.content.Context
 import android.content.Intent
-import android.graphics.Color
+import android.graphics.Rect
 import android.os.Build
 import android.provider.Settings
-import android.transition.Slide
-import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.animation.Interpolator
 import android.view.animation.OvershootInterpolator
 import androidx.core.view.ViewGroupCompat
 import androidx.core.view.children
@@ -25,14 +24,11 @@ import androidx.recyclerview.widget.RecyclerView
 import androidx.transition.TransitionManager
 import com.google.android.material.transition.MaterialFade
 import com.google.android.material.transition.MaterialFadeThrough
-import com.google.android.material.transition.platform.MaterialArcMotion
-import com.google.android.material.transition.platform.MaterialContainerTransform
-import com.google.android.material.transition.platform.MaterialContainerTransformSharedElementCallback
 import com.litho.cairn.R
 
 /**
  * Shared Material Design 2 (MD2) Motion utilities.
- * Keeps transitions hardware-accelerated (150ms–280ms) and zero-leak across Activities and Fragments.
+ * Keeps transitions hardware-accelerated (150ms–300ms) and zero-leak across Activities and Fragments.
  */
 object CairnMotion {
 
@@ -40,12 +36,15 @@ object CairnMotion {
     const val DURATION_FADE_THROUGH: Long = 220L
     const val DURATION_VISIBILITY_IN: Long = 220L
     const val DURATION_VISIBILITY_OUT: Long = 180L
-    const val SHARED_PLAYER_COVER_TRANSITION: String = "cairn_player_cover"
-    const val EXTRA_SHARED_COVER: String = "extra_shared_cover"
 
-    private val standardInterpolator = FastOutSlowInInterpolator()
-    private val decelerateInterpolator = LinearOutSlowInInterpolator()
-    private val accelerateInterpolator = FastOutLinearInInterpolator()
+    const val EXTRA_ORIGIN_RECT: String = "extra_origin_rect"
+    const val EXTRA_ORIGIN_TRACK_ID: String = "extra_origin_track_id"
+    const val EXTRA_ALWAYS_RETURN_TO_ORIGIN: String = "extra_always_return_to_origin"
+    const val EXTRA_ALLOW_HERO_RETURN: String = "extra_allow_hero_return"
+
+    val standardInterpolator: Interpolator = FastOutSlowInInterpolator()
+    val decelerateInterpolator: Interpolator = LinearOutSlowInInterpolator()
+    val accelerateInterpolator: Interpolator = FastOutLinearInInterpolator()
     private val heartOvershootInterpolator = OvershootInterpolator(1.5f)
 
     fun areAnimatorsEnabled(context: Context): Boolean {
@@ -62,68 +61,40 @@ object CairnMotion {
         }
     }
 
-    fun startModalPlayer(context: Context, intent: Intent) {
-        intent.putExtra(EXTRA_SHARED_COVER, false)
-        startWithAnim(context, intent, R.anim.cairn_modal_enter, R.anim.cairn_modal_parent_exit)
+    fun captureScreenRect(view: View?): Rect? {
+        if (view == null || !view.isAttachedToWindow || view.width <= 0 || view.height <= 0) {
+            return null
+        }
+        val loc = IntArray(2)
+        view.getLocationOnScreen(loc)
+        return Rect(loc[0], loc[1], loc[0] + view.width, loc[1] + view.height)
     }
 
-    fun startSharedPlayerCover(context: Context, intent: Intent, sharedCoverView: View) {
-        if (context is Activity &&
-            areAnimatorsEnabled(context) &&
-            sharedCoverView.isAttachedToWindow &&
-            sharedCoverView.width > 0 &&
-            sharedCoverView.height > 0
-        ) {
-            intent.putExtra(EXTRA_SHARED_COVER, true)
-            val options = ActivityOptions.makeSceneTransitionAnimation(
-                context,
-                sharedCoverView,
-                SHARED_PLAYER_COVER_TRANSITION
-            )
-            context.startActivity(intent, options.toBundle())
-        } else {
-            startModalPlayer(context, intent)
+    fun startPlayerWithOrigin(
+        context: Context,
+        intent: Intent,
+        originRect: Rect?,
+        openedTrackId: String?,
+        alwaysReturnToOrigin: Boolean,
+        allowHeroReturn: Boolean
+    ) {
+        originRect?.let { intent.putExtra(EXTRA_ORIGIN_RECT, it) }
+        openedTrackId?.let { intent.putExtra(EXTRA_ORIGIN_TRACK_ID, it) }
+        intent.putExtra(EXTRA_ALWAYS_RETURN_TO_ORIGIN, alwaysReturnToOrigin)
+        intent.putExtra(EXTRA_ALLOW_HERO_RETURN, allowHeroReturn)
+        startWithAnim(context, intent, 0, 0)
+    }
+
+    fun configureNoSystemClose(activity: Activity) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            activity.overrideActivityTransition(Activity.OVERRIDE_TRANSITION_CLOSE, 0, 0)
         }
     }
 
-    fun configureSharedHost(activity: Activity) {
-        activity.setExitSharedElementCallback(MaterialContainerTransformSharedElementCallback())
-        activity.window.sharedElementsUseOverlay = false
-    }
-
-    fun configureSharedPlayerTransitions(activity: Activity, coverTarget: View) {
-        activity.setEnterSharedElementCallback(MaterialContainerTransformSharedElementCallback())
-        activity.window.enterTransition = Slide(Gravity.BOTTOM).apply {
-            duration = 280L
-            interpolator = standardInterpolator
-            excludeTarget(android.R.id.statusBarBackground, true)
-            excludeTarget(android.R.id.navigationBarBackground, true)
-            excludeTarget(coverTarget, true)
-        }
-        activity.window.returnTransition = Slide(Gravity.BOTTOM).apply {
-            duration = 240L
-            interpolator = accelerateInterpolator
-            excludeTarget(android.R.id.statusBarBackground, true)
-            excludeTarget(android.R.id.navigationBarBackground, true)
-            excludeTarget(coverTarget, true)
-        }
-        activity.window.sharedElementEnterTransition = MaterialContainerTransform().apply {
-            addTarget(coverTarget)
-            duration = 300L
-            scrimColor = Color.TRANSPARENT
-            containerColor = Color.TRANSPARENT
-            fadeMode = MaterialContainerTransform.FADE_MODE_CROSS
-            setPathMotion(MaterialArcMotion())
-            interpolator = standardInterpolator
-        }
-        activity.window.sharedElementReturnTransition = MaterialContainerTransform().apply {
-            addTarget(coverTarget)
-            duration = 260L
-            scrimColor = Color.TRANSPARENT
-            containerColor = Color.TRANSPARENT
-            fadeMode = MaterialContainerTransform.FADE_MODE_CROSS
-            setPathMotion(MaterialArcMotion())
-            interpolator = standardInterpolator
+    fun finishNoSystemClose(activity: Activity) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            @Suppress("DEPRECATION")
+            activity.overridePendingTransition(0, 0)
         }
     }
 
@@ -133,14 +104,6 @@ object CairnMotion {
 
     fun startSearch(context: Context, intent: Intent) {
         startWithAnim(context, intent, R.anim.cairn_search_enter, R.anim.cairn_hold_out)
-    }
-
-    fun configureModalClose(activity: Activity) {
-        configureClose(activity, R.anim.cairn_modal_parent_enter, R.anim.cairn_modal_exit)
-    }
-
-    fun finishModalClose(activity: Activity) {
-        finishWithLegacyFallback(activity, R.anim.cairn_modal_parent_enter, R.anim.cairn_modal_exit)
     }
 
     fun configureSharedAxisXClose(activity: Activity) {
@@ -160,7 +123,7 @@ object CairnMotion {
     }
 
     private fun startWithAnim(context: Context, intent: Intent, enterAnim: Int, exitAnim: Int) {
-        if (context is Activity && areAnimatorsEnabled(context)) {
+        if (context is Activity && (enterAnim == 0 && exitAnim == 0 || areAnimatorsEnabled(context))) {
             val options = ActivityOptions.makeCustomAnimation(context, enterAnim, exitAnim)
             context.startActivity(intent, options.toBundle())
         } else {
@@ -366,34 +329,6 @@ object CairnMotion {
             }
             false
         }
-    }
-
-    /**
-     * Crisp MD2 tactile scale feedback for primary transport buttons (e.g., Play/Pause FAB).
-     */
-    fun pulseScale(view: View, minScale: Float = 0.92f) {
-        view.animate().cancel()
-        if (!areAnimatorsEnabled(view.context)) {
-            view.scaleX = 1f
-            view.scaleY = 1f
-            return
-        }
-        view.scaleX = 1f
-        view.scaleY = 1f
-        view.animate()
-            .scaleX(minScale)
-            .scaleY(minScale)
-            .setDuration(75L)
-            .setInterpolator(standardInterpolator)
-            .withEndAction {
-                view.animate()
-                    .scaleX(1f)
-                    .scaleY(1f)
-                    .setDuration(110L)
-                    .setInterpolator(decelerateInterpolator)
-                    .start()
-            }
-            .start()
     }
 
     /**

@@ -16,7 +16,6 @@
         <item name="actionBarItemBackground">@drawable/ripple_circle_bounded</item>
         <item name="android:actionBarItemBackground">@drawable/ripple_circle_bounded</item>
         <item name="toolbarNavigationButtonStyle">@style/Widget.Cairn.Toolbar.NavigationButton</item>
-        <item name="android:windowActivityTransitions">true</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="shapeAppearanceSmallComponent">@style/ShapeAppearance.Cairn.Small</item>
@@ -25,6 +24,13 @@
     </style>
 
     <style name="Theme.Cairn" parent="Base.Theme.Cairn" />
+
+    <style name="Theme.Cairn.PlayerModal" parent="Theme.Cairn">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:backgroundDimEnabled">false</item>
+        <item name="android:windowAnimationStyle">@null</item>
+    </style>
 
     <style name="ShapeAppearance.Cairn.Small" parent="ShapeAppearance.MaterialComponents.SmallComponent">
         <item name="cornerSize">4dp</item>

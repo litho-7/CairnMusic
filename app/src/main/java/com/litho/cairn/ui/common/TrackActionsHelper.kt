@@ -3,6 +3,7 @@ package com.litho.cairn.ui.common
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
+import android.graphics.Rect
 import android.view.ContextThemeWrapper
 import android.view.LayoutInflater
 import android.view.View
@@ -28,14 +29,41 @@ import kotlinx.coroutines.launch
  */
 object TrackActionsHelper {
 
-    fun openPlayer(context: Context, sharedCoverView: View? = null) {
+    fun openPlayer(
+        context: Context,
+        sharedCoverView: View? = null,
+        openedTrackId: String? = null,
+        alwaysReturnToOrigin: Boolean = false,
+        allowHeroReturn: Boolean = true
+    ) {
+        if (context is PlayerActivity) return
+        val rect = CairnMotion.captureScreenRect(sharedCoverView)
+        openPlayerFromRect(
+            context = context,
+            originRect = rect,
+            openedTrackId = openedTrackId,
+            alwaysReturnToOrigin = alwaysReturnToOrigin,
+            allowHeroReturn = allowHeroReturn
+        )
+    }
+
+    fun openPlayerFromRect(
+        context: Context,
+        originRect: Rect? = null,
+        openedTrackId: String? = null,
+        alwaysReturnToOrigin: Boolean = false,
+        allowHeroReturn: Boolean = true
+    ) {
         if (context is PlayerActivity) return
         val intent = Intent(context, PlayerActivity::class.java)
-        if (sharedCoverView != null) {
-            CairnMotion.startSharedPlayerCover(context, intent, sharedCoverView)
-        } else {
-            CairnMotion.startModalPlayer(context, intent)
-        }
+        CairnMotion.startPlayerWithOrigin(
+            context = context,
+            intent = intent,
+            originRect = originRect,
+            openedTrackId = openedTrackId,
+            alwaysReturnToOrigin = alwaysReturnToOrigin,
+            allowHeroReturn = allowHeroReturn
+        )
     }
 
     /**
@@ -235,15 +263,26 @@ object TrackActionsHelper {
         lateinit var adapter: TrackAdapter
         adapter = TrackAdapter(
             artworkLoader = locator.artworkLoader,
-            onTrackClick = { track, index ->
+            onTrackClick = { track, index, coverView ->
+                val originRect = CairnMotion.captureScreenRect(coverView)
                 if (onPlayAll != null) {
                     onPlayAll(currentTracks, index)
                     dialog.dismiss()
-                    openPlayer(context)
+                    openPlayerFromRect(
+                        context = context,
+                        originRect = originRect,
+                        openedTrackId = track.id,
+                        allowHeroReturn = false
+                    )
                 } else if (track.isLocal) {
                     locator.playbackController.playTracks(currentTracks, index)
                     dialog.dismiss()
-                    openPlayer(context)
+                    openPlayerFromRect(
+                        context = context,
+                        originRect = originRect,
+                        openedTrackId = track.id,
+                        allowHeroReturn = false
+                    )
                 } else {
                     locator.playbackController.playTracks(currentTracks, index) {
                         if (dialog.isShowing) dialog.dismiss()

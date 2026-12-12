@@ -55,10 +55,14 @@ class HomeFragment : Fragment() {
 
         recommendAdapter = TrackAdapter(
             artworkLoader = locator.artworkLoader,
-            onTrackClick = { track, index ->
+            onTrackClick = { track, index, coverView ->
                 locator.playbackController.playTracks(recommendedTracks, index)
                 if (track.isLocal) {
-                    TrackActionsHelper.openPlayer(requireContext())
+                    TrackActionsHelper.openPlayer(
+                        context = requireContext(),
+                        sharedCoverView = coverView,
+                        openedTrackId = track.id
+                    )
                 }
             },
             onTrackMoreClick = { anchor, track ->

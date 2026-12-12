@@ -5,8 +5,7 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@color/cairn_background"
-    android:orientation="vertical"
-    android:transitionGroup="true">
+    android:orientation="vertical">
 
     <com.google.android.material.appbar.MaterialToolbar
         android:id="@+id/playerToolbar"
@@ -34,7 +33,6 @@
             android:layout_gravity="center"
             android:clickable="true"
             android:focusable="true"
-            android:transitionName="cairn_player_cover"
             app:cardCornerRadius="8dp"
             app:cardElevation="8dp"
             app:rippleColor="?attr/colorControlHighlight"

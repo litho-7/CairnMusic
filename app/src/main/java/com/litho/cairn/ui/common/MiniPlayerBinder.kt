@@ -24,8 +24,15 @@ class MiniPlayerBinder(
 
     fun bindControls() {
         binding.miniPlayerCard.setOnClickListener {
-            if (!locator.playbackController.state.value.isResolving) {
-                TrackActionsHelper.openPlayer(context, binding.miniCover)
+            val state = locator.playbackController.state.value
+            if (!state.isResolving) {
+                TrackActionsHelper.openPlayer(
+                    context = context,
+                    sharedCoverView = binding.miniCover,
+                    openedTrackId = state.currentTrack?.id,
+                    alwaysReturnToOrigin = true,
+                    allowHeroReturn = true
+                )
             }
         }
         CairnMotion.attachPressScale(binding.btnMiniPlayPause, 0.90f)

@@ -36,7 +36,8 @@
         <activity
             android:name=".ui.player.PlayerActivity"
             android:exported="false"
-            android:launchMode="singleTop" />
+            android:launchMode="singleTop"
+            android:theme="@style/Theme.Cairn.PlayerModal" />
 
         <activity
             android:name=".ui.search.SearchActivity"

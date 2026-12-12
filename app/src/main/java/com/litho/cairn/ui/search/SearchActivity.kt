@@ -50,7 +50,6 @@ class SearchActivity : AppCompatActivity() {
     private var isShowingResults = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        CairnMotion.configureSharedHost(this)
         super.onCreate(savedInstanceState)
         enableSeamlessEdgeToEdge()
         CairnMotion.configureSearchClose(this)
@@ -85,13 +84,17 @@ class SearchActivity : AppCompatActivity() {
 
         adapter = TrackAdapter(
             artworkLoader = locator.artworkLoader,
-            onTrackClick = { track, index ->
+            onTrackClick = { track, index, coverView ->
                 val keyword = binding.editSearch.text?.toString()?.trim().orEmpty()
                 if (keyword.isNotEmpty()) saveHistoryKeyword(keyword)
                 hideKeyboard()
                 locator.playbackController.playTracks(currentResults, index)
                 if (track.isLocal) {
-                    TrackActionsHelper.openPlayer(this)
+                    TrackActionsHelper.openPlayer(
+                        context = this,
+                        sharedCoverView = coverView,
+                        openedTrackId = track.id
+                    )
                 }
             },
             onTrackMoreClick = { anchor, track ->
