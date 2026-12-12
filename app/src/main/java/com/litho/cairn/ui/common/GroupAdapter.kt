@@ -50,7 +50,7 @@ class GroupAdapter(
                 binding.groupIcon.imageTintList = null
                 artworkLoader.loadInto(binding.groupIcon, row.artworkUri, sizePx = 128)
             } else {
-                val pad = (10 * binding.root.resources.displayMetrics.density).toInt()
+                val pad = (8 * binding.root.resources.displayMetrics.density).toInt()
                 binding.groupIcon.setPadding(pad, pad, pad, pad)
                 binding.groupIcon.setImageResource(row.iconRes)
                 binding.groupIcon.imageTintList = if (row.tintIcon) {

@@ -4,8 +4,9 @@
     android:layout_height="wrap_content"
     android:background="?attr/selectableItemBackground"
     android:gravity="center_horizontal"
+    android:minHeight="48dp"
     android:orientation="vertical"
-    android:paddingHorizontal="12dp"
+    android:paddingHorizontal="16dp"
     android:paddingVertical="8dp">
 
     <TextView
@@ -13,17 +14,17 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:gravity="center"
-        android:lineSpacingExtra="2dp"
-        android:textColor="@color/cairn_text_secondary"
-        android:textSize="15sp" />
+        android:lineSpacingExtra="4dp"
+        android:textAppearance="?attr/textAppearanceBody2"
+        android:textColor="@color/cairn_text_secondary" />
 
     <TextView
         android:id="@+id/lyricTranslation"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="2dp"
+        android:layout_marginTop="4dp"
         android:gravity="center"
+        android:textAppearance="?attr/textAppearanceCaption"
         android:textColor="@color/cairn_text_secondary"
-        android:textSize="12sp"
         android:visibility="gone" />
 </LinearLayout>

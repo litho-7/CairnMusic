@@ -3,99 +3,115 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:layout_marginHorizontal="12dp"
-    android:layout_marginVertical="5dp"
+    android:layout_marginHorizontal="16dp"
+    android:layout_marginVertical="4dp"
     app:cardBackgroundColor="@color/cairn_surface"
-    app:cardCornerRadius="6dp"
+    app:cardCornerRadius="4dp"
     app:cardElevation="2dp"
     app:strokeWidth="0dp">
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:padding="14dp">
+        android:orientation="vertical"
+        android:paddingStart="16dp"
+        android:paddingTop="16dp"
+        android:paddingEnd="16dp"
+        android:paddingBottom="8dp">
 
         <LinearLayout
-            android:layout_width="0dp"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginEnd="8dp"
-            android:layout_weight="1"
-            android:orientation="vertical">
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/pluginPriorityBadge"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="8dp"
+                android:background="@drawable/bg_badge_online"
+                android:paddingHorizontal="8dp"
+                android:paddingVertical="2dp"
+                android:textAppearance="?attr/textAppearanceCaption"
+                android:textColor="@color/cairn_badge_online_text" />
 
             <TextView
                 android:id="@+id/pluginName"
-                android:layout_width="match_parent"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:textColor="@color/cairn_text_primary"
-                android:textSize="15sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/pluginMeta"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="2dp"
-                android:textColor="@color/cairn_text_secondary"
-                android:textSize="12sp" />
-
-            <TextView
-                android:id="@+id/pluginDesc"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:ellipsize="end"
-                android:maxLines="2"
-                android:textColor="@color/cairn_text_secondary"
-                android:textSize="12sp" />
-
-            <TextView
-                android:id="@+id/pluginAccountStatus"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
+                android:layout_weight="1"
                 android:ellipsize="end"
                 android:maxLines="1"
-                android:textColor="@color/cairn_primary"
-                android:textSize="12sp"
-                android:visibility="gone" />
+                android:textAppearance="?attr/textAppearanceSubtitle1"
+                android:textColor="@color/cairn_text_primary" />
+
+            <com.google.android.material.switchmaterial.SwitchMaterial
+                android:id="@+id/switchEnabled"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:background="@null" />
         </LinearLayout>
 
-        <ImageButton
-            android:id="@+id/btnLoginPlugin"
-            android:layout_width="38dp"
-            android:layout_height="38dp"
-            android:layout_marginEnd="2dp"
-            android:background="@drawable/ripple_circle_bounded"
-            android:contentDescription="插件账号登录"
-            android:src="@drawable/ic_person"
-            android:visibility="gone"
-            app:tint="@color/cairn_text_secondary" />
+        <TextView
+            android:id="@+id/pluginMeta"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:textAppearance="?attr/textAppearanceCaption"
+            android:textColor="@color/cairn_text_secondary" />
 
-        <ImageButton
-            android:id="@+id/btnConfigPlugin"
-            android:layout_width="38dp"
-            android:layout_height="38dp"
-            android:layout_marginEnd="2dp"
-            android:background="@drawable/ripple_circle_bounded"
-            android:contentDescription="配置插件变量"
-            android:src="@drawable/ic_settings"
-            android:visibility="gone"
-            app:tint="@color/cairn_text_secondary" />
+        <TextView
+            android:id="@+id/pluginDesc"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:ellipsize="end"
+            android:maxLines="2"
+            android:textAppearance="?attr/textAppearanceBody2"
+            android:textColor="@color/cairn_text_secondary" />
 
-        <com.google.android.material.switchmaterial.SwitchMaterial
-            android:id="@+id/switchEnabled"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content" />
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:layout_marginEnd="-12dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
 
-        <ImageButton
-            android:id="@+id/btnDeletePlugin"
-            android:layout_width="38dp"
-            android:layout_height="38dp"
-            android:background="@drawable/ripple_circle_bounded"
-            android:contentDescription="@string/action_delete"
-            android:src="@drawable/ic_delete"
-            app:tint="@color/cairn_text_secondary" />
+            <LinearLayout
+                android:id="@+id/layoutPlatformTags"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:orientation="horizontal" />
+
+            <ImageButton
+                android:id="@+id/btnMoveUp"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:background="@drawable/ripple_circle_bounded"
+                android:contentDescription="提高优先级"
+                android:src="@drawable/ic_arrow_up"
+                app:tint="@color/cairn_text_secondary" />
+
+            <ImageButton
+                android:id="@+id/btnMoveDown"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:background="@drawable/ripple_circle_bounded"
+                android:contentDescription="降低优先级"
+                android:src="@drawable/ic_arrow_down"
+                app:tint="@color/cairn_text_secondary" />
+
+            <ImageButton
+                android:id="@+id/btnDeletePlugin"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:background="@drawable/ripple_circle_bounded"
+                android:contentDescription="@string/action_delete"
+                android:src="@drawable/ic_delete"
+                app:tint="@color/cairn_text_secondary" />
+        </LinearLayout>
     </LinearLayout>
 </com.google.android.material.card.MaterialCardView>

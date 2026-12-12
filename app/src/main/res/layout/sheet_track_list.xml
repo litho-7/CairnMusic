@@ -1,18 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:background="@color/cairn_surface"
     android:orientation="vertical"
-    android:paddingTop="12dp">
+    android:paddingTop="16dp">
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingHorizontal="16dp"
-        android:paddingBottom="10dp">
+        android:paddingStart="16dp"
+        android:paddingEnd="8dp"
+        android:paddingBottom="8dp">
 
         <TextView
             android:id="@+id/sheetTitle"
@@ -21,9 +22,8 @@
             android:layout_weight="1"
             android:ellipsize="end"
             android:maxLines="1"
-            android:textColor="@color/cairn_text_primary"
-            android:textSize="17sp"
-            android:textStyle="bold" />
+            android:textAppearance="?attr/textAppearanceHeadline6"
+            android:textColor="@color/cairn_text_primary" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnSaveAsPlaylist"
@@ -39,12 +39,29 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="播放全部" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnCancelResolve"
+            style="@style/Widget.MaterialComponents.Button.TextButton"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/action_cancel_resolve"
+            android:visibility="gone" />
     </LinearLayout>
 
     <View
         android:layout_width="match_parent"
         android:layout_height="1dp"
         android:background="@color/cairn_divider" />
+
+    <com.google.android.material.progressindicator.LinearProgressIndicator
+        android:id="@+id/sheetResolvingProgress"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:indeterminate="true"
+        android:visibility="gone"
+        app:indicatorColor="@color/cairn_secondary"
+        app:trackThickness="4dp" />
 
     <androidx.recyclerview.widget.RecyclerView
         android:id="@+id/sheetRecyclerView"
@@ -59,6 +76,7 @@
         android:layout_height="160dp"
         android:gravity="center"
         android:text="列表为空"
+        android:textAppearance="?attr/textAppearanceBody2"
         android:textColor="@color/cairn_text_secondary"
         android:visibility="gone" />
 </LinearLayout>

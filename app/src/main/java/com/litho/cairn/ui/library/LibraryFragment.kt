@@ -6,10 +6,12 @@ import android.view.View
 import android.view.ViewGroup
 import androidx.fragment.app.Fragment
 import androidx.viewpager2.adapter.FragmentStateAdapter
+import com.google.android.material.tabs.TabLayout
 import com.google.android.material.tabs.TabLayoutMediator
 import com.litho.cairn.MainActivity
 import com.litho.cairn.R
 import com.litho.cairn.databinding.FragmentLibraryBinding
+import com.litho.cairn.ui.common.CairnMotion
 
 class LibraryFragment : Fragment() {
 
@@ -17,6 +19,8 @@ class LibraryFragment : Fragment() {
     private val binding get() = _binding!!
 
     private var tabMediator: TabLayoutMediator? = null
+    private var tabSelectedListener: TabLayout.OnTabSelectedListener? = null
+    private var bannerInitialized = false
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -47,6 +51,16 @@ class LibraryFragment : Fragment() {
             tab.text = titles[pos]
         }.also { it.attach() }
 
+        tabSelectedListener = object : TabLayout.OnTabSelectedListener {
+            override fun onTabSelected(tab: TabLayout.Tab) = Unit
+
+            override fun onTabUnselected(tab: TabLayout.Tab) {
+                tab.view.jumpDrawablesToCurrentState()
+            }
+
+            override fun onTabReselected(tab: TabLayout.Tab) = Unit
+        }.also { binding.tabLayout.addOnTabSelectedListener(it) }
+
         binding.btnGrantPermission.setOnClickListener {
             (activity as? MainActivity)?.requestAudioPermissionAndScan()
         }
@@ -61,10 +75,18 @@ class LibraryFragment : Fragment() {
     fun updatePermissionBanner() {
         val main = activity as? MainActivity ?: return
         val binding = _binding ?: return
-        binding.permissionBanner.visibility = if (main.hasAudioPermission()) View.GONE else View.VISIBLE
+        CairnMotion.setAlphaVisible(
+            binding.permissionBanner,
+            visible = !main.hasAudioPermission(),
+            animate = bannerInitialized
+        )
+        bannerInitialized = true
     }
 
     override fun onDestroyView() {
+        binding.permissionBanner.animate().cancel()
+        tabSelectedListener?.let { binding.tabLayout.removeOnTabSelectedListener(it) }
+        tabSelectedListener = null
         tabMediator?.detach()
         tabMediator = null
         _binding = null

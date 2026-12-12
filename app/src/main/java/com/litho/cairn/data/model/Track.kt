@@ -11,12 +11,13 @@ enum class TrackSourceType(val value: Int) {
 }
 
 /**
- * Unified track entity shared across local library, online JS plugin search results,
+ * Unified track entity shared across local library, native online metadata results,
  * playback queue, and mixed playlists.
  *
- * Online tracks never persist ephemeral stream URLs; instead they persist [pluginId],
- * [sourceTrackId], and opaque [extraJson] metadata so the playback resolver can fetch
- * a fresh stream URL on demand.
+ * Online tracks never persist ephemeral stream URLs; instead [pluginId] stores the
+ * platform code (e.g. `"wy"`, `"tx"`, `"kw"`, `"kg"`, `"mg"`) alongside [sourceTrackId]
+ * and standardized LX `musicInfo` in [extraJson] so any enabled LX 2.0 custom source
+ * can resolve a fresh stream URL on demand.
  */
 data class Track(
     val id: String,
@@ -39,6 +40,7 @@ data class Track(
 ) {
     val isLocal: Boolean get() = sourceType == TrackSourceType.LOCAL
     val isOnline: Boolean get() = sourceType == TrackSourceType.PLUGIN
+    val platformCode: String? get() = pluginId
 
     /**
      * Playback URI passed to Media3. Local tracks use their MediaStore content URI directly;
@@ -56,6 +58,18 @@ data class Track(
 
         fun pluginTrackId(pluginId: String, sourceTrackId: String): String =
             "plugin:$pluginId:$sourceTrackId"
+
+        fun parsePluginTrackId(trackId: String): Pair<String, String>? {
+            val prefix = "plugin:"
+            if (!trackId.startsWith(prefix)) return null
+            val rest = trackId.substring(prefix.length)
+            val colonIdx = rest.indexOf(':')
+            if (colonIdx <= 0) return null
+            val pluginId = rest.substring(0, colonIdx)
+            val sourceTrackId = rest.substring(colonIdx + 1)
+            if (pluginId.isBlank() || sourceTrackId.isEmpty()) return null
+            return pluginId to sourceTrackId
+        }
 
         fun buildPluginUri(pluginId: String, sourceTrackId: String): String =
             "$PLUGIN_URI_SCHEME://$pluginId/${encodePathSegment(sourceTrackId)}"

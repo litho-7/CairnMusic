@@ -9,9 +9,9 @@
 
     <com.google.android.material.appbar.AppBarLayout
         android:id="@+id/appBarLayout"
+        style="@style/Widget.MaterialComponents.AppBarLayout.Surface"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="@color/cairn_surface"
         app:elevation="4dp">
 
         <com.google.android.material.appbar.MaterialToolbar
@@ -19,116 +19,64 @@
             android:layout_width="match_parent"
             android:layout_height="?attr/actionBarSize"
             android:background="@android:color/transparent"
+            app:navigationContentDescription="@string/cd_back"
             app:navigationIcon="@drawable/ic_arrow_back"
             app:navigationIconTint="@color/cairn_text_primary"
             app:title="@string/title_plugins"
             app:titleTextColor="@color/cairn_text_primary" />
     </com.google.android.material.appbar.AppBarLayout>
 
+    <!-- MD2 Import Actions: 1 Contained Primary + 2 Outlined Secondary -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="@color/cairn_surface_elevated"
-        android:orientation="horizontal"
-        android:padding="12dp">
+        android:orientation="vertical"
+        android:paddingHorizontal="16dp"
+        android:paddingTop="12dp"
+        android:paddingBottom="4dp">
 
         <com.google.android.material.button.MaterialButton
-            android:id="@+id/btnImportFile"
-            android:layout_width="0dp"
+            android:id="@+id/btnImportRepo"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:text="导入 .js" />
-
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/btnPasteScript"
-            style="@style/Widget.MaterialComponents.Button.OutlinedButton"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="8dp"
-            android:layout_weight="1"
-            android:text="粘贴代码" />
-
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/btnInstallSample"
-            style="@style/Widget.MaterialComponents.Button.TextButton"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="4dp"
-            android:text="示例插件" />
-    </LinearLayout>
-
-    <com.google.android.material.card.MaterialCardView
-        android:id="@+id/cardPluginMarket"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginHorizontal="12dp"
-        android:layout_marginTop="10dp"
-        android:clickable="true"
-        android:focusable="true"
-        app:cardBackgroundColor="@color/cairn_surface"
-        app:cardCornerRadius="6dp"
-        app:cardElevation="2dp"
-        app:strokeWidth="0dp">
+            android:text="从汇总仓库导入" />
 
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingHorizontal="14dp"
-            android:paddingVertical="12dp">
+            android:orientation="horizontal">
 
-            <ImageView
-                android:layout_width="22dp"
-                android:layout_height="22dp"
-                android:layout_marginEnd="12dp"
-                android:contentDescription="@null"
-                android:src="@drawable/ic_extension"
-                app:tint="@color/cairn_primary" />
-
-            <LinearLayout
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnImportUrl"
+                style="@style/Widget.MaterialComponents.Button.OutlinedButton"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
+                android:layout_marginEnd="4dp"
                 android:layout_weight="1"
-                android:orientation="vertical">
+                android:text="直链 .js" />
 
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="插件订阅市场"
-                    android:textColor="@color/cairn_text_primary"
-                    android:textSize="14sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="2dp"
-                    android:text="添加自定义 plugins.json 订阅链接并在线安装"
-                    android:textColor="@color/cairn_text_secondary"
-                    android:textSize="12sp" />
-            </LinearLayout>
-
-            <ImageView
-                android:layout_width="20dp"
-                android:layout_height="20dp"
-                android:contentDescription="@null"
-                android:src="@drawable/ic_chevron_right"
-                app:tint="@color/cairn_text_secondary" />
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnImportFile"
+                style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="4dp"
+                android:layout_weight="1"
+                android:text="本地 .js" />
         </LinearLayout>
-    </com.google.android.material.card.MaterialCardView>
+    </LinearLayout>
 
     <com.google.android.material.card.MaterialCardView
         android:id="@+id/cardQualitySelector"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginHorizontal="12dp"
-        android:layout_marginTop="10dp"
+        android:layout_marginHorizontal="16dp"
+        android:layout_marginTop="8dp"
         android:layout_marginBottom="4dp"
         android:clickable="true"
         android:focusable="true"
         app:cardBackgroundColor="@color/cairn_surface"
-        app:cardCornerRadius="6dp"
+        app:cardCornerRadius="4dp"
         app:cardElevation="2dp"
         app:strokeWidth="0dp">
 
@@ -136,8 +84,9 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:gravity="center_vertical"
+            android:minHeight="64dp"
             android:orientation="horizontal"
-            android:paddingHorizontal="14dp"
+            android:paddingHorizontal="16dp"
             android:paddingVertical="12dp">
 
             <LinearLayout
@@ -150,9 +99,8 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="默认在线音质"
-                    android:textColor="@color/cairn_text_primary"
-                    android:textSize="14sp"
-                    android:textStyle="bold" />
+                    android:textAppearance="?attr/textAppearanceSubtitle1"
+                    android:textColor="@color/cairn_text_primary" />
 
                 <TextView
                     android:id="@+id/textQualitySummary"
@@ -160,18 +108,30 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
                     android:text="标准 (320k)"
-                    android:textColor="@color/cairn_text_secondary"
-                    android:textSize="12sp" />
+                    android:textAppearance="?attr/textAppearanceBody2"
+                    android:textColor="@color/cairn_text_secondary" />
             </LinearLayout>
 
             <ImageView
-                android:layout_width="20dp"
-                android:layout_height="20dp"
+                android:layout_width="24dp"
+                android:layout_height="24dp"
+                android:layout_marginStart="16dp"
                 android:contentDescription="@null"
                 android:src="@drawable/ic_chevron_right"
                 app:tint="@color/cairn_text_secondary" />
         </LinearLayout>
     </com.google.android.material.card.MaterialCardView>
+
+    <TextView
+        android:id="@+id/textPriorityHint"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:paddingHorizontal="16dp"
+        android:paddingTop="8dp"
+        android:paddingBottom="4dp"
+        android:text="原生平台元数据已内置；播放时按下方优先级顺序自动换源"
+        android:textAppearance="?attr/textAppearanceCaption"
+        android:textColor="@color/cairn_text_secondary" />
 
     <FrameLayout
         android:layout_width="match_parent"
@@ -183,7 +143,7 @@
             android:layout_width="match_parent"
             android:layout_height="match_parent"
             android:clipToPadding="false"
-            android:paddingVertical="6dp" />
+            android:paddingVertical="8dp" />
 
         <TextView
             android:id="@+id/textEmptyPlugins"
@@ -193,8 +153,8 @@
             android:gravity="center"
             android:padding="24dp"
             android:text="@string/empty_plugins"
+            android:textAppearance="?attr/textAppearanceBody2"
             android:textColor="@color/cairn_text_secondary"
-            android:textSize="14sp"
             android:visibility="gone" />
     </FrameLayout>
 </LinearLayout>

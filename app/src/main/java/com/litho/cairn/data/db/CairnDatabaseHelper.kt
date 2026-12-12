@@ -6,10 +6,9 @@ import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import com.litho.cairn.data.model.InstalledPlugin
+import com.litho.cairn.data.model.LxPlatformSupport
 import com.litho.cairn.data.model.Playlist
-import com.litho.cairn.data.model.PluginCapabilities
 import com.litho.cairn.data.model.PluginLyricResult
-import com.litho.cairn.data.model.PluginUserVariable
 import com.litho.cairn.data.model.Track
 import com.litho.cairn.data.model.TrackSourceType
 import org.json.JSONArray
@@ -102,6 +101,8 @@ class CairnDatabaseHelper(context: Context) : SQLiteOpenHelper(
                 enabled INTEGER NOT NULL DEFAULT 1,
                 script_path TEXT NOT NULL,
                 updated_at INTEGER NOT NULL,
+                priority INTEGER NOT NULL DEFAULT 0,
+                source_url TEXT,
                 user_variables_json TEXT NOT NULL DEFAULT '',
                 capabilities_json TEXT NOT NULL DEFAULT ''
             )
@@ -175,6 +176,14 @@ class CairnDatabaseHelper(context: Context) : SQLiteOpenHelper(
                 db.execSQL("ALTER TABLE plugins ADD COLUMN capabilities_json TEXT NOT NULL DEFAULT ''")
             }
         }
+        if (oldVersion < 4) {
+            runCatching {
+                db.execSQL("ALTER TABLE plugins ADD COLUMN priority INTEGER NOT NULL DEFAULT 0")
+            }
+            runCatching {
+                db.execSQL("ALTER TABLE plugins ADD COLUMN source_url TEXT")
+            }
+        }
     }
 
     fun replaceLocalTracks(tracks: List<Track>) {
@@ -222,6 +231,25 @@ class CairnDatabaseHelper(context: Context) : SQLiteOpenHelper(
             track.toContentValues(),
             SQLiteDatabase.CONFLICT_REPLACE
         )
+    }
+
+    fun upsertTracks(tracks: List<Track>) {
+        if (tracks.isEmpty()) return
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            for (track in tracks) {
+                db.insertWithOnConflict(
+                    "tracks",
+                    null,
+                    track.toContentValues(),
+                    SQLiteDatabase.CONFLICT_REPLACE
+                )
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
     }
 
     fun getTrackById(trackId: String): Track? {
@@ -402,22 +430,29 @@ class CairnDatabaseHelper(context: Context) : SQLiteOpenHelper(
     fun getPlugins(): List<InstalledPlugin> {
         val result = ArrayList<InstalledPlugin>()
         readableDatabase.rawQuery(
-            "SELECT * FROM plugins ORDER BY updated_at DESC",
+            "SELECT * FROM plugins ORDER BY priority ASC, updated_at DESC",
             null
         ).use { cursor ->
-            val varsColIndex = cursor.getColumnIndex("user_variables_json")
+            val priorityColIndex = cursor.getColumnIndex("priority")
+            val sourceUrlColIndex = cursor.getColumnIndex("source_url")
             val capsColIndex = cursor.getColumnIndex("capabilities_json")
             while (cursor.moveToNext()) {
-                val varsJson = if (varsColIndex >= 0 && !cursor.isNull(varsColIndex)) {
-                    cursor.getString(varsColIndex)
+                val priority = if (priorityColIndex >= 0 && !cursor.isNull(priorityColIndex)) {
+                    cursor.getInt(priorityColIndex)
                 } else {
-                    ""
+                    0
+                }
+                val sourceUrl = if (sourceUrlColIndex >= 0 && !cursor.isNull(sourceUrlColIndex)) {
+                    cursor.getString(sourceUrlColIndex)?.takeIf { it.isNotBlank() }
+                } else {
+                    null
                 }
                 val capsJson = if (capsColIndex >= 0 && !cursor.isNull(capsColIndex)) {
                     cursor.getString(capsColIndex)
                 } else {
                     ""
                 }
+                val details = parsePlatformDetailsJson(capsJson)
                 result.add(
                     InstalledPlugin(
                         id = cursor.getString(cursor.getColumnIndexOrThrow("id")),
@@ -428,8 +463,10 @@ class CairnDatabaseHelper(context: Context) : SQLiteOpenHelper(
                         enabled = cursor.getInt(cursor.getColumnIndexOrThrow("enabled")) == 1,
                         scriptPath = cursor.getString(cursor.getColumnIndexOrThrow("script_path")),
                         updatedAt = cursor.getLong(cursor.getColumnIndexOrThrow("updated_at")),
-                        userVariables = parseUserVariablesJson(varsJson),
-                        capabilities = parseCapabilitiesJson(capsJson)
+                        priority = priority,
+                        sourceUrl = sourceUrl,
+                        supportedPlatforms = details.map { it.platform }.distinct(),
+                        platformDetails = details
                     )
                 )
             }
@@ -447,8 +484,10 @@ class CairnDatabaseHelper(context: Context) : SQLiteOpenHelper(
             put("enabled", if (plugin.enabled) 1 else 0)
             put("script_path", plugin.scriptPath)
             put("updated_at", plugin.updatedAt)
-            put("user_variables_json", encodeUserVariablesJson(plugin.userVariables))
-            put("capabilities_json", encodeCapabilitiesJson(plugin.capabilities))
+            put("priority", plugin.priority)
+            put("source_url", plugin.sourceUrl)
+            put("user_variables_json", "")
+            put("capabilities_json", encodePlatformDetailsJson(plugin))
         }
         writableDatabase.insertWithOnConflict("plugins", null, values, SQLiteDatabase.CONFLICT_REPLACE)
     }
@@ -458,89 +497,27 @@ class CairnDatabaseHelper(context: Context) : SQLiteOpenHelper(
         writableDatabase.update("plugins", values, "id = ?", arrayOf(pluginId))
     }
 
+    fun updatePluginPriorities(orderedIds: List<String>) {
+        if (orderedIds.isEmpty()) return
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            orderedIds.forEachIndexed { index, id ->
+                val values = ContentValues().apply { put("priority", index) }
+                db.update("plugins", values, "id = ?", arrayOf(id))
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
     fun deletePlugin(pluginId: String) {
         val db = writableDatabase
         db.beginTransaction()
         try {
             db.delete("plugin_env", "plugin_id = ?", arrayOf(pluginId))
-            db.delete("lyric_cache", "track_id LIKE ?", arrayOf("plugin:$pluginId:%"))
             db.delete("plugins", "id = ?", arrayOf(pluginId))
-            db.setTransactionSuccessful()
-        } finally {
-            db.endTransaction()
-        }
-    }
-
-    fun getPluginEnv(pluginId: String): Map<String, String> {
-        val result = LinkedHashMap<String, String>()
-        readableDatabase.rawQuery(
-            "SELECT var_key, var_value FROM plugin_env WHERE plugin_id = ?",
-            arrayOf(pluginId)
-        ).use { cursor ->
-            while (cursor.moveToNext()) {
-                result[cursor.getString(0)] = cursor.getString(1)
-            }
-        }
-        return result
-    }
-
-    fun setPluginEnv(pluginId: String, values: Map<String, String>) {
-        val db = writableDatabase
-        db.beginTransaction()
-        try {
-            db.delete("plugin_env", "plugin_id = ?", arrayOf(pluginId))
-            for ((k, v) in values) {
-                val trimmedKey = k.trim()
-                if (trimmedKey.isEmpty() || v.isBlank()) continue
-                val cv = ContentValues().apply {
-                    put("plugin_id", pluginId)
-                    put("var_key", trimmedKey)
-                    put("var_value", v)
-                }
-                db.insertWithOnConflict("plugin_env", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
-            }
-            db.setTransactionSuccessful()
-        } finally {
-            db.endTransaction()
-        }
-    }
-
-    fun upsertPluginEnvEntries(pluginId: String, values: Map<String, String>) {
-        if (values.isEmpty()) return
-        val db = writableDatabase
-        db.beginTransaction()
-        try {
-            for ((k, v) in values) {
-                val trimmedKey = k.trim()
-                if (trimmedKey.isEmpty()) continue
-                if (v.isEmpty()) {
-                    db.delete("plugin_env", "plugin_id = ? AND var_key = ?", arrayOf(pluginId, trimmedKey))
-                } else {
-                    val cv = ContentValues().apply {
-                        put("plugin_id", pluginId)
-                        put("var_key", trimmedKey)
-                        put("var_value", v)
-                    }
-                    db.insertWithOnConflict("plugin_env", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
-                }
-            }
-            db.setTransactionSuccessful()
-        } finally {
-            db.endTransaction()
-        }
-    }
-
-    fun removePluginEnvKeys(pluginId: String, keys: List<String>) {
-        if (keys.isEmpty()) return
-        val db = writableDatabase
-        db.beginTransaction()
-        try {
-            for (k in keys) {
-                val trimmedKey = k.trim()
-                if (trimmedKey.isNotEmpty()) {
-                    db.delete("plugin_env", "plugin_id = ? AND var_key = ?", arrayOf(pluginId, trimmedKey))
-                }
-            }
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()
@@ -606,77 +583,62 @@ class CairnDatabaseHelper(context: Context) : SQLiteOpenHelper(
         writableDatabase.delete("lyric_cache", null, null)
     }
 
-    private fun parseUserVariablesJson(raw: String): List<PluginUserVariable> {
+    private fun parsePlatformDetailsJson(raw: String): List<LxPlatformSupport> {
         if (raw.isBlank()) return emptyList()
-        val array = runCatching { JSONArray(raw) }.getOrNull() ?: return emptyList()
-        val out = ArrayList<PluginUserVariable>(array.length())
-        for (i in 0 until array.length()) {
-            val obj = array.optJSONObject(i) ?: continue
-            val key = obj.optString("key").trim()
-            if (key.isEmpty()) continue
-            val name = obj.optString("name").ifBlank { key }
-            val hint = obj.optString("hint")
-            out.add(PluginUserVariable(key = key, name = name, hint = hint))
+        val obj = runCatching { JSONObject(raw) }.getOrNull() ?: return emptyList()
+        val detailsArr = obj.optJSONArray("platformDetails")
+        if (detailsArr != null) {
+            val out = ArrayList<LxPlatformSupport>(detailsArr.length())
+            for (i in 0 until detailsArr.length()) {
+                val item = detailsArr.optJSONObject(i) ?: continue
+                val platform = item.optString("platform").trim().lowercase()
+                if (platform.isEmpty()) continue
+                val name = item.optString("name")
+                val actions = readStringArray(item.optJSONArray("actions"))
+                val qualities = readStringArray(item.optJSONArray("qualities"))
+                out.add(LxPlatformSupport(platform = platform, name = name, actions = actions, qualities = qualities))
+            }
+            return out
+        }
+        // Legacy fallback for existing DB rows migrated from v3
+        val legacyArr = obj.optJSONArray("lxSources") ?: return emptyList()
+        val out = ArrayList<LxPlatformSupport>(legacyArr.length())
+        for (i in 0 until legacyArr.length()) {
+            val code = legacyArr.optString(i).trim().lowercase()
+            if (code.isNotEmpty()) {
+                out.add(LxPlatformSupport(platform = code, actions = listOf("musicUrl")))
+            }
         }
         return out
     }
 
-    private fun encodeUserVariablesJson(vars: List<PluginUserVariable>): String {
-        if (vars.isEmpty()) return ""
-        val array = JSONArray()
-        for (v in vars) {
-            array.put(
+    private fun readStringArray(arr: JSONArray?): List<String> {
+        if (arr == null) return emptyList()
+        val out = ArrayList<String>(arr.length())
+        for (i in 0 until arr.length()) {
+            val s = arr.optString(i).trim()
+            if (s.isNotEmpty()) out.add(s)
+        }
+        return out
+    }
+
+    private fun encodePlatformDetailsJson(plugin: InstalledPlugin): String {
+        val details = plugin.platformDetails.ifEmpty {
+            plugin.supportedPlatforms.map { LxPlatformSupport(platform = it, actions = listOf("musicUrl")) }
+        }
+        val arr = JSONArray()
+        for (d in details) {
+            arr.put(
                 JSONObject().apply {
-                    put("key", v.key)
-                    put("name", v.name)
-                    put("hint", v.hint)
+                    put("platform", d.platform)
+                    put("name", d.name)
+                    put("actions", JSONArray(d.actions))
+                    put("qualities", JSONArray(d.qualities))
                 }
             )
         }
-        return array.toString()
-    }
-
-    private fun parseCapabilitiesJson(raw: String): PluginCapabilities {
-        if (raw.isBlank()) return PluginCapabilities()
-        val obj = runCatching { JSONObject(raw) }.getOrNull() ?: return PluginCapabilities()
-        val methods = ArrayList<String>()
-        val arr = obj.optJSONArray("loginMethods")
-        if (arr != null) {
-            for (i in 0 until arr.length()) {
-                val m = arr.optString(i).trim()
-                if (m.isNotEmpty()) methods.add(m)
-            }
-        }
-        val lxSources = ArrayList<String>()
-        val lxArr = obj.optJSONArray("lxSources")
-        if (lxArr != null) {
-            for (i in 0 until lxArr.length()) {
-                val s = lxArr.optString(i).trim()
-                if (s.isNotEmpty()) lxSources.add(s)
-            }
-        }
-        return PluginCapabilities(
-            loginMethods = methods,
-            supportsLoginStatus = obj.optBoolean("supportsLoginStatus", false),
-            supportsCharts = obj.optBoolean("supportsCharts", false),
-            supportsDailyRecommend = obj.optBoolean("supportsDailyRecommend", false),
-            supportsUserPlaylists = obj.optBoolean("supportsUserPlaylists", false),
-            supportsImportPlaylist = obj.optBoolean("supportsImportPlaylist", false),
-            supportsLxSource = obj.optBoolean("supportsLxSource", false),
-            lxSources = lxSources
-        )
-    }
-
-    private fun encodeCapabilitiesJson(caps: PluginCapabilities): String {
         return JSONObject().apply {
-            put("loginMethods", JSONArray(caps.loginMethods))
-            put("supportsLoginStatus", caps.supportsLoginStatus)
-            put("supportsCharts", caps.supportsCharts)
-            put("supportsDailyRecommend", caps.supportsDailyRecommend)
-            put("supportsUserPlaylists", caps.supportsUserPlaylists)
-            put("supportsImportPlaylist", caps.supportsImportPlaylist)
-            put("supportsLxSource", caps.supportsLxSource)
-            put("lxSources", JSONArray(caps.lxSources))
+            put("platformDetails", arr)
         }.toString()
     }
 
@@ -727,7 +689,7 @@ class CairnDatabaseHelper(context: Context) : SQLiteOpenHelper(
 
     companion object {
         private const val DB_NAME = "cairn_music.db"
-        private const val DB_VERSION = 3
+        private const val DB_VERSION = 4
         private const val MAX_LYRIC_CACHE_ROWS = 500
     }
 }

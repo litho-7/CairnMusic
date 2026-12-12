@@ -76,7 +76,16 @@ class ArtworkLoader(
         }
 
         imageView.setTag(R.id.tag_artwork_key, cacheKey)
-        imageView.setImageResource(placeholderRes)
+        val previewCached = listOf(128, 160)
+            .asSequence()
+            .filter { it != sizePx }
+            .mapNotNull { memoryCache.get("$key#$it") }
+            .firstOrNull { !it.isRecycled }
+        if (previewCached != null) {
+            imageView.setImageBitmap(previewCached)
+        } else {
+            imageView.setImageResource(placeholderRes)
+        }
 
         val job = scope.launch {
             val bitmap = decodeArtwork(artworkUri, fallbackContentUri, sizePx)
@@ -87,7 +96,7 @@ class ArtworkLoader(
                 if (imageView.getTag(R.id.tag_artwork_key) == cacheKey) {
                     if (bitmap != null && !bitmap.isRecycled) {
                         imageView.setImageBitmap(bitmap)
-                    } else {
+                    } else if (previewCached == null || previewCached.isRecycled) {
                         imageView.setImageResource(placeholderRes)
                     }
                 }

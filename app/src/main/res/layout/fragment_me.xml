@@ -11,15 +11,15 @@
         android:layout_height="wrap_content"
         android:orientation="vertical">
 
-        <!-- Section Header: Playlist count + Create button -->
+        <!-- Section Header: Playlist count + Import / Create actions -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:gravity="center_vertical"
             android:orientation="horizontal"
             android:paddingStart="16dp"
-            android:paddingTop="12dp"
-            android:paddingEnd="8dp"
+            android:paddingTop="8dp"
+            android:paddingEnd="4dp"
             android:paddingBottom="4dp">
 
             <TextView
@@ -28,14 +28,24 @@
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:text="@string/me_playlists"
-                android:textColor="@color/cairn_text_secondary"
-                android:textSize="13sp"
-                android:textStyle="bold" />
+                android:textAppearance="?attr/textAppearanceSubtitle2"
+                android:textColor="@color/cairn_text_secondary" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnImportOnlinePlaylist"
+                style="@style/Widget.MaterialComponents.Button.TextButton"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:minWidth="0dp"
+                android:paddingHorizontal="12dp"
+                android:text="导入"
+                android:textColor="@color/cairn_secondary_text"
+                android:visibility="gone" />
 
             <ImageButton
                 android:id="@+id/btnCreatePlaylist"
-                android:layout_width="36dp"
-                android:layout_height="36dp"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
                 android:background="@drawable/ripple_circle_bounded"
                 android:contentDescription="@string/action_create_playlist"
                 android:src="@drawable/ic_add"
@@ -55,78 +65,9 @@
             android:gravity="center"
             android:paddingVertical="32dp"
             android:text="@string/empty_playlists"
+            android:textAppearance="?attr/textAppearanceBody2"
             android:textColor="@color/cairn_text_secondary"
-            android:textSize="14sp"
             android:visibility="gone" />
-
-        <!-- Online Plugin Playlists Section (full flavor with enabled playlist-capable plugins only) -->
-        <LinearLayout
-            android:id="@+id/onlinePlaylistsSection"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="vertical"
-            android:paddingTop="12dp"
-            android:visibility="gone">
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:gravity="center_vertical"
-                android:orientation="horizontal"
-                android:paddingStart="16dp"
-                android:paddingEnd="8dp"
-                android:paddingBottom="4dp">
-
-                <TextView
-                    android:id="@+id/textOnlinePlaylistsHeader"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="在线歌单"
-                    android:textColor="@color/cairn_text_secondary"
-                    android:textSize="13sp"
-                    android:textStyle="bold" />
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnImportOnlinePlaylist"
-                    style="@style/Widget.MaterialComponents.Button.TextButton"
-                    android:layout_width="wrap_content"
-                    android:layout_height="36dp"
-                    android:minWidth="0dp"
-                    android:paddingHorizontal="8dp"
-                    android:text="导入"
-                    android:textColor="@color/cairn_secondary"
-                    android:textSize="12sp"
-                    android:visibility="gone" />
-
-                <ImageButton
-                    android:id="@+id/btnRefreshOnlinePlaylists"
-                    android:layout_width="36dp"
-                    android:layout_height="36dp"
-                    android:background="@drawable/ripple_circle_bounded"
-                    android:contentDescription="刷新在线歌单"
-                    android:src="@drawable/ic_refresh"
-                    app:tint="@color/cairn_text_secondary" />
-            </LinearLayout>
-
-            <androidx.recyclerview.widget.RecyclerView
-                android:id="@+id/recyclerOnlinePlaylists"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:nestedScrollingEnabled="false" />
-
-            <TextView
-                android:id="@+id/textEmptyOnlinePlaylists"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:gravity="center"
-                android:paddingHorizontal="20dp"
-                android:paddingVertical="18dp"
-                android:text="暂无在线歌单，可先在插件管理中登录账号或点击右上角刷新"
-                android:textColor="@color/cairn_text_secondary"
-                android:textSize="13sp"
-                android:visibility="gone" />
-        </LinearLayout>
 
         <!-- Pushes Settings to bottom when content is shorter than screen; collapses to 0dp when scrollable -->
         <Space
@@ -140,7 +81,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginHorizontal="16dp"
-            android:layout_marginTop="12dp"
+            android:layout_marginTop="16dp"
             android:layout_marginBottom="16dp"
             android:clickable="true"
             android:focusable="true"
@@ -151,14 +92,16 @@
 
             <LinearLayout
                 android:layout_width="match_parent"
-                android:layout_height="56dp"
+                android:layout_height="wrap_content"
                 android:gravity="center_vertical"
+                android:minHeight="72dp"
                 android:orientation="horizontal"
-                android:paddingHorizontal="16dp">
+                android:paddingHorizontal="16dp"
+                android:paddingVertical="12dp">
 
                 <ImageView
-                    android:layout_width="22dp"
-                    android:layout_height="22dp"
+                    android:layout_width="24dp"
+                    android:layout_height="24dp"
                     android:contentDescription="@null"
                     android:src="@drawable/ic_settings"
                     app:tint="@color/cairn_primary" />
@@ -166,7 +109,7 @@
                 <LinearLayout
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_marginStart="14dp"
+                    android:layout_marginStart="16dp"
                     android:layout_weight="1"
                     android:orientation="vertical">
 
@@ -174,20 +117,22 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="@string/me_settings"
-                        android:textColor="@color/cairn_text_primary"
-                        android:textSize="15sp" />
+                        android:textAppearance="?attr/textAppearanceSubtitle1"
+                        android:textColor="@color/cairn_text_primary" />
 
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
                         android:text="歌词、扫描、主题与关于"
-                        android:textColor="@color/cairn_text_secondary"
-                        android:textSize="12sp" />
+                        android:textAppearance="?attr/textAppearanceBody2"
+                        android:textColor="@color/cairn_text_secondary" />
                 </LinearLayout>
 
                 <ImageView
-                    android:layout_width="20dp"
-                    android:layout_height="20dp"
+                    android:layout_width="24dp"
+                    android:layout_height="24dp"
+                    android:layout_marginStart="16dp"
                     android:contentDescription="@null"
                     android:src="@drawable/ic_chevron_right"
                     app:tint="@color/cairn_text_secondary" />

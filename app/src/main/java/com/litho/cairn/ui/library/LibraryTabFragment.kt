@@ -59,6 +59,7 @@ class LibraryTabFragment : Fragment() {
             onTrackClick = { _, index ->
                 val tracks = locator.repository.localTracks.value
                 locator.playbackController.playTracks(tracks, index)
+                TrackActionsHelper.openPlayer(requireContext())
             },
             onTrackMoreClick = { anchor, track ->
                 TrackActionsHelper.showTrackOverflowMenu(

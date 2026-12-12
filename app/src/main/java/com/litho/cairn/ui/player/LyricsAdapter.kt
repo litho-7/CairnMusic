@@ -50,8 +50,12 @@ class LyricsAdapter(
         fun bind(line: LyricLine, isActive: Boolean) {
             val ctx = binding.root.context
             binding.lyricText.text = line.text
-            binding.lyricText.textSize = if (isActive) 17f else 14.5f
-            binding.lyricText.setTypeface(null, if (isActive) Typeface.BOLD else Typeface.NORMAL)
+            binding.lyricText.textSize = if (isActive) 16f else 14f
+            binding.lyricText.typeface = if (isActive) {
+                Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            } else {
+                Typeface.SANS_SERIF
+            }
             binding.lyricText.setTextColor(
                 ContextCompat.getColor(
                     ctx,
@@ -65,7 +69,7 @@ class LyricsAdapter(
                 binding.lyricTranslation.setTextColor(
                     ContextCompat.getColor(
                         ctx,
-                        if (isActive) R.color.cairn_secondary else R.color.cairn_text_secondary
+                        if (isActive) R.color.cairn_secondary_text else R.color.cairn_text_secondary
                     )
                 )
             } else {

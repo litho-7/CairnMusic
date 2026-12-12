@@ -2,28 +2,31 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
-    android:layout_height="64dp"
+    android:layout_height="wrap_content"
     android:background="?attr/selectableItemBackground"
     android:gravity="center_vertical"
+    android:minHeight="72dp"
     android:orientation="horizontal"
     android:paddingStart="16dp"
-    android:paddingEnd="8dp">
+    android:paddingEnd="4dp">
 
-    <ImageView
+    <com.google.android.material.imageview.ShapeableImageView
         android:id="@+id/trackCover"
-        android:layout_width="44dp"
-        android:layout_height="44dp"
+        android:layout_width="40dp"
+        android:layout_height="40dp"
         android:contentDescription="@null"
         android:scaleType="centerCrop"
-        android:src="@drawable/ic_album_placeholder" />
+        android:src="@drawable/ic_album_placeholder"
+        app:shapeAppearanceOverlay="@style/ShapeAppearanceOverlay.Cairn.CoverSmall" />
 
     <LinearLayout
         android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:layout_marginStart="12dp"
+        android:layout_marginStart="16dp"
         android:layout_marginEnd="8dp"
         android:layout_weight="1"
-        android:orientation="vertical">
+        android:orientation="vertical"
+        android:paddingVertical="12dp">
 
         <LinearLayout
             android:layout_width="match_parent"
@@ -38,20 +41,20 @@
                 android:layout_weight="1"
                 android:ellipsize="end"
                 android:maxLines="1"
-                android:textColor="@color/cairn_text_primary"
-                android:textSize="15sp" />
+                android:textAppearance="?attr/textAppearanceSubtitle1"
+                android:textColor="@color/cairn_text_primary" />
 
             <TextView
                 android:id="@+id/trackBadge"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="6dp"
+                android:layout_marginStart="8dp"
                 android:background="@drawable/bg_badge_online"
-                android:paddingHorizontal="5dp"
-                android:paddingVertical="1dp"
+                android:paddingHorizontal="6dp"
+                android:paddingVertical="2dp"
                 android:text="@string/badge_online"
+                android:textAppearance="?attr/textAppearanceOverline"
                 android:textColor="@color/cairn_badge_online_text"
-                android:textSize="10sp"
                 android:visibility="gone" />
         </LinearLayout>
 
@@ -62,24 +65,45 @@
             android:layout_marginTop="2dp"
             android:ellipsize="end"
             android:maxLines="1"
-            android:textColor="@color/cairn_text_secondary"
-            android:textSize="12sp" />
+            android:textAppearance="?attr/textAppearanceBody2"
+            android:textColor="@color/cairn_text_secondary" />
     </LinearLayout>
+
+    <com.google.android.material.progressindicator.CircularProgressIndicator
+        android:id="@+id/trackResolvingProgress"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginEnd="4dp"
+        android:indeterminate="true"
+        android:visibility="gone"
+        app:indicatorColor="@color/cairn_secondary"
+        app:indicatorSize="20dp"
+        app:trackThickness="2dp" />
 
     <TextView
         android:id="@+id/trackDuration"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_marginEnd="4dp"
-        android:textColor="@color/cairn_text_secondary"
-        android:textSize="12sp" />
+        android:textAppearance="?attr/textAppearanceCaption"
+        android:textColor="@color/cairn_text_secondary" />
+
+    <ImageButton
+        android:id="@+id/btnTrackCancelResolve"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
+        android:background="@drawable/ripple_circle_bounded"
+        android:contentDescription="@string/action_cancel_resolve"
+        android:src="@drawable/ic_close"
+        android:visibility="gone"
+        app:tint="@color/cairn_secondary" />
 
     <ImageButton
         android:id="@+id/btnTrackMore"
-        android:layout_width="38dp"
-        android:layout_height="38dp"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
         android:background="@drawable/ripple_circle_bounded"
-        android:contentDescription="@null"
+        android:contentDescription="@string/cd_more_options"
         android:src="@drawable/ic_more_vert"
         app:tint="@color/cairn_text_secondary" />
 </LinearLayout>

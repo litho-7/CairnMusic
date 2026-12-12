@@ -2,23 +2,32 @@ package com.litho.cairn.player
 
 import android.app.PendingIntent
 import android.content.Intent
+import android.net.Uri
+import android.util.Log
 import androidx.annotation.OptIn
 import androidx.core.net.toUri
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.ResolvingDataSource
+import androidx.media3.datasource.TransferListener
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import com.google.common.util.concurrent.Futures
+import com.google.common.util.concurrent.ListenableFuture
 import com.litho.cairn.MainActivity
 import com.litho.cairn.core.CairnServiceLocator
+import com.litho.cairn.data.model.MusicPlatform
 import com.litho.cairn.data.model.Track
 import com.litho.cairn.flavor.PluginExecutionException
 import com.litho.cairn.lyrics.ParsedLyrics
@@ -55,37 +64,52 @@ class CairnPlaybackService : MediaSessionService() {
         super.onCreate()
         val locator = CairnServiceLocator.get(this)
 
-        val baseDataSourceFactory = DefaultDataSource.Factory(this)
+        val httpDataSourceFactory = DefaultHttpDataSource.Factory()
+            .setAllowCrossProtocolRedirects(true)
+            .setConnectTimeoutMs(15_000)
+            .setReadTimeoutMs(15_000)
+            .setUserAgent("Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 CairnMusic/1.0")
+        val localDataSourceFactory = DefaultDataSource.Factory(this, httpDataSourceFactory)
         val resolvingFactory = ResolvingDataSource.Factory(
-            baseDataSourceFactory,
+            httpDataSourceFactory,
             object : ResolvingDataSource.Resolver {
                 override fun resolveDataSpec(dataSpec: DataSpec): DataSpec {
                     val uri = dataSpec.uri
-                    if (uri.scheme != Track.PLUGIN_URI_SCHEME) {
-                        return dataSpec
+                    val parsed = if (uri.scheme == Track.PLUGIN_URI_SCHEME) {
+                        Track.parsePluginUri(uri.toString())
+                            ?: throw IOException("无效的在线曲目 URI: $uri")
+                    } else {
+                        val keyTrackId = dataSpec.key?.substringBeforeLast('@')
+                        keyTrackId?.let(Track::parsePluginTrackId) ?: return dataSpec
                     }
-                    val parsed = Track.parsePluginUri(uri.toString())
-                        ?: throw IOException("无效的在线曲目 URI: $uri")
                     val (pluginId, sourceTrackId) = parsed
                     val trackId = Track.pluginTrackId(pluginId, sourceTrackId)
 
-                    val resolved = runBlocking {
-                        val track = locator.repository.getTrackById(trackId)
-                            ?: locator.playbackController.findTrackInQueue(trackId)
-                            ?: Track(
-                                id = trackId,
-                                sourceType = com.litho.cairn.data.model.TrackSourceType.PLUGIN,
-                                pluginId = pluginId,
-                                sourceTrackId = sourceTrackId,
-                                title = "",
-                                artist = "",
-                                album = ""
-                            )
-                        val quality = locator.flavorCapabilities.onlineSourceEngine.getPreferredQuality()
-                        withTimeoutOrNull(15_000L) {
-                            locator.flavorCapabilities.onlineSourceEngine.resolveStream(track, quality)
+                    val resolved = try {
+                        runBlocking {
+                            val track = locator.repository.getTrackById(trackId)
+                                ?: locator.playbackController.findTrackInQueue(trackId)
+                                ?: Track(
+                                    id = trackId,
+                                    sourceType = com.litho.cairn.data.model.TrackSourceType.PLUGIN,
+                                    pluginId = pluginId,
+                                    sourceTrackId = sourceTrackId,
+                                    title = "",
+                                    artist = "",
+                                    album = ""
+                                )
+                            val quality = locator.flavorCapabilities.onlineSourceEngine.getPreferredQuality()
+                            withTimeoutOrNull(30_000L) {
+                                locator.flavorCapabilities.onlineSourceEngine.resolveStream(track, quality)
+                            }
                         }
-                    } ?: throw IOException("音源「$pluginId」未返回可播放链接")
+                    } catch (io: IOException) {
+                        throw io
+                    } catch (t: Throwable) {
+                        throw IOException(t.message?.takeIf { it.isNotBlank() } ?: "解析播放链接失败", t)
+                    } ?: throw IOException(
+                        "未获取到「${MusicPlatform.displayName(MusicPlatform.normalizeCode(pluginId))}」的可播放链接"
+                    )
 
                     return dataSpec.buildUpon()
                         .setUri(resolved.url.toUri())
@@ -95,13 +119,24 @@ class CairnPlaybackService : MediaSessionService() {
             }
         )
 
+        val onlineDataSourceFactory = locator.flavorCapabilities.audioDiskCache
+            ?.wrapOnlineDataSourceFactory(resolvingFactory) {
+                locator.flavorCapabilities.onlineSourceEngine.getPreferredQuality()
+            }
+            ?: resolvingFactory
+
+        val mediaDataSourceFactory = SchemeRoutingDataSource.Factory(
+            localFactory = localDataSourceFactory,
+            onlineFactory = onlineDataSourceFactory
+        )
+
         val audioAttributes = AudioAttributes.Builder()
             .setUsage(C.USAGE_MEDIA)
             .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
             .build()
 
         val player = ExoPlayer.Builder(this)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(resolvingFactory))
+            .setMediaSourceFactory(DefaultMediaSourceFactory(mediaDataSourceFactory))
             .setAudioAttributes(audioAttributes, true)
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_LOCAL)
@@ -121,6 +156,11 @@ class CairnPlaybackService : MediaSessionService() {
             }
 
             override fun onPlayerError(error: PlaybackException) {
+                Log.e(
+                    TAG,
+                    "ExoPlayer error code=${error.errorCode} track=${player.currentMediaItem?.mediaId}",
+                    error
+                )
                 val mediaItem = player.currentMediaItem ?: return
                 val track = CairnMediaItemMapper.fromMediaItem(mediaItem)
                 if (!track.isOnline) return
@@ -133,7 +173,9 @@ class CairnPlaybackService : MediaSessionService() {
 
                 val resumePos = player.currentPosition.coerceAtLeast(0L)
                 val shouldPlay = player.playWhenReady
+                val quality = locator.flavorCapabilities.onlineSourceEngine.getPreferredQuality()
                 locator.flavorCapabilities.onlineSourceEngine.invalidateStreamCache(track.id)
+                locator.flavorCapabilities.audioDiskCache?.remove(track.id, quality)
                 player.seekTo(player.currentMediaItemIndex, resumePos)
                 player.prepare()
                 if (shouldPlay) {
@@ -151,7 +193,33 @@ class CairnPlaybackService : MediaSessionService() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
+        val sessionCallback = object : MediaSession.Callback {
+            override fun onAddMediaItems(
+                mediaSession: MediaSession,
+                controller: MediaSession.ControllerInfo,
+                mediaItems: MutableList<MediaItem>
+            ): ListenableFuture<MutableList<MediaItem>> {
+                val updated = mediaItems.mapTo(ArrayList(mediaItems.size)) { item ->
+                    if (item.localConfiguration != null) {
+                        item
+                    } else {
+                        val fallbackUri = item.requestMetadata.mediaUri
+                            ?: CairnMediaItemMapper.fromMediaItem(item).toPlaybackUri()
+                                .takeIf { it.isNotBlank() }
+                                ?.toUri()
+                        if (fallbackUri != null) {
+                            item.buildUpon().setUri(fallbackUri).build()
+                        } else {
+                            item
+                        }
+                    }
+                }
+                return Futures.immediateFuture(updated)
+            }
+        }
+
         mediaSession = MediaSession.Builder(this, player)
+            .setCallback(sessionCallback)
             .setSessionActivity(sessionIntent)
             .build()
     }
@@ -243,11 +311,69 @@ class CairnPlaybackService : MediaSessionService() {
             cursor = cursor.cause
         }
         return error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS ||
-            error.errorCode == PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND
+            error.errorCode == PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND ||
+            error.errorCode == PlaybackException.ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE ||
+            error.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED
     }
 
     companion object {
+        private const val TAG = "CairnPlaybackService"
         private const val RETRY_COOLDOWN_MS = 15_000L
         private val EXPIRED_HTTP_CODES = setOf(401, 403, 404, 410)
+    }
+
+    /**
+     * Routes `cairn-plugin://` URIs through the online disk-cached data source while keeping
+     * local MediaStore/file URIs directly on [DefaultDataSource] so local files are never duplicated.
+     */
+    @OptIn(UnstableApi::class)
+    private class SchemeRoutingDataSource(
+        private val localDataSource: DataSource,
+        private val onlineDataSource: DataSource
+    ) : DataSource {
+
+        private var activeDataSource: DataSource? = null
+        private val listeners = ArrayList<TransferListener>()
+
+        override fun addTransferListener(transferListener: TransferListener) {
+            listeners.add(transferListener)
+            localDataSource.addTransferListener(transferListener)
+            onlineDataSource.addTransferListener(transferListener)
+        }
+
+        override fun open(dataSpec: DataSpec): Long {
+            val target = if (dataSpec.uri.scheme == Track.PLUGIN_URI_SCHEME) {
+                onlineDataSource
+            } else {
+                localDataSource
+            }
+            activeDataSource = target
+            return target.open(dataSpec)
+        }
+
+        override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+            return activeDataSource?.read(buffer, offset, length) ?: C.RESULT_END_OF_INPUT
+        }
+
+        override fun getUri(): Uri? = activeDataSource?.uri
+
+        override fun getResponseHeaders(): Map<String, List<String>> =
+            activeDataSource?.responseHeaders ?: emptyMap()
+
+        override fun close() {
+            try {
+                activeDataSource?.close()
+            } finally {
+                activeDataSource = null
+            }
+        }
+
+        class Factory(
+            private val localFactory: DataSource.Factory,
+            private val onlineFactory: DataSource.Factory
+        ) : DataSource.Factory {
+            override fun createDataSource(): DataSource =
+                SchemeRoutingDataSource(localFactory.createDataSource(), onlineFactory.createDataSource())
+        }
     }
 }

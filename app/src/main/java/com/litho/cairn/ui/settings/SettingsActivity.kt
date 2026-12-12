@@ -5,8 +5,8 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.text.format.Formatter
 import android.view.View
-import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
@@ -22,6 +22,8 @@ import com.litho.cairn.BuildConfig
 import com.litho.cairn.R
 import com.litho.cairn.core.CairnServiceLocator
 import com.litho.cairn.databinding.ActivitySettingsBinding
+import com.litho.cairn.ui.common.CairnFeedback
+import com.litho.cairn.ui.common.CairnMotion
 import com.litho.cairn.ui.common.enableSeamlessEdgeToEdge
 import com.litho.cairn.ui.me.MeFragment
 import kotlinx.coroutines.Dispatchers
@@ -43,13 +45,14 @@ class SettingsActivity : AppCompatActivity() {
         if (granted) {
             triggerLocalScan()
         } else {
-            Toast.makeText(this, "未授予音频读取权限，无法扫描本地音乐", Toast.LENGTH_SHORT).show()
+            CairnFeedback.show(this, "未授予音频读取权限，无法扫描本地音乐")
         }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableSeamlessEdgeToEdge()
+        CairnMotion.configureSharedAxisXClose(this)
         binding = ActivitySettingsBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
@@ -58,6 +61,7 @@ class SettingsActivity : AppCompatActivity() {
         ViewCompat.setOnApplyWindowInsetsListener(binding.rootSettings) { _, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
             binding.appBarLayout.updatePadding(top = bars.top)
+            binding.scrollSettings.updatePadding(bottom = bars.bottom)
             insets
         }
 
@@ -65,7 +69,6 @@ class SettingsActivity : AppCompatActivity() {
 
         val isOnlineEnabled = locator.flavorCapabilities.isOnlineEnabled
         binding.settingPlugins.visibility = if (isOnlineEnabled) View.VISIBLE else View.GONE
-        binding.dividerPlugins.visibility = if (isOnlineEnabled) View.VISIBLE else View.GONE
         if (isOnlineEnabled) {
             binding.settingPlugins.setOnClickListener {
                 locator.flavorCapabilities.openPluginManager(this)
@@ -99,10 +102,16 @@ class SettingsActivity : AppCompatActivity() {
             lifecycleScope.launch {
                 withContext(Dispatchers.IO) {
                     locator.flavorCapabilities.onlineSourceEngine.clearCaches()
+                    locator.flavorCapabilities.audioDiskCache?.clear()
                 }
-                Toast.makeText(this@SettingsActivity, "已清理封面与在线缓存", Toast.LENGTH_SHORT).show()
+                refreshCacheSummary()
+                CairnFeedback.show(
+                    this@SettingsActivity,
+                    if (isOnlineEnabled) "已清理音频、封面与在线缓存" else "已清理封面缓存"
+                )
             }
         }
+        refreshCacheSummary()
 
         binding.textVersion.text = "版本 ${BuildConfig.VERSION_NAME}"
         binding.settingAbout.setOnClickListener {
@@ -124,7 +133,7 @@ class SettingsActivity : AppCompatActivity() {
                     launch {
                         locator.flavorCapabilities.onlineSourceEngine.plugins.collect { plugins ->
                             val enabledCount = plugins.count { it.enabled }
-                            binding.textPluginSummary.text = "已启用 $enabledCount / ${plugins.size} 个插件"
+                            binding.textPluginSummary.text = "已启用 $enabledCount / ${plugins.size} 个 LX 音源"
                         }
                     }
                 }
@@ -132,10 +141,39 @@ class SettingsActivity : AppCompatActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        if (locator.flavorCapabilities.isOnlineEnabled) {
+            lifecycleScope.launch {
+                locator.flavorCapabilities.onlineSourceEngine.reloadPlugins()
+            }
+            refreshCacheSummary()
+        }
+    }
+
+    override fun finish() {
+        super.finish()
+        CairnMotion.finishSharedAxisXClose(this)
+    }
+
+    private fun refreshCacheSummary() {
+        if (!locator.flavorCapabilities.isOnlineEnabled) {
+            binding.textClearCacheSummary.text = "清理封面内存缓存"
+            return
+        }
+        lifecycleScope.launch {
+            val bytes = withContext(Dispatchers.IO) {
+                runCatching { locator.flavorCapabilities.audioDiskCache?.getCacheSizeBytes() ?: 0L }.getOrDefault(0L)
+            }
+            val sizeText = Formatter.formatShortFileSize(this@SettingsActivity, bytes)
+            binding.textClearCacheSummary.text = "音频磁盘缓存 $sizeText · 封面与在线缓存"
+        }
+    }
+
     private fun triggerLocalScan() {
         lifecycleScope.launch {
             val count = locator.repository.scanLocalLibrary()
-            Toast.makeText(this@SettingsActivity, "扫描完成，共发现 $count 首本地歌曲", Toast.LENGTH_SHORT).show()
+            CairnFeedback.show(this@SettingsActivity, "扫描完成，共发现 $count 首本地歌曲")
         }
     }
 

@@ -48,9 +48,15 @@ object CairnMediaItemMapper {
             .setExtras(extras)
             .build()
 
+        val playbackUri = track.toPlaybackUri().takeIf { it.isNotBlank() }?.toUri()
         return MediaItem.Builder()
             .setMediaId(track.id)
-            .setUri(track.toPlaybackUri())
+            .setUri(playbackUri)
+            .setRequestMetadata(
+                MediaItem.RequestMetadata.Builder()
+                    .setMediaUri(playbackUri)
+                    .build()
+            )
             .setMediaMetadata(metadata)
             .build()
     }

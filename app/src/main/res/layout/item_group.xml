@@ -2,29 +2,33 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
-    android:layout_height="64dp"
+    android:layout_height="wrap_content"
     android:background="?attr/selectableItemBackground"
     android:gravity="center_vertical"
+    android:minHeight="72dp"
     android:orientation="horizontal"
     android:paddingStart="16dp"
-    android:paddingEnd="8dp">
+    android:paddingEnd="4dp">
 
-    <ImageView
+    <com.google.android.material.imageview.ShapeableImageView
         android:id="@+id/groupIcon"
-        android:layout_width="44dp"
-        android:layout_height="44dp"
+        android:layout_width="40dp"
+        android:layout_height="40dp"
         android:background="@color/cairn_surface_elevated"
         android:contentDescription="@null"
-        android:padding="10dp"
+        android:padding="8dp"
         android:scaleType="centerCrop"
-        android:src="@drawable/ic_album_placeholder" />
+        android:src="@drawable/ic_album_placeholder"
+        app:shapeAppearanceOverlay="@style/ShapeAppearanceOverlay.Cairn.CoverSmall" />
 
     <LinearLayout
         android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:layout_marginHorizontal="12dp"
+        android:layout_marginStart="16dp"
+        android:layout_marginEnd="12dp"
         android:layout_weight="1"
-        android:orientation="vertical">
+        android:orientation="vertical"
+        android:paddingVertical="12dp">
 
         <TextView
             android:id="@+id/groupTitle"
@@ -32,8 +36,8 @@
             android:layout_height="wrap_content"
             android:ellipsize="end"
             android:maxLines="1"
-            android:textColor="@color/cairn_text_primary"
-            android:textSize="15sp" />
+            android:textAppearance="?attr/textAppearanceSubtitle1"
+            android:textColor="@color/cairn_text_primary" />
 
         <TextView
             android:id="@+id/groupSubtitle"
@@ -42,16 +46,16 @@
             android:layout_marginTop="2dp"
             android:ellipsize="end"
             android:maxLines="1"
-            android:textColor="@color/cairn_text_secondary"
-            android:textSize="12sp" />
+            android:textAppearance="?attr/textAppearanceBody2"
+            android:textColor="@color/cairn_text_secondary" />
     </LinearLayout>
 
     <ImageButton
         android:id="@+id/btnGroupMore"
-        android:layout_width="38dp"
-        android:layout_height="38dp"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
         android:background="@drawable/ripple_circle_bounded"
-        android:contentDescription="@null"
+        android:contentDescription="@string/cd_more_options"
         android:src="@drawable/ic_more_vert"
         android:visibility="gone"
         app:tint="@color/cairn_text_secondary" />

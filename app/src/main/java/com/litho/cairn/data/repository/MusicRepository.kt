@@ -89,6 +89,13 @@ class MusicRepository(
         db.upsertTrack(track)
     }
 
+    suspend fun cacheTracks(tracks: List<Track>) {
+        if (tracks.isEmpty()) return
+        withContext(Dispatchers.IO) {
+            db.upsertTracks(tracks)
+        }
+    }
+
     fun getTracksByAlbum(albumId: Long): List<Track> =
         _localTracks.value.filter { it.albumId == albumId }
 

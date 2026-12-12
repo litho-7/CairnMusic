@@ -1,18 +1,23 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<androidx.coordinatorlayout.widget.CoordinatorLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
-    android:id="@+id/rootSearch"
+    android:id="@+id/snackbarHost"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/cairn_background"
-    android:orientation="vertical">
+    android:background="@color/cairn_background">
 
-    <!-- Top Search Bar -->
+    <LinearLayout
+        android:id="@+id/rootSearch"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical">
+
+    <!-- Top Search Bar (AppBarLayout carries Surface elevation overlay + optional platform filter strip) -->
     <com.google.android.material.appbar.AppBarLayout
         android:id="@+id/appBarLayout"
+        style="@style/Widget.MaterialComponents.AppBarLayout.Surface"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="@color/cairn_surface"
         app:elevation="4dp">
 
         <LinearLayout
@@ -20,22 +25,22 @@
             android:layout_height="?attr/actionBarSize"
             android:gravity="center_vertical"
             android:orientation="horizontal"
-            android:paddingHorizontal="8dp">
+            android:paddingHorizontal="4dp">
 
             <ImageButton
                 android:id="@+id/btnBack"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
                 android:background="@drawable/ripple_circle_bounded"
-                android:contentDescription="返回"
+                android:contentDescription="@string/cd_back"
                 android:src="@drawable/ic_arrow_back"
                 app:tint="@color/cairn_text_primary" />
 
             <EditText
                 android:id="@+id/editSearch"
                 android:layout_width="0dp"
-                android:layout_height="40dp"
-                android:layout_marginHorizontal="6dp"
+                android:layout_height="48dp"
+                android:layout_marginHorizontal="8dp"
                 android:layout_weight="1"
                 android:background="@null"
                 android:hint="@string/action_search_hint"
@@ -43,106 +48,140 @@
                 android:inputType="text"
                 android:maxLines="1"
                 android:singleLine="true"
+                android:textAppearance="?attr/textAppearanceBody1"
                 android:textColor="@color/cairn_text_primary"
-                android:textColorHint="@color/cairn_text_secondary"
-                android:textSize="15sp" />
+                android:textColorHint="@color/cairn_text_secondary" />
 
             <ImageButton
                 android:id="@+id/btnClear"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
                 android:background="@drawable/ripple_circle_bounded"
-                android:contentDescription="清空"
+                android:contentDescription="@string/cd_clear_search"
                 android:src="@drawable/ic_close"
                 android:visibility="gone"
                 app:tint="@color/cairn_text_secondary" />
         </LinearLayout>
-    </com.google.android.material.appbar.AppBarLayout>
 
-    <ProgressBar
-        android:id="@+id/searchProgress"
-        style="?android:attr/progressBarStyleHorizontal"
-        android:layout_width="match_parent"
-        android:layout_height="3dp"
-        android:indeterminate="true"
-        android:visibility="gone" />
-
-    <!-- Search History Section (shown when input is empty) -->
-    <LinearLayout
-        android:id="@+id/historyContainer"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="vertical"
-        android:padding="16dp">
-
-        <LinearLayout
+        <HorizontalScrollView
+            android:id="@+id/platformFilterScroll"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingBottom="10dp">
+            android:clipToPadding="false"
+            android:paddingHorizontal="16dp"
+            android:paddingBottom="8dp"
+            android:scrollbars="none"
+            android:visibility="gone">
 
-            <TextView
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="@string/search_history"
-                android:textColor="@color/cairn_text_primary"
-                android:textSize="14sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/btnClearHistory"
+            <com.google.android.material.chip.ChipGroup
+                android:id="@+id/chipGroupPlatforms"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:background="?attr/selectableItemBackground"
-                android:clickable="true"
-                android:focusable="true"
-                android:paddingHorizontal="8dp"
-                android:paddingVertical="4dp"
-                android:text="@string/search_clear_history"
-                android:textColor="@color/cairn_text_secondary"
-                android:textSize="12sp" />
-        </LinearLayout>
+                app:chipSpacingHorizontal="8dp"
+                app:selectionRequired="true"
+                app:singleSelection="true" />
+        </HorizontalScrollView>
+    </com.google.android.material.appbar.AppBarLayout>
 
-        <TextView
-            android:id="@+id/textEmptyHistory"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="暂无搜索记录"
-            android:textColor="@color/cairn_text_secondary"
-            android:textSize="13sp"
-            android:visibility="gone" />
+    <com.google.android.material.progressindicator.LinearProgressIndicator
+        android:id="@+id/searchProgress"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:indeterminate="true"
+        android:visibility="gone"
+        app:indicatorColor="@color/cairn_secondary"
+        app:trackThickness="4dp" />
 
-        <com.google.android.material.chip.ChipGroup
-            android:id="@+id/chipGroupHistory"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            app:chipSpacingHorizontal="8dp"
-            app:chipSpacingVertical="6dp" />
-    </LinearLayout>
-
-    <!-- Search Results Section (shown when input is non-empty) -->
     <FrameLayout
-        android:id="@+id/resultsContainer"
+        android:id="@+id/contentContainer"
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_weight="1"
-        android:visibility="gone">
+        android:layout_weight="1">
 
-        <androidx.recyclerview.widget.RecyclerView
-            android:id="@+id/recyclerResults"
+        <!-- Search History Section (shown when input is empty) -->
+        <ScrollView
+            android:id="@+id/historyContainer"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:clipToPadding="false" />
+            android:fillViewport="true">
 
-        <TextView
-            android:id="@+id/textEmptyResult"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_gravity="center"
-            android:textColor="@color/cairn_text_secondary"
-            android:textSize="14sp"
-            android:visibility="gone" />
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:paddingHorizontal="16dp"
+                android:paddingVertical="12dp">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingBottom="8dp">
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="@string/search_history"
+                        android:textAppearance="?attr/textAppearanceSubtitle2"
+                        android:textColor="@color/cairn_text_primary" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnClearHistory"
+                        style="@style/Widget.MaterialComponents.Button.TextButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:minWidth="0dp"
+                        android:paddingHorizontal="8dp"
+                        android:text="@string/search_clear_history"
+                        android:textColor="@color/cairn_text_secondary" />
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/textEmptyHistory"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="暂无搜索记录"
+                    android:textAppearance="?attr/textAppearanceBody2"
+                    android:textColor="@color/cairn_text_secondary"
+                    android:visibility="gone" />
+
+                <com.google.android.material.chip.ChipGroup
+                    android:id="@+id/chipGroupHistory"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    app:chipSpacingHorizontal="8dp"
+                    app:chipSpacingVertical="8dp" />
+            </LinearLayout>
+        </ScrollView>
+
+        <!-- Search Results Section (shown when input is non-empty) -->
+        <FrameLayout
+            android:id="@+id/resultsContainer"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:visibility="gone">
+
+            <androidx.recyclerview.widget.RecyclerView
+                android:id="@+id/recyclerResults"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:clipToPadding="false" />
+
+            <TextView
+                android:id="@+id/textEmptyResult"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center"
+                android:textAppearance="?attr/textAppearanceBody2"
+                android:textColor="@color/cairn_text_secondary"
+                android:visibility="gone" />
+        </FrameLayout>
     </FrameLayout>
-</LinearLayout>
+
+    <include
+        android:id="@+id/miniPlayer"
+        layout="@layout/view_mini_player" />
+    </LinearLayout>
+</androidx.coordinatorlayout.widget.CoordinatorLayout>

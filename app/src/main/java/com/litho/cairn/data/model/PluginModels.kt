@@ -1,77 +1,62 @@
 package com.litho.cairn.data.model
 
-data class PluginUserVariable(
-    val key: String,
-    val name: String,
-    val hint: String = ""
-)
+/**
+ * Standard LX Music platform codes shared between native metadata providers and LX 2.0 custom sources.
+ */
+object MusicPlatform {
+    const val WY = "wy"
+    const val TX = "tx"
+    const val KW = "kw"
+    const val KG = "kg"
+    const val MG = "mg"
 
-object PluginLoginMethod {
-    const val COOKIE = "cookie"
-    const val PASSWORD = "password"
-    const val CAPTCHA = "captcha"
-    const val QR = "qr"
-}
+    val BUILTIN_PLATFORMS: List<String> = listOf(WY, TX, KW)
 
-data class PluginCapabilities(
-    val loginMethods: List<String> = emptyList(),
-    val supportsLoginStatus: Boolean = false,
-    val supportsCharts: Boolean = false,
-    val supportsDailyRecommend: Boolean = false,
-    val supportsUserPlaylists: Boolean = false,
-    val supportsImportPlaylist: Boolean = false,
-    val supportsLxSource: Boolean = false,
-    val lxSources: List<String> = emptyList()
-) {
-    val supportsLogin: Boolean
-        get() = loginMethods.isNotEmpty() || supportsLoginStatus
-}
+    fun displayName(code: String?): String = when (code?.lowercase()?.trim()) {
+        WY -> "网易云"
+        TX -> "QQ音乐"
+        KW -> "酷我"
+        KG -> "酷狗"
+        MG -> "咪咕"
+        else -> code?.uppercase()?.ifBlank { "在线" } ?: "在线"
+    }
 
-data class PluginLoginStatus(
-    val loggedIn: Boolean,
-    val userId: String? = null,
-    val nickname: String? = null,
-    val avatarUrl: String? = null,
-    val summary: String? = null
-)
+    fun shortBadge(code: String?): String = when (code?.lowercase()?.trim()) {
+        WY -> "网易"
+        TX -> "QQ"
+        KW -> "酷我"
+        KG -> "酷狗"
+        MG -> "咪咕"
+        else -> "在线"
+    }
 
-data class PluginAuthResult(
-    val success: Boolean,
-    val message: String? = null,
-    val status: PluginLoginStatus? = null
-)
+    fun normalizeCode(raw: String?, extraJson: String? = null): String? {
+        val clean = raw?.lowercase()?.trim().orEmpty()
+        if (clean in setOf(WY, TX, KW, KG, MG)) return clean
 
-data class PluginQrCode(
-    val key: String,
-    val qrUrl: String? = null,
-    val qrImageBase64: String? = null
-)
-
-data class PluginQrStatus(
-    val status: String,
-    val message: String? = null,
-    val authStatus: PluginLoginStatus? = null
-) {
-    companion object {
-        const val WAITING = "waiting"
-        const val SCANNED = "scanned"
-        const val CONFIRMED = "confirmed"
-        const val EXPIRED = "expired"
-        const val ERROR = "error"
+        val hint = "$clean ${extraJson?.lowercase().orEmpty()}"
+        return when {
+            hint.contains("netease") || hint.contains("wangyi") || hint.contains("163") ||
+                hint.contains("网易") || hint.contains("\"source\":\"wy\"") -> WY
+            hint.contains("qq") || hint.contains("tencent") ||
+                hint.contains("\"source\":\"tx\"") -> TX
+            hint.contains("kuwo") || hint.contains("酷我") ||
+                hint.contains("\"source\":\"kw\"") -> KW
+            hint.contains("kugou") || hint.contains("酷狗") ||
+                hint.contains("\"source\":\"kg\"") -> KG
+            hint.contains("migu") || hint.contains("咪咕") ||
+                hint.contains("\"source\":\"mg\"") -> MG
+            clean.isNotEmpty() -> clean
+            else -> null
+        }
     }
 }
 
-data class PluginPlaylist(
-    val id: String,
-    val title: String,
-    val pluginId: String,
-    val pluginName: String,
-    val coverUrl: String? = null,
-    val trackCount: Int = 0,
-    val creator: String? = null,
-    val description: String? = null,
-    val tracks: List<Track> = emptyList(),
-    val extraJson: String? = null
+data class LxPlatformSupport(
+    val platform: String,
+    val name: String = "",
+    val actions: List<String> = emptyList(),
+    val qualities: List<String> = emptyList()
 )
 
 data class InstalledPlugin(
@@ -83,15 +68,18 @@ data class InstalledPlugin(
     val enabled: Boolean,
     val scriptPath: String,
     val updatedAt: Long,
-    val userVariables: List<PluginUserVariable> = emptyList(),
-    val capabilities: PluginCapabilities = PluginCapabilities()
+    val priority: Int = 0,
+    val sourceUrl: String? = null,
+    val supportedPlatforms: List<String> = emptyList(),
+    val platformDetails: List<LxPlatformSupport> = emptyList()
 )
 
 data class ResolvedStream(
     val url: String,
     val headers: Map<String, String> = emptyMap(),
     val quality: String? = null,
-    val mimeType: String? = null
+    val mimeType: String? = null,
+    val sourceName: String? = null
 )
 
 data class PluginLyricResult(
@@ -99,11 +87,24 @@ data class PluginLyricResult(
     val tlyric: String? = null
 )
 
+data class PluginPlaylist(
+    val id: String,
+    val title: String,
+    val platform: String,
+    val platformName: String,
+    val coverUrl: String? = null,
+    val trackCount: Int = 0,
+    val creator: String? = null,
+    val description: String? = null,
+    val tracks: List<Track> = emptyList(),
+    val extraJson: String? = null
+)
+
 data class PluginChart(
     val id: String,
     val title: String,
-    val pluginId: String,
-    val pluginName: String,
+    val platform: String,
+    val platformName: String,
     val tracks: List<Track> = emptyList(),
     val coverUrl: String? = null,
     val description: String? = null,
@@ -111,8 +112,8 @@ data class PluginChart(
 )
 
 data class PluginError(
-    val pluginId: String,
-    val pluginName: String,
+    val sourceId: String,
+    val sourceName: String,
     val message: String
 )
 

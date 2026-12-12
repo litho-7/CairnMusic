@@ -9,21 +9,35 @@ import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
 import com.litho.cairn.R
 import com.litho.cairn.artwork.ArtworkLoader
+import com.litho.cairn.data.model.MusicPlatform
 import com.litho.cairn.data.model.Track
 import com.litho.cairn.databinding.ItemTrackBinding
 
 class TrackAdapter(
     private val artworkLoader: ArtworkLoader,
     private val onTrackClick: (Track, Int) -> Unit,
-    private val onTrackMoreClick: (View, Track) -> Unit
+    private val onTrackMoreClick: (View, Track) -> Unit,
+    private val onCancelResolving: (() -> Unit)? = null
 ) : ListAdapter<Track, TrackAdapter.TrackViewHolder>(DIFF_CALLBACK) {
 
     private var activeTrackId: String? = null
+    private var resolvingTrackId: String? = null
 
     fun setActiveTrackId(trackId: String?) {
         if (activeTrackId == trackId) return
         val oldId = activeTrackId
         activeTrackId = trackId
+        currentList.forEachIndexed { index, track ->
+            if (track.id == oldId || track.id == trackId) {
+                notifyItemChanged(index)
+            }
+        }
+    }
+
+    fun setResolvingTrackId(trackId: String?) {
+        if (resolvingTrackId == trackId) return
+        val oldId = resolvingTrackId
+        resolvingTrackId = trackId
         currentList.forEachIndexed { index, track ->
             if (track.id == oldId || track.id == trackId) {
                 notifyItemChanged(index)
@@ -47,12 +61,13 @@ class TrackAdapter(
         fun bind(track: Track) {
             val ctx = binding.root.context
             val isActive = track.id == activeTrackId
+            val isResolving = track.id == resolvingTrackId
 
             binding.trackTitle.text = track.title
             binding.trackTitle.setTextColor(
                 ContextCompat.getColor(
                     ctx,
-                    if (isActive) R.color.cairn_secondary else R.color.cairn_text_primary
+                    if (isActive || isResolving) R.color.cairn_secondary_text else R.color.cairn_text_primary
                 )
             )
             binding.trackSubtitle.text = buildString {
@@ -67,8 +82,33 @@ class TrackAdapter(
                     append("k")
                 }
             }
-            binding.trackDuration.text = formatDurationMs(track.durationMs)
-            binding.trackBadge.visibility = if (track.isOnline) View.VISIBLE else View.GONE
+            if (isResolving) {
+                binding.trackResolvingProgress.visibility = View.VISIBLE
+                binding.trackDuration.visibility = View.GONE
+                binding.trackBadge.visibility = View.VISIBLE
+                binding.trackBadge.text = "解析中…"
+                if (onCancelResolving != null) {
+                    binding.btnTrackCancelResolve.visibility = View.VISIBLE
+                    binding.btnTrackMore.visibility = View.GONE
+                } else {
+                    binding.btnTrackCancelResolve.visibility = View.GONE
+                    binding.btnTrackMore.visibility = View.VISIBLE
+                }
+            } else {
+                binding.trackResolvingProgress.visibility = View.GONE
+                binding.trackDuration.visibility = View.VISIBLE
+                binding.trackDuration.text = formatDurationMs(track.durationMs)
+                binding.btnTrackCancelResolve.visibility = View.GONE
+                binding.btnTrackMore.visibility = View.VISIBLE
+                if (track.isOnline) {
+                    binding.trackBadge.visibility = View.VISIBLE
+                    binding.trackBadge.text = MusicPlatform.shortBadge(
+                        MusicPlatform.normalizeCode(track.platformCode, track.extraJson)
+                    )
+                } else {
+                    binding.trackBadge.visibility = View.GONE
+                }
+            }
 
             artworkLoader.loadInto(binding.trackCover, track, sizePx = 128)
 
@@ -77,6 +117,9 @@ class TrackAdapter(
                 if (pos != RecyclerView.NO_POSITION) {
                     onTrackClick(getItem(pos), pos)
                 }
+            }
+            binding.btnTrackCancelResolve.setOnClickListener {
+                onCancelResolving?.invoke()
             }
             binding.btnTrackMore.setOnClickListener { view ->
                 onTrackMoreClick(view, track)

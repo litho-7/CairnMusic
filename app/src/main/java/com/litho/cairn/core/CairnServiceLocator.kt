@@ -40,7 +40,13 @@ class CairnServiceLocator private constructor(private val appContext: Context) {
     }
 
     val playbackController: PlaybackController by lazy {
-        PlaybackController(appContext, repository, lyricsLoader)
+        PlaybackController(
+            appContext,
+            repository,
+            lyricsLoader,
+            flavorCapabilities.onlineSourceEngine,
+            flavorCapabilities.audioDiskCache
+        )
     }
 
     fun onUiBackgrounded() {

@@ -44,10 +44,6 @@
             android:windowSoftInputMode="adjustResize" />
 
         <activity
-            android:name=".ui.playlists.PlaylistsActivity"
-            android:exported="false" />
-
-        <activity
             android:name=".ui.settings.SettingsActivity"
             android:exported="false" />
 

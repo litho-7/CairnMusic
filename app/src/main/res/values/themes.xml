@@ -8,12 +8,20 @@
         <item name="colorSecondaryVariant">@color/cairn_secondary_variant</item>
         <item name="colorOnSecondary">@color/cairn_on_secondary</item>
         <item name="android:colorBackground">@color/cairn_background</item>
+        <item name="colorOnBackground">@color/cairn_text_primary</item>
         <item name="colorSurface">@color/cairn_surface</item>
         <item name="colorOnSurface">@color/cairn_text_primary</item>
+        <item name="colorError">@color/cairn_error</item>
+        <item name="colorOnError">@color/cairn_on_error</item>
+        <item name="actionBarItemBackground">@drawable/ripple_circle_bounded</item>
+        <item name="android:actionBarItemBackground">@drawable/ripple_circle_bounded</item>
+        <item name="toolbarNavigationButtonStyle">@style/Widget.Cairn.Toolbar.NavigationButton</item>
+        <item name="android:windowActivityTransitions">true</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="shapeAppearanceSmallComponent">@style/ShapeAppearance.Cairn.Small</item>
         <item name="shapeAppearanceMediumComponent">@style/ShapeAppearance.Cairn.Medium</item>
+        <item name="shapeAppearanceLargeComponent">@style/ShapeAppearance.Cairn.Large</item>
     </style>
 
     <style name="Theme.Cairn" parent="Base.Theme.Cairn" />
@@ -23,6 +31,21 @@
     </style>
 
     <style name="ShapeAppearance.Cairn.Medium" parent="ShapeAppearance.MaterialComponents.MediumComponent">
-        <item name="cornerSize">8dp</item>
+        <item name="cornerSize">4dp</item>
+    </style>
+
+    <style name="ShapeAppearance.Cairn.Large" parent="ShapeAppearance.MaterialComponents.LargeComponent">
+        <item name="cornerSize">0dp</item>
+    </style>
+
+    <style name="ShapeAppearanceOverlay.Cairn.CoverSmall" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">4dp</item>
+    </style>
+
+    <style name="Widget.Cairn.Toolbar.NavigationButton" parent="Widget.AppCompat.Toolbar.Button.Navigation">
+        <item name="android:background">@drawable/ripple_circle_bounded</item>
+        <item name="android:minWidth">48dp</item>
+        <item name="android:minHeight">48dp</item>
     </style>
 </resources>

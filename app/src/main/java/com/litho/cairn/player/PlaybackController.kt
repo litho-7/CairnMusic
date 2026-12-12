@@ -2,6 +2,7 @@ package com.litho.cairn.player
 
 import android.content.ComponentName
 import android.content.Context
+import android.util.Log
 import androidx.core.content.ContextCompat
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
@@ -11,14 +12,18 @@ import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
 import com.litho.cairn.data.model.Track
 import com.litho.cairn.data.repository.MusicRepository
+import com.litho.cairn.flavor.AudioDiskCache
+import com.litho.cairn.flavor.OnlineSourceEngine
 import com.litho.cairn.flavor.PluginExecutionException
 import com.litho.cairn.lyrics.LyricsLoader
 import com.litho.cairn.lyrics.ParsedLyrics
 import java.io.IOException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -26,19 +31,26 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 data class PlaybackUiState(
     val currentTrack: Track? = null,
+    val resolvingTrack: Track? = null,
     val queue: List<Track> = emptyList(),
     val currentIndex: Int = -1,
     val isPlaying: Boolean = false,
+    val isBuffering: Boolean = false,
+    val playWhenReady: Boolean = false,
     val positionMs: Long = 0L,
     val durationMs: Long = 0L,
     val repeatMode: Int = Player.REPEAT_MODE_OFF,
     val shuffleEnabled: Boolean = false,
     val lyrics: ParsedLyrics = ParsedLyrics(),
     val lastError: String? = null
-)
+) {
+    val isResolving: Boolean get() = resolvingTrack != null
+}
 
 /**
  * Lazy Media3 controller facade shared by Activities & Fragments.
@@ -47,7 +59,9 @@ data class PlaybackUiState(
 class PlaybackController(
     private val appContext: Context,
     private val repository: MusicRepository,
-    private val lyricsLoader: LyricsLoader
+    private val lyricsLoader: LyricsLoader,
+    private val onlineSourceEngine: OnlineSourceEngine,
+    private val audioDiskCache: AudioDiskCache? = null
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
@@ -59,6 +73,8 @@ class PlaybackController(
     private var pendingAction: ((MediaController) -> Unit)? = null
     private var progressJob: Job? = null
     private var lyricLoadJob: Job? = null
+    private var resolveJob: Job? = null
+    private var loadingLyricsTrackId: String? = null
 
     private val playerListener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) {
@@ -70,6 +86,14 @@ class PlaybackController(
             mediaController?.let(::syncStateFromPlayer)
         }
 
+        override fun onPlaybackStateChanged(playbackState: Int) {
+            mediaController?.let(::syncStateFromPlayer)
+        }
+
+        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            mediaController?.let(::syncStateFromPlayer)
+        }
+
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             mediaController?.let(::syncStateFromPlayer)
             val track = mediaItem?.let(CairnMediaItemMapper::fromMediaItem)
@@ -77,9 +101,11 @@ class PlaybackController(
         }
 
         override fun onPlayerError(error: PlaybackException) {
+            Log.e(TAG, "Controller playback error code=${error.errorCode}", error)
             _state.update {
                 it.copy(
                     isPlaying = false,
+                    isBuffering = false,
                     lastError = extractReadablePlaybackError(error)
                 )
             }
@@ -87,12 +113,27 @@ class PlaybackController(
     }
 
     fun ensureConnected() {
-        if (mediaController != null || controllerFuture != null) return
+        if (mediaController?.isConnected == true || controllerFuture != null) return
+        if (mediaController != null) {
+            mediaController = null
+        }
         val token = SessionToken(appContext, ComponentName(appContext, CairnPlaybackService::class.java))
-        val future = MediaController.Builder(appContext, token).buildAsync()
+        val future = MediaController.Builder(appContext, token)
+            .setListener(object : MediaController.Listener {
+                override fun onDisconnected(controller: MediaController) {
+                    if (mediaController === controller) {
+                        mediaController = null
+                    }
+                    controllerFuture = null
+                    stopProgressPolling()
+                    _state.update { it.copy(isPlaying = false, isBuffering = false) }
+                }
+            })
+            .buildAsync()
         controllerFuture = future
         future.addListener(
             {
+                controllerFuture = null
                 runCatching { future.get() }.onSuccess { controller ->
                     mediaController = controller
                     controller.addListener(playerListener)
@@ -101,32 +142,142 @@ class PlaybackController(
                     controller.currentMediaItem?.let {
                         loadLyricsIfNeeded(CairnMediaItemMapper.fromMediaItem(it))
                     }
-                    pendingAction?.invoke(controller)
+                    val action = pendingAction
                     pendingAction = null
-                }.onFailure {
-                    controllerFuture = null
+                    action?.invoke(controller)
+                }.onFailure { err ->
+                    Log.w(TAG, "Failed to connect MediaController", err)
+                    _state.update {
+                        it.copy(
+                            isBuffering = false,
+                            lastError = "无法连接播放服务：${err.message ?: "请重试"}"
+                        )
+                    }
                 }
             },
             ContextCompat.getMainExecutor(appContext)
         )
     }
 
-    fun playTracks(tracks: List<Track>, startIndex: Int = 0) {
+    fun cancelResolving() {
+        resolveJob?.cancel()
+        resolveJob = null
+        _state.update { it.copy(resolvingTrack = null) }
+    }
+
+    fun playTracks(
+        tracks: List<Track>,
+        startIndex: Int = 0,
+        onStarted: (() -> Unit)? = null
+    ) {
         if (tracks.isEmpty()) return
         val safeIndex = startIndex.coerceIn(0, tracks.lastIndex)
+        val target = tracks[safeIndex]
 
-        // Persist online track metadata snapshots so ResolvingDataSource can always locate extraJson
-        scope.launch {
-            tracks.filter { it.isOnline }.forEach { repository.cacheTrack(it) }
+        if (target.isOnline && _state.value.resolvingTrack?.id == target.id && resolveJob?.isActive == true) {
+            return
         }
 
+        resolveJob?.cancel()
+
+        if (target.isLocal) {
+            _state.update { it.copy(resolvingTrack = null, lastError = null) }
+            scope.launch {
+                repository.cacheTracks(tracks.filter { it.isOnline })
+            }
+            startMediaItems(tracks, safeIndex)
+            onStarted?.invoke()
+            return
+        }
+
+        _state.update { it.copy(resolvingTrack = target, lastError = null) }
+        resolveJob = scope.launch {
+            try {
+                repository.cacheTracks(tracks.filter { it.isOnline })
+                val quality = onlineSourceEngine.getPreferredQuality()
+                val isCachedOnDisk = withContext(Dispatchers.IO) {
+                    runCatching { audioDiskCache?.isFullyCached(target.id, quality) == true }.getOrDefault(false)
+                }
+                if (isCachedOnDisk) {
+                    startMediaItems(tracks, safeIndex)
+                    onStarted?.invoke()
+                    return@launch
+                }
+
+                val resolved = withTimeoutOrNull(30_000L) {
+                    withContext(Dispatchers.IO) {
+                        onlineSourceEngine.resolveStream(target, quality)
+                    }
+                }
+                if (resolved == null) {
+                    _state.update {
+                        it.copy(
+                            resolvingTrack = null,
+                            lastError = "无法解析「${target.title}」的播放链接"
+                        )
+                    }
+                    return@launch
+                }
+                startMediaItems(tracks, safeIndex)
+                onStarted?.invoke()
+            } catch (te: TimeoutCancellationException) {
+                _state.update {
+                    it.copy(
+                        resolvingTrack = null,
+                        lastError = "解析「${target.title}」超时，请稍后重试或切换音源"
+                    )
+                }
+            } catch (ce: CancellationException) {
+                if (_state.value.resolvingTrack?.id == target.id) {
+                    _state.update { it.copy(resolvingTrack = null) }
+                }
+                throw ce
+            } catch (pe: PluginExecutionException) {
+                _state.update {
+                    it.copy(
+                        resolvingTrack = null,
+                        lastError = pe.userMessage
+                    )
+                }
+            } catch (t: Throwable) {
+                _state.update {
+                    it.copy(
+                        resolvingTrack = null,
+                        lastError = t.message?.takeIf { m -> m.isNotBlank() }
+                            ?: "无法解析「${target.title}」的播放链接"
+                    )
+                }
+            }
+        }
+    }
+
+    private fun startMediaItems(tracks: List<Track>, safeIndex: Int) {
+        val target = tracks[safeIndex]
+        _state.update { prev ->
+            val keepLyrics = prev.currentTrack?.id == target.id
+            prev.copy(
+                currentTrack = target,
+                queue = tracks,
+                currentIndex = safeIndex,
+                resolvingTrack = null,
+                isBuffering = target.isOnline,
+                playWhenReady = true,
+                lyrics = if (keepLyrics) prev.lyrics else ParsedLyrics()
+            )
+        }
         withController { controller ->
             val items = tracks.map(CairnMediaItemMapper::toMediaItem)
             controller.setMediaItems(items, safeIndex, 0L)
+            controller.playWhenReady = true
             controller.prepare()
             controller.play()
             syncStateFromPlayer(controller)
-            loadLyricsIfNeeded(tracks[safeIndex])
+            if (target.isOnline &&
+                (controller.playbackState == Player.STATE_IDLE || controller.playbackState == Player.STATE_BUFFERING)
+            ) {
+                _state.update { it.copy(isBuffering = true, playWhenReady = true) }
+            }
+            loadLyricsIfNeeded(target)
         }
     }
 
@@ -160,7 +311,7 @@ class PlaybackController(
 
     fun togglePlayPause() {
         withController { controller ->
-            if (controller.isPlaying) {
+            if (controller.isPlaying || (controller.playWhenReady && controller.playbackState == Player.STATE_BUFFERING)) {
                 controller.pause()
             } else {
                 if (controller.playbackState == Player.STATE_IDLE && controller.mediaItemCount > 0) {
@@ -235,10 +386,11 @@ class PlaybackController(
     }
 
     private fun withController(action: (MediaController) -> Unit) {
-        val current = mediaController
+        val current = mediaController?.takeIf { it.isConnected }
         if (current != null) {
             action(current)
         } else {
+            mediaController = null
             pendingAction = action
             ensureConnected()
         }
@@ -253,14 +405,21 @@ class PlaybackController(
         val currentItem = player.currentMediaItem
         val currentTrack = currentItem?.let(CairnMediaItemMapper::fromMediaItem)
         val rawDuration = player.duration.takeIf { it > 0L } ?: currentTrack?.durationMs ?: 0L
+        val playWhenReady = player.playWhenReady
+        val isBuffering = player.playbackState == Player.STATE_BUFFERING && playWhenReady
 
         _state.update { prev ->
+            if (player.mediaItemCount == 0 && prev.isBuffering && prev.currentTrack != null) {
+                return@update prev
+            }
             val keepLyrics = prev.currentTrack?.id == currentTrack?.id
             prev.copy(
                 currentTrack = currentTrack,
                 queue = queue,
                 currentIndex = player.currentMediaItemIndex,
                 isPlaying = player.isPlaying,
+                isBuffering = isBuffering,
+                playWhenReady = playWhenReady,
                 positionMs = player.currentPosition.coerceAtLeast(0L),
                 durationMs = rawDuration,
                 repeatMode = player.repeatMode,
@@ -270,16 +429,38 @@ class PlaybackController(
         }
     }
 
+    fun ensureLyricsLoaded() {
+        val current = _state.value.currentTrack ?: return
+        if (_state.value.lyrics.isEmpty) {
+            loadLyricsIfNeeded(current)
+        }
+    }
+
     private fun loadLyricsIfNeeded(track: Track?) {
-        lyricLoadJob?.cancel()
         if (track == null) {
+            lyricLoadJob?.cancel()
+            loadingLyricsTrackId = null
             _state.update { it.copy(lyrics = ParsedLyrics()) }
             return
         }
+        if (track.id == _state.value.currentTrack?.id && !_state.value.lyrics.isEmpty) {
+            return
+        }
+        if (track.id == loadingLyricsTrackId && lyricLoadJob?.isActive == true) {
+            return
+        }
+        lyricLoadJob?.cancel()
+        loadingLyricsTrackId = track.id
         lyricLoadJob = scope.launch {
-            val loaded = lyricsLoader.load(track)
-            if (_state.value.currentTrack?.id == track.id) {
-                _state.update { it.copy(lyrics = loaded) }
+            try {
+                val loaded = lyricsLoader.load(track)
+                if (_state.value.currentTrack?.id == track.id) {
+                    _state.update { it.copy(lyrics = loaded) }
+                }
+            } finally {
+                if (loadingLyricsTrackId == track.id) {
+                    loadingLyricsTrackId = null
+                }
             }
         }
     }
@@ -317,5 +498,9 @@ class PlaybackController(
     private fun stopProgressPolling() {
         progressJob?.cancel()
         progressJob = null
+    }
+
+    companion object {
+        private const val TAG = "CairnPlaybackCtrl"
     }
 }

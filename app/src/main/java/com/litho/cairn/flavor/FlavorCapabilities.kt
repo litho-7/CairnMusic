@@ -2,14 +2,13 @@ package com.litho.cairn.flavor
 
 import android.content.Context
 import android.graphics.Bitmap
+import androidx.annotation.OptIn
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DataSource
 import com.litho.cairn.data.model.InstalledPlugin
-import com.litho.cairn.data.model.PluginAuthResult
 import com.litho.cairn.data.model.PluginChart
-import com.litho.cairn.data.model.PluginLoginStatus
 import com.litho.cairn.data.model.PluginLyricResult
 import com.litho.cairn.data.model.PluginPlaylist
-import com.litho.cairn.data.model.PluginQrCode
-import com.litho.cairn.data.model.PluginQrStatus
 import com.litho.cairn.data.model.PluginSearchResult
 import com.litho.cairn.data.model.ResolvedStream
 import com.litho.cairn.data.model.Track
@@ -17,7 +16,7 @@ import kotlinx.coroutines.flow.StateFlow
 import java.io.IOException
 
 /**
- * User-facing error raised by an online JS plugin call (e.g. expired cookie, blocked host, script error).
+ * User-facing error raised by an online metadata or LX 2.0 custom source call.
  */
 class PluginExecutionException(
     val pluginId: String,
@@ -27,115 +26,60 @@ class PluginExecutionException(
 ) : IOException(userMessage, cause)
 
 /**
- * Abstraction for online JS audio source plugins.
+ * Abstraction for online metadata + LX Music 2.0 custom audio sources.
  * - `store` flavor binds a zero-network no-op implementation.
- * - `full` flavor binds a lazy-loaded QuickJS + OkHttp runtime.
+ * - `full` flavor binds native Kotlin metadata providers + reusable QuickJS LX 2.0 runtime.
  */
 interface OnlineSourceEngine {
     val isSupported: Boolean
     val plugins: StateFlow<List<InstalledPlugin>>
 
     suspend fun reloadPlugins()
-    suspend fun installPluginScript(scriptContent: String, fileNameHint: String? = null): Result<InstalledPlugin>
+
+    suspend fun installPluginScript(
+        scriptContent: String,
+        fileNameHint: String? = null,
+        sourceUrl: String? = null
+    ): Result<InstalledPlugin>
+
+    suspend fun installPluginFromUrl(url: String): Result<InstalledPlugin> =
+        Result.failure(UnsupportedOperationException("Not supported"))
+
     suspend fun setPluginEnabled(pluginId: String, enabled: Boolean)
+    suspend fun movePluginPriority(pluginId: String, delta: Int) = Unit
+    suspend fun reorderPlugins(orderedIds: List<String>) = Unit
     suspend fun uninstallPlugin(pluginId: String)
 
     /**
-     * Aggregated search across all enabled plugins (or a single [pluginId] if specified).
+     * Aggregated search across built-in native platforms (or a single [platform] code if specified).
      */
-    suspend fun search(keyword: String, page: Int = 1, pluginId: String? = null): List<Track>
+    suspend fun search(keyword: String, page: Int = 1, platform: String? = null): List<Track>
 
     /**
-     * Aggregated search returning both matched tracks and per-plugin readable errors.
+     * Aggregated search returning both matched tracks and per-platform readable errors.
      */
-    suspend fun searchWithReport(keyword: String, page: Int = 1, pluginId: String? = null): PluginSearchResult =
-        PluginSearchResult(tracks = search(keyword, page, pluginId))
+    suspend fun searchWithReport(keyword: String, page: Int = 1, platform: String? = null): PluginSearchResult =
+        PluginSearchResult(tracks = search(keyword, page, platform))
 
     /**
-     * Resolves a fresh playable audio URL + HTTP headers for a plugin [track].
+     * Resolves a fresh playable audio URL + HTTP headers for an online [track] via enabled LX 2.0 sources.
      */
     suspend fun resolveStream(track: Track, quality: String = QUALITY_STANDARD): ResolvedStream?
 
     /**
-     * Fetches synchronized/translated lyrics from the owning plugin.
+     * Fetches synchronized/translated lyrics from native platform metadata (with LX fallback if available).
      */
     suspend fun getLyrics(track: Track): PluginLyricResult?
 
     /**
-     * Optional online charts/top-lists provided by enabled plugins.
+     * Built-in platform charts/top-lists.
      */
     suspend fun getCharts(): List<PluginChart> = emptyList()
 
     /**
-     * Loads full track list for a chart when [PluginChart.tracks] was lazily omitted by `getTopLists()`.
+     * Loads full track list for a chart when [PluginChart.tracks] was lazily omitted.
      */
     suspend fun getChartDetail(chart: PluginChart): List<Track> = chart.tracks
-
-    /**
-     * Queries current account login state for [pluginId].
-     */
-    suspend fun getLoginStatus(pluginId: String): PluginLoginStatus? = null
-
-    /**
-     * Logs out of [pluginId] and clears persisted session credentials.
-     */
-    suspend fun logout(pluginId: String): Boolean = false
-
-    /**
-     * Logs into [pluginId] using a user-supplied Cookie string.
-     */
-    suspend fun loginByCookie(pluginId: String, cookie: String): PluginAuthResult =
-        PluginAuthResult(success = false, message = "当前版本不支持在线登录")
-
-    /**
-     * Logs into [pluginId] using account (phone/email) and password.
-     */
-    suspend fun loginByPassword(
-        pluginId: String,
-        account: String,
-        password: String,
-        countryCode: String = "86"
-    ): PluginAuthResult = PluginAuthResult(success = false, message = "当前版本不支持密码登录")
-
-    /**
-     * Requests a verification SMS/captcha code for [phone].
-     */
-    suspend fun sendVerifyCode(
-        pluginId: String,
-        phone: String,
-        countryCode: String = "86"
-    ): PluginAuthResult = PluginAuthResult(success = false, message = "当前版本不支持验证码登录")
-
-    /**
-     * Logs into [pluginId] using [phone] and SMS [captcha].
-     */
-    suspend fun loginByCaptcha(
-        pluginId: String,
-        phone: String,
-        captcha: String,
-        countryCode: String = "86"
-    ): PluginAuthResult = PluginAuthResult(success = false, message = "当前版本不支持验证码登录")
-
-    /**
-     * Creates a QR code session for scanning login on [pluginId].
-     */
-    suspend fun createQrLogin(pluginId: String): PluginQrCode? = null
-
-    /**
-     * Polls QR login status for [key] on [pluginId].
-     */
-    suspend fun checkQrLoginStatus(pluginId: String, key: String): PluginQrStatus =
-        PluginQrStatus(status = PluginQrStatus.ERROR, message = "当前版本不支持扫码登录")
-
-    /**
-     * Fetches daily recommended tracks across enabled plugins (or a specific [pluginId]).
-     */
-    suspend fun getDailyRecommend(pluginId: String? = null, forceRefresh: Boolean = false): List<Track> = emptyList()
-
-    /**
-     * Fetches personal/subscribed playlists across enabled plugins (or a specific [pluginId]).
-     */
-    suspend fun getUserPlaylists(pluginId: String? = null, forceRefresh: Boolean = false): List<PluginPlaylist> = emptyList()
 
     /**
      * Loads tracks inside an online [playlist].
@@ -143,19 +87,9 @@ interface OnlineSourceEngine {
     suspend fun getPlaylistDetail(playlist: PluginPlaylist, page: Int = 1): List<Track> = playlist.tracks
 
     /**
-     * Imports an online playlist by URL or ID via enabled plugins (or a specific [pluginId]).
+     * Imports an online playlist by URL or platform-prefixed ID via native metadata providers.
      */
-    suspend fun importPlaylist(urlOrId: String, pluginId: String? = null): PluginPlaylist? = null
-
-    /**
-     * Reads persisted user configuration variables (`userVariables` / `env`) for [pluginId].
-     */
-    suspend fun getPluginEnv(pluginId: String): Map<String, String> = emptyMap()
-
-    /**
-     * Persists user configuration variables (`userVariables` / `env`) for [pluginId].
-     */
-    suspend fun setPluginEnv(pluginId: String, values: Map<String, String>) = Unit
+    suspend fun importPlaylist(urlOrId: String, platform: String? = null): PluginPlaylist? = null
 
     /**
      * Preferred stream quality key (`low`, `standard`, `high`, `super`).
@@ -179,11 +113,6 @@ interface OnlineSourceEngine {
      */
     fun releaseIdleRuntime()
 
-    /**
-     * Optional template script shown in Plugin Manager for authoring or testing plugins.
-     */
-    fun getSamplePluginScript(): String = ""
-
     companion object {
         const val QUALITY_LOW = "low"
         const val QUALITY_STANDARD = "standard"
@@ -199,13 +128,31 @@ interface RemoteArtworkFetcher {
     suspend fun fetch(url: String, targetSizePx: Int): Bitmap?
 }
 
+/**
+ * Optional bounded disk cache for streamed online audio bytes (`full` flavor only).
+ * Always null in `store` flavor.
+ */
+interface AudioDiskCache {
+    @OptIn(UnstableApi::class)
+    fun wrapOnlineDataSourceFactory(
+        upstreamFactory: DataSource.Factory,
+        qualityProvider: () -> String
+    ): DataSource.Factory
+
+    fun isFullyCached(trackId: String, quality: String): Boolean
+    fun getCacheSizeBytes(): Long
+    fun remove(trackId: String, quality: String) = Unit
+    fun clear()
+}
+
 interface FlavorCapabilities {
     val isOnlineEnabled: Boolean
     val onlineSourceEngine: OnlineSourceEngine
     val remoteArtworkFetcher: RemoteArtworkFetcher?
+    val audioDiskCache: AudioDiskCache? get() = null
 
     /**
-     * Launches the flavor-specific Plugin Manager screen if supported.
+     * Launches the flavor-specific LX source manager screen if supported.
      */
     fun openPluginManager(context: Context): Boolean = false
 }

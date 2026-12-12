@@ -35,14 +35,15 @@ private object NoOpOnlineSourceEngine : OnlineSourceEngine {
 
     override suspend fun installPluginScript(
         scriptContent: String,
-        fileNameHint: String?
+        fileNameHint: String?,
+        sourceUrl: String?
     ): Result<InstalledPlugin> = Result.failure(UnsupportedOperationException("Store edition is local-only"))
 
     override suspend fun setPluginEnabled(pluginId: String, enabled: Boolean) = Unit
 
     override suspend fun uninstallPlugin(pluginId: String) = Unit
 
-    override suspend fun search(keyword: String, page: Int, pluginId: String?): List<Track> = emptyList()
+    override suspend fun search(keyword: String, page: Int, platform: String?): List<Track> = emptyList()
 
     override suspend fun resolveStream(track: Track, quality: String): ResolvedStream? = null
 

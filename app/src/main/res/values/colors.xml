@@ -5,7 +5,12 @@
     <color name="cairn_on_primary">#FFFFFF</color>
     <color name="cairn_secondary">#2A9D8F</color>
     <color name="cairn_secondary_variant">#1F7A6F</color>
+    <!-- WCAG AA >= 4.5:1 accent color for small/normal text on light surfaces -->
+    <color name="cairn_secondary_text">#1F7A6F</color>
     <color name="cairn_on_secondary">#FFFFFF</color>
+
+    <color name="cairn_error">#B00020</color>
+    <color name="cairn_on_error">#FFFFFF</color>
 
     <color name="cairn_background">#FAFAFA</color>
     <color name="cairn_surface">#FFFFFF</color>

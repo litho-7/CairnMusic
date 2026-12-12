@@ -4,6 +4,7 @@ import java.io.ByteArrayOutputStream
 import java.security.KeyFactory
 import java.security.MessageDigest
 import java.security.SecureRandom
+import java.security.interfaces.RSAPublicKey
 import java.security.spec.X509EncodedKeySpec
 import java.util.zip.Deflater
 import java.util.zip.Inflater
@@ -119,9 +120,22 @@ object PluginCryptoBridge {
         }
         val keyBytes = decodePemOrBase64Key(publicKeyPemOrBase64)
         val publicKey = KeyFactory.getInstance("RSA").generatePublic(X509EncodedKeySpec(keyBytes))
+        val rawInput = hexToBytes(dataHex)
+        val blockInput = if (jcaPadding == "NoPadding" && publicKey is RSAPublicKey) {
+            val keyLen = (publicKey.modulus.bitLength() + 7) / 8
+            if (rawInput.size < keyLen) {
+                ByteArray(keyLen).also { padded ->
+                    System.arraycopy(rawInput, 0, padded, keyLen - rawInput.size, rawInput.size)
+                }
+            } else {
+                rawInput
+            }
+        } else {
+            rawInput
+        }
         val cipher = Cipher.getInstance("RSA/ECB/$jcaPadding")
         cipher.init(Cipher.ENCRYPT_MODE, publicKey)
-        return bytesToHex(cipher.doFinal(hexToBytes(dataHex)))
+        return bytesToHex(cipher.doFinal(blockInput))
     }
 
     fun randomBytesHex(size: Int): String {

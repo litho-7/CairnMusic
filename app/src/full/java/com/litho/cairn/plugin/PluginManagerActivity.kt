@@ -1,19 +1,16 @@
 package com.litho.cairn.plugin
 
-import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.provider.OpenableColumns
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import android.widget.EditText
 import android.widget.LinearLayout
-import android.widget.ScrollView
 import android.widget.TextView
-import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.updatePadding
@@ -24,29 +21,37 @@ import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
+import com.google.android.material.bottomsheet.BottomSheetDialog
+import com.google.android.material.chip.Chip
+import com.google.android.material.chip.ChipDrawable
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.litho.cairn.R
 import com.litho.cairn.core.CairnServiceLocator
 import com.litho.cairn.data.model.InstalledPlugin
-import com.litho.cairn.data.model.PluginLoginStatus
+import com.litho.cairn.data.model.MusicPlatform
 import com.litho.cairn.databinding.ActivityPluginManagerBinding
+import com.litho.cairn.databinding.ItemHubSourceBinding
 import com.litho.cairn.databinding.ItemPluginBinding
+import com.litho.cairn.databinding.SheetSourceHubBinding
 import com.litho.cairn.flavor.OnlineSourceEngine
+import com.litho.cairn.plugin.lx.LxProtocolParser
+import com.litho.cairn.ui.common.CairnFeedback
+import com.litho.cairn.ui.common.CairnMotion
+import com.litho.cairn.ui.common.TrackActionsHelper
 import com.litho.cairn.ui.common.enableSeamlessEdgeToEdge
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * JS audio source plugin manager (`full` flavor only).
- * Supports importing `.js` files via SAF, pasting raw JS scripts, installing the sample plugin,
- * configuring per-plugin `userVariables` (`env`), and selecting preferred online audio quality.
+ * LX Music 2.0 custom source manager (`full` flavor only).
+ * Supports importing from aggregator repository URLs, direct `.js` URLs, and local `.js` files,
+ * toggling active sources, managing fallback priority order, and inspecting supported platform badges.
  */
 class PluginManagerActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityPluginManagerBinding
     private lateinit var locator: CairnServiceLocator
-    private val loginStatuses = LinkedHashMap<String, PluginLoginStatus>()
 
     private val openJsFileLauncher = registerForActivityResult(
         ActivityResultContracts.OpenDocument()
@@ -59,6 +64,7 @@ class PluginManagerActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableSeamlessEdgeToEdge()
+        CairnMotion.configureSharedAxisXClose(this)
         binding = ActivityPluginManagerBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
@@ -74,10 +80,6 @@ class PluginManagerActivity : AppCompatActivity() {
 
         binding.pluginToolbar.setNavigationOnClickListener { finish() }
 
-        binding.cardPluginMarket.setOnClickListener {
-            startActivity(Intent(this, PluginMarketActivity::class.java))
-        }
-
         updateQualitySummary(engine.getPreferredQuality())
         binding.cardQualitySelector.setOnClickListener {
             showQualityPickerDialog(engine)
@@ -89,33 +91,22 @@ class PluginManagerActivity : AppCompatActivity() {
                     engine.setPluginEnabled(plugin.id, enabled)
                 }
             },
-            onLogin = { plugin ->
-                PluginLoginDialog(
-                    context = this,
-                    scope = lifecycleScope,
-                    engine = engine,
-                    plugin = plugin,
-                    initialStatus = loginStatuses[plugin.id],
-                    onStatusChanged = { updated ->
-                        if (updated != null) {
-                            loginStatuses[plugin.id] = updated
-                        } else {
-                            loginStatuses.remove(plugin.id)
-                        }
-                        adapterRef?.updateLoginStatuses(loginStatuses)
-                    }
-                ).show()
+            onMoveUp = { plugin ->
+                lifecycleScope.launch {
+                    engine.movePluginPriority(plugin.id, -1)
+                }
             },
-            onConfig = { plugin ->
-                showPluginEnvDialog(plugin, engine)
+            onMoveDown = { plugin ->
+                lifecycleScope.launch {
+                    engine.movePluginPriority(plugin.id, +1)
+                }
             },
             onDelete = { plugin ->
                 MaterialAlertDialogBuilder(this)
-                    .setTitle("删除插件")
-                    .setMessage("确认删除音源插件「${plugin.name}」吗？")
+                    .setTitle("删除音源")
+                    .setMessage("确认删除 LX 音源「${plugin.name}」吗？")
                     .setPositiveButton(R.string.action_delete) { _, _ ->
                         lifecycleScope.launch {
-                            loginStatuses.remove(plugin.id)
                             engine.uninstallPlugin(plugin.id)
                         }
                     }
@@ -123,30 +114,20 @@ class PluginManagerActivity : AppCompatActivity() {
                     .show()
             }
         )
-        adapterRef = adapter
 
         binding.pluginRecyclerView.layoutManager = LinearLayoutManager(this)
         binding.pluginRecyclerView.adapter = adapter
 
+        binding.btnImportRepo.setOnClickListener {
+            showSourceHubSheet(engine)
+        }
+
+        binding.btnImportUrl.setOnClickListener {
+            showImportDirectUrlDialog(engine)
+        }
+
         binding.btnImportFile.setOnClickListener {
             openJsFileLauncher.launch(arrayOf("text/javascript", "application/javascript", "text/plain", "*/*"))
-        }
-
-        binding.btnPasteScript.setOnClickListener {
-            showPasteScriptDialog()
-        }
-
-        binding.btnInstallSample.setOnClickListener {
-            lifecycleScope.launch {
-                val sample = engine.getSamplePluginScript()
-                engine.installPluginScript(sample, "cairn_demo_source.js")
-                    .onSuccess {
-                        Toast.makeText(this@PluginManagerActivity, "已安装示例插件：${it.name}", Toast.LENGTH_SHORT).show()
-                    }
-                    .onFailure {
-                        Toast.makeText(this@PluginManagerActivity, "安装失败：${it.message}", Toast.LENGTH_LONG).show()
-                    }
-            }
         }
 
         lifecycleScope.launch { engine.reloadPlugins() }
@@ -155,31 +136,245 @@ class PluginManagerActivity : AppCompatActivity() {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 engine.plugins.collect { plugins ->
                     adapter.submitList(plugins)
-                    binding.textEmptyPlugins.visibility = if (plugins.isEmpty()) View.VISIBLE else View.GONE
-                    refreshLoginStatuses(plugins, engine, adapter)
+                    val empty = plugins.isEmpty()
+                    binding.textEmptyPlugins.visibility = if (empty) View.VISIBLE else View.GONE
+                    binding.textPriorityHint.visibility = if (empty) View.GONE else View.VISIBLE
                 }
             }
         }
     }
 
-    private var adapterRef: PluginAdapter? = null
+    override fun finish() {
+        super.finish()
+        CairnMotion.finishSharedAxisXClose(this)
+    }
 
-    private fun refreshLoginStatuses(
-        plugins: List<InstalledPlugin>,
-        engine: OnlineSourceEngine,
-        adapter: PluginAdapter
-    ) {
-        val loginCapable = plugins.filter { it.capabilities.supportsLogin }
-        if (loginCapable.isEmpty()) return
-        lifecycleScope.launch {
-            for (plugin in loginCapable) {
-                val status = engine.getLoginStatus(plugin.id)
-                if (status != null) {
-                    loginStatuses[plugin.id] = status
+    private fun showSourceHubSheet(engine: OnlineSourceEngine) {
+        val fullEngine = engine as? FullOnlineSourceEngine ?: return
+        val hubRepo = fullEngine.createSourceHubRepository()
+        val sheet = BottomSheetDialog(this)
+        val sheetBinding = SheetSourceHubBinding.inflate(layoutInflater)
+        sheet.setContentView(sheetBinding.root)
+
+        val hubAdapter = HubSourceAdapter(
+            isInstalled = { remote ->
+                engine.plugins.value.any { installed ->
+                    installed.sourceUrl == remote.url || installed.name.equals(remote.name, ignoreCase = true)
+                }
+            },
+            onInstall = { remote, markDone ->
+                lifecycleScope.launch {
+                    hubRepo.installRemoteSource(remote)
+                        .onSuccess { plugin ->
+                            CairnFeedback.showOnView(sheetBinding.root, "已导入音源：${plugin.name}")
+                            markDone()
+                        }
+                        .onFailure { err ->
+                            CairnFeedback.showOnView(
+                                sheetBinding.root,
+                                "导入失败：${LxProtocolParser.cleanJsErrorMessage(err.message)}",
+                                longDuration = true
+                            )
+                            markDone()
+                        }
                 }
             }
-            adapter.updateLoginStatuses(loginStatuses)
+        )
+        sheetBinding.recyclerHubSources.layoutManager = LinearLayoutManager(this)
+        sheetBinding.recyclerHubSources.adapter = hubAdapter
+
+        var currentRepo: SourceHubRepo? = null
+
+        fun loadRepoCatalog(repo: SourceHubRepo) {
+            currentRepo = repo
+            hubRepo.setSelectedRepoId(repo.id)
+            sheetBinding.hubProgress.visibility = View.VISIBLE
+            sheetBinding.textHubStatus.text = "正在拉取 ${repo.name}…"
+            lifecycleScope.launch {
+                hubRepo.fetchCatalog(repo.url)
+                    .onSuccess { catalog ->
+                        sheetBinding.hubProgress.visibility = View.GONE
+                        hubAdapter.submitList(catalog.sources)
+                        sheetBinding.textHubStatus.text = if (catalog.sources.isEmpty()) {
+                            "未在该仓库中解析到可用的 .js 音源链接"
+                        } else {
+                            val title = catalog.title?.let { "$it · " }.orEmpty()
+                            "${title}共解析到 ${catalog.sources.size} 个音源"
+                        }
+                    }
+                    .onFailure { err ->
+                        sheetBinding.hubProgress.visibility = View.GONE
+                        hubAdapter.submitList(emptyList())
+                        sheetBinding.textHubStatus.text = "加载失败：${err.message}"
+                    }
+            }
         }
+
+        fun renderRepos(autoLoadSelected: Boolean) {
+            val repos = hubRepo.getRepos()
+            sheetBinding.chipGroupRepos.removeAllViews()
+            if (repos.isEmpty()) {
+                currentRepo = null
+                hubAdapter.submitList(emptyList())
+                sheetBinding.btnRefreshRepo.visibility = View.GONE
+                sheetBinding.btnDeleteRepo.visibility = View.GONE
+                sheetBinding.textHubStatus.text = "点击右上角「添加仓库」，输入汇总仓库 JSON / GitHub / Markdown 链接"
+                return
+            }
+            sheetBinding.btnRefreshRepo.visibility = View.VISIBLE
+            sheetBinding.btnDeleteRepo.visibility = View.VISIBLE
+
+            val selectedId = hubRepo.getSelectedRepoId() ?: repos.first().id
+            val selectedRepo = repos.firstOrNull { it.id == selectedId } ?: repos.first()
+
+            for (repo in repos) {
+                val chip = Chip(this).apply {
+                    id = View.generateViewId()
+                    setChipDrawable(
+                        ChipDrawable.createFromAttributes(
+                            this@PluginManagerActivity,
+                            null,
+                            0,
+                            com.google.android.material.R.style.Widget_MaterialComponents_Chip_Choice
+                        )
+                    )
+                    text = repo.name
+                    isCheckable = true
+                    isChecked = repo.id == selectedRepo.id
+                    setOnClickListener {
+                        loadRepoCatalog(repo)
+                    }
+                }
+                sheetBinding.chipGroupRepos.addView(chip)
+            }
+            if (autoLoadSelected) {
+                loadRepoCatalog(selectedRepo)
+            }
+        }
+
+        sheetBinding.btnAddRepo.setOnClickListener {
+            showAddRepoDialog(hubRepo, sheetBinding.root) {
+                renderRepos(autoLoadSelected = true)
+            }
+        }
+        sheetBinding.btnRefreshRepo.setOnClickListener {
+            currentRepo?.let(::loadRepoCatalog)
+        }
+        sheetBinding.btnDeleteRepo.setOnClickListener {
+            val target = currentRepo ?: return@setOnClickListener
+            MaterialAlertDialogBuilder(this)
+                .setTitle("删除仓库")
+                .setMessage("确认移除汇总仓库「${target.name}」吗？")
+                .setPositiveButton(R.string.action_delete) { _, _ ->
+                    hubRepo.deleteRepo(target.id)
+                    renderRepos(autoLoadSelected = true)
+                }
+                .setNegativeButton(R.string.action_cancel, null)
+                .show()
+        }
+
+        renderRepos(autoLoadSelected = true)
+        sheet.show()
+    }
+
+    private fun showAddRepoDialog(
+        hubRepo: SourceHubRepository,
+        feedbackHostView: View,
+        onAdded: () -> Unit
+    ) {
+        val density = resources.displayMetrics.density
+        val hPad = (24 * density).toInt()
+        val topPad = (12 * density).toInt()
+        val gap = (16 * density).toInt()
+
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(hPad, topPad, hPad, 0)
+        }
+        val (tilName, inputName) = TrackActionsHelper.createOutlinedTextField(this, "仓库名称（可选）")
+        val (tilUrl, inputUrl) = TrackActionsHelper.createOutlinedTextField(
+            this,
+            "汇总仓库 URL（JSON / GitHub / README.md）"
+        )
+        container.addView(
+            tilName,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        )
+        container.addView(
+            tilUrl,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = gap }
+        )
+
+        MaterialAlertDialogBuilder(this)
+            .setTitle("添加音乐源汇总仓库")
+            .setView(container)
+            .setPositiveButton(R.string.action_confirm) { _, _ ->
+                val url = inputUrl.text?.toString()?.trim().orEmpty()
+                if (url.isEmpty()) return@setPositiveButton
+                if (SourceHubParser.isDirectJsUrl(url)) {
+                    lifecycleScope.launch {
+                        locator.flavorCapabilities.onlineSourceEngine.installPluginFromUrl(url)
+                            .onSuccess { plugin ->
+                                CairnFeedback.showOnView(feedbackHostView, "已直接导入音源：${plugin.name}")
+                            }
+                            .onFailure { err ->
+                                CairnFeedback.showOnView(
+                                    feedbackHostView,
+                                    "导入失败：${err.message}",
+                                    longDuration = true
+                                )
+                            }
+                    }
+                    return@setPositiveButton
+                }
+                hubRepo.saveRepo(inputName.text?.toString().orEmpty(), url)
+                    .onSuccess { onAdded() }
+                    .onFailure { err ->
+                        CairnFeedback.showOnView(
+                            feedbackHostView,
+                            err.message ?: "添加失败",
+                            longDuration = true
+                        )
+                    }
+            }
+            .setNegativeButton(R.string.action_cancel, null)
+            .show()
+    }
+
+    private fun showImportDirectUrlDialog(engine: OnlineSourceEngine) {
+        val (container, input) = TrackActionsHelper.createOutlinedInputView(
+            context = this,
+            hint = "输入 LX 2.0 音源 .js 直链（http/https）"
+        )
+        MaterialAlertDialogBuilder(this)
+            .setTitle("从直链导入 .js 音源")
+            .setView(container)
+            .setPositiveButton("导入") { _, _ ->
+                val url = input.text?.toString()?.trim().orEmpty()
+                if (url.isEmpty()) return@setPositiveButton
+                CairnFeedback.show(this, "正在下载并校验音源…")
+                lifecycleScope.launch {
+                    engine.installPluginFromUrl(url)
+                        .onSuccess { plugin ->
+                            CairnFeedback.show(this@PluginManagerActivity, "已导入音源：${plugin.name}")
+                        }
+                        .onFailure { error ->
+                            CairnFeedback.show(
+                                this@PluginManagerActivity,
+                                "导入失败：${LxProtocolParser.cleanJsErrorMessage(error.message)}",
+                                longDuration = true
+                            )
+                        }
+                }
+            }
+            .setNegativeButton(R.string.action_cancel, null)
+            .show()
     }
 
     private fun showQualityPickerDialog(engine: OnlineSourceEngine) {
@@ -189,7 +384,7 @@ class PluginManagerActivity : AppCompatActivity() {
             OnlineSourceEngine.QUALITY_HIGH,
             OnlineSourceEngine.QUALITY_SUPER
         )
-        val labels = arrayOf("流畅 (128k)", "标准 (320k)", "高品质 (SQ)", "无损 (HR/Super)")
+        val labels = arrayOf("流畅 (128k)", "标准 (320k)", "高品质 (FLAC)", "至臻母带 (Hi-Res)")
         val current = engine.getPreferredQuality()
         val checkedIndex = keys.indexOf(current).coerceAtLeast(1)
 
@@ -208,50 +403,9 @@ class PluginManagerActivity : AppCompatActivity() {
     private fun updateQualitySummary(quality: String) {
         binding.textQualitySummary.text = when (quality) {
             OnlineSourceEngine.QUALITY_LOW -> "流畅 (128k)"
-            OnlineSourceEngine.QUALITY_HIGH -> "高品质 (SQ)"
-            OnlineSourceEngine.QUALITY_SUPER -> "无损 (HR/Super)"
+            OnlineSourceEngine.QUALITY_HIGH -> "高品质 (FLAC)"
+            OnlineSourceEngine.QUALITY_SUPER -> "至臻母带 (Hi-Res)"
             else -> "标准 (320k)"
-        }
-    }
-
-    private fun showPluginEnvDialog(plugin: InstalledPlugin, engine: OnlineSourceEngine) {
-        lifecycleScope.launch {
-            val currentEnv = engine.getPluginEnv(plugin.id)
-            val pad = (16 * resources.displayMetrics.density).toInt()
-            val container = LinearLayout(this@PluginManagerActivity).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(pad, pad / 2, pad, pad / 2)
-            }
-            val inputs = LinkedHashMap<String, EditText>()
-            for (variable in plugin.userVariables) {
-                val label = TextView(this@PluginManagerActivity).apply {
-                    text = if (variable.name != variable.key) "${variable.name} (${variable.key})" else variable.name
-                    textSize = 13f
-                    setPadding(0, pad / 2, 0, 4)
-                }
-                val input = EditText(this@PluginManagerActivity).apply {
-                    hint = variable.hint.ifBlank { "输入 ${variable.key}" }
-                    setText(currentEnv[variable.key].orEmpty())
-                    textSize = 13f
-                }
-                inputs[variable.key] = input
-                container.addView(label)
-                container.addView(input)
-            }
-            val scroll = ScrollView(this@PluginManagerActivity).apply { addView(container) }
-
-            MaterialAlertDialogBuilder(this@PluginManagerActivity)
-                .setTitle("配置「${plugin.name}」")
-                .setView(scroll)
-                .setPositiveButton("保存") { _, _ ->
-                    val values = inputs.mapValues { (_, et) -> et.text.toString().trim() }
-                    lifecycleScope.launch {
-                        engine.setPluginEnv(plugin.id, values)
-                        Toast.makeText(this@PluginManagerActivity, "已保存插件配置", Toast.LENGTH_SHORT).show()
-                    }
-                }
-                .setNegativeButton(R.string.action_cancel, null)
-                .show()
         }
     }
 
@@ -264,46 +418,21 @@ class PluginManagerActivity : AppCompatActivity() {
                 }.getOrNull()
             }
             if (script.isNullOrBlank()) {
-                Toast.makeText(this@PluginManagerActivity, "无法读取脚本文件", Toast.LENGTH_SHORT).show()
+                CairnFeedback.show(this@PluginManagerActivity, "无法读取脚本文件")
                 return@launch
             }
             locator.flavorCapabilities.onlineSourceEngine.installPluginScript(script, fileName)
                 .onSuccess { plugin ->
-                    Toast.makeText(this@PluginManagerActivity, "已安装插件：${plugin.name}", Toast.LENGTH_SHORT).show()
+                    CairnFeedback.show(this@PluginManagerActivity, "已导入音源：${plugin.name}")
                 }
                 .onFailure { error ->
-                    Toast.makeText(this@PluginManagerActivity, "插件校验失败：${error.message}", Toast.LENGTH_LONG).show()
+                    CairnFeedback.show(
+                        this@PluginManagerActivity,
+                        "音源校验失败：${LxProtocolParser.cleanJsErrorMessage(error.message)}",
+                        longDuration = true
+                    )
                 }
         }
-    }
-
-    private fun showPasteScriptDialog() {
-        val engine = locator.flavorCapabilities.onlineSourceEngine
-        val input = EditText(this).apply {
-            hint = "粘贴 Cairn / MusicFree JS 音源插件脚本…"
-            minLines = 8
-            maxLines = 14
-            textSize = 12f
-            val pad = (14 * resources.displayMetrics.density).toInt()
-            setPadding(pad, pad, pad, pad)
-        }
-        MaterialAlertDialogBuilder(this)
-            .setTitle("粘贴 JS 插件代码")
-            .setView(input)
-            .setPositiveButton("安装") { _, _ ->
-                val script = input.text.toString()
-                lifecycleScope.launch {
-                    engine.installPluginScript(script, null)
-                        .onSuccess { plugin ->
-                            Toast.makeText(this@PluginManagerActivity, "已安装插件：${plugin.name}", Toast.LENGTH_SHORT).show()
-                        }
-                        .onFailure { error ->
-                            Toast.makeText(this@PluginManagerActivity, "安装失败：${error.message}", Toast.LENGTH_LONG).show()
-                        }
-                }
-            }
-            .setNegativeButton(R.string.action_cancel, null)
-            .show()
     }
 
     private fun resolveDisplayName(uri: Uri): String? {
@@ -315,17 +444,10 @@ class PluginManagerActivity : AppCompatActivity() {
 
 private class PluginAdapter(
     private val onToggle: (InstalledPlugin, Boolean) -> Unit,
-    private val onLogin: (InstalledPlugin) -> Unit,
-    private val onConfig: (InstalledPlugin) -> Unit,
+    private val onMoveUp: (InstalledPlugin) -> Unit,
+    private val onMoveDown: (InstalledPlugin) -> Unit,
     private val onDelete: (InstalledPlugin) -> Unit
 ) : ListAdapter<InstalledPlugin, PluginAdapter.PluginViewHolder>(DIFF) {
-
-    private var loginStatuses: Map<String, PluginLoginStatus> = emptyMap()
-
-    fun updateLoginStatuses(statuses: Map<String, PluginLoginStatus>) {
-        loginStatuses = HashMap(statuses)
-        notifyDataSetChanged()
-    }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): PluginViewHolder {
         val binding = ItemPluginBinding.inflate(LayoutInflater.from(parent.context), parent, false)
@@ -333,47 +455,48 @@ private class PluginAdapter(
     }
 
     override fun onBindViewHolder(holder: PluginViewHolder, position: Int) {
-        holder.bind(getItem(position))
+        holder.bind(getItem(position), position, itemCount)
     }
 
     inner class PluginViewHolder(
         private val binding: ItemPluginBinding
     ) : RecyclerView.ViewHolder(binding.root) {
 
-        fun bind(plugin: InstalledPlugin) {
+        fun bind(plugin: InstalledPlugin, position: Int, totalCount: Int) {
+            val ctx = binding.root.context
+            binding.pluginPriorityBadge.text = "#${position + 1}"
             binding.pluginName.text = plugin.name
-            binding.pluginMeta.text = "v${plugin.version} · ${plugin.author} · ${plugin.id}"
-            binding.pluginDesc.text = plugin.description.ifBlank { "JS 音源插件" }
+            binding.pluginMeta.text = "v${plugin.version} · ${plugin.author}"
+            binding.pluginDesc.text = plugin.description.ifBlank { "LX 2.0 自定义音源" }
 
-            val supportsLogin = plugin.capabilities.supportsLogin
-            binding.btnLoginPlugin.visibility = if (supportsLogin) View.VISIBLE else View.GONE
-            binding.btnLoginPlugin.setOnClickListener { onLogin(plugin) }
-            if (supportsLogin) {
-                val st = loginStatuses[plugin.id]
-                binding.pluginAccountStatus.visibility = View.VISIBLE
-                binding.pluginAccountStatus.text = when {
-                    st?.loggedIn == true -> {
-                        val name = st.nickname?.takeIf { it.isNotBlank() }
-                            ?: st.userId
-                            ?: "已登录"
-                        if (!st.summary.isNullOrBlank()) "已登录 · $name (${st.summary})" else "已登录 · $name"
-                    }
-                    else -> "未登录 · 点击右侧账号图标登录"
+            binding.layoutPlatformTags.removeAllViews()
+            val density = ctx.resources.displayMetrics.density
+            val hPad = (8 * density).toInt()
+            val vPad = (2 * density).toInt()
+            val endMargin = (8 * density).toInt()
+            for (platformCode in plugin.supportedPlatforms.take(5)) {
+                val badge = TextView(ctx).apply {
+                    text = MusicPlatform.displayName(platformCode)
+                    textSize = 12f
+                    setTextColor(ContextCompat.getColor(ctx, R.color.cairn_badge_online_text))
+                    setBackgroundResource(R.drawable.bg_badge_online)
+                    setPadding(hPad, vPad, hPad, vPad)
+                    val lp = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).apply { marginEnd = endMargin }
+                    layoutParams = lp
                 }
-            } else if (plugin.capabilities.supportsLxSource) {
-                val sourcesLabel = if (plugin.capabilities.lxSources.isNotEmpty()) {
-                    plugin.capabilities.lxSources.joinToString(" / ")
-                } else {
-                    "通用平台"
-                }
-                binding.pluginAccountStatus.visibility = View.VISIBLE
-                binding.pluginAccountStatus.text = "LX 换链音源 · 支持平台: $sourcesLabel"
-            } else {
-                binding.pluginAccountStatus.visibility = View.GONE
+                binding.layoutPlatformTags.addView(badge)
             }
 
-            binding.btnConfigPlugin.visibility = if (plugin.userVariables.isNotEmpty()) View.VISIBLE else View.GONE
-            binding.btnConfigPlugin.setOnClickListener { onConfig(plugin) }
+            binding.btnMoveUp.isEnabled = position > 0
+            binding.btnMoveUp.alpha = if (position > 0) 1f else 0.38f
+            binding.btnMoveUp.setOnClickListener { onMoveUp(plugin) }
+
+            binding.btnMoveDown.isEnabled = position < totalCount - 1
+            binding.btnMoveDown.alpha = if (position < totalCount - 1) 1f else 0.38f
+            binding.btnMoveDown.setOnClickListener { onMoveDown(plugin) }
 
             binding.switchEnabled.setOnCheckedChangeListener(null)
             binding.switchEnabled.isChecked = plugin.enabled
@@ -391,6 +514,61 @@ private class PluginAdapter(
                 oldItem.id == newItem.id
 
             override fun areContentsTheSame(oldItem: InstalledPlugin, newItem: InstalledPlugin): Boolean =
+                oldItem == newItem
+        }
+    }
+}
+
+private class HubSourceAdapter(
+    private val isInstalled: (RemoteLxSource) -> Boolean,
+    private val onInstall: (RemoteLxSource, () -> Unit) -> Unit
+) : ListAdapter<RemoteLxSource, HubSourceAdapter.VH>(DIFF) {
+
+    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
+        val binding = ItemHubSourceBinding.inflate(LayoutInflater.from(parent.context), parent, false)
+        return VH(binding)
+    }
+
+    override fun onBindViewHolder(holder: VH, position: Int) {
+        holder.bind(getItem(position))
+    }
+
+    inner class VH(private val binding: ItemHubSourceBinding) : RecyclerView.ViewHolder(binding.root) {
+        fun bind(item: RemoteLxSource) {
+            binding.hubSourceName.text = item.name
+            val metaParts = buildList {
+                item.version?.takeIf { it.isNotBlank() }?.let { add("v$it") }
+                item.author?.takeIf { it.isNotBlank() }?.let { add(it) }
+                if (item.platforms.isNotEmpty()) {
+                    add(item.platforms.joinToString("/") { MusicPlatform.shortBadge(it) })
+                }
+            }
+            binding.hubSourceMeta.text = if (metaParts.isNotEmpty()) {
+                metaParts.joinToString(" · ")
+            } else {
+                item.url
+            }
+
+            val installed = isInstalled(item)
+            binding.btnInstallHubSource.isEnabled = true
+            binding.btnInstallHubSource.text = if (installed) "更新" else "导入"
+            binding.btnInstallHubSource.setOnClickListener {
+                binding.btnInstallHubSource.isEnabled = false
+                binding.btnInstallHubSource.text = "导入中"
+                onInstall(item) {
+                    binding.btnInstallHubSource.isEnabled = true
+                    binding.btnInstallHubSource.text = if (isInstalled(item)) "更新" else "导入"
+                }
+            }
+        }
+    }
+
+    companion object {
+        private val DIFF = object : DiffUtil.ItemCallback<RemoteLxSource>() {
+            override fun areItemsTheSame(oldItem: RemoteLxSource, newItem: RemoteLxSource): Boolean =
+                oldItem.url == newItem.url
+
+            override fun areContentsTheSame(oldItem: RemoteLxSource, newItem: RemoteLxSource): Boolean =
                 oldItem == newItem
         }
     }

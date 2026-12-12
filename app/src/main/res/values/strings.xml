@@ -12,19 +12,19 @@
     <string name="action_sort">排序</string>
     <string name="action_timer">定时关闭</string>
     <string name="action_search">搜索</string>
-    <string name="action_plugins">音源插件</string>
+    <string name="action_plugins">在线音源</string>
     <string name="action_status_bar_lyric">状态栏歌词</string>
     <string name="action_search_hint">搜索歌曲、歌手、专辑…</string>
-    <string name="action_online_search_hint">聚合搜索在线曲目…</string>
     <string name="action_create_playlist">新建歌单</string>
     <string name="action_add_to_playlist">加入歌单</string>
     <string name="action_play_next">下一首播放</string>
     <string name="action_remove_from_playlist">从歌单移除</string>
     <string name="action_delete">删除</string>
     <string name="action_cancel">取消</string>
+    <string name="action_cancel_resolve">停止解析</string>
     <string name="action_confirm">确定</string>
 
-    <string name="title_plugins">JS 音源插件管理</string>
+    <string name="title_plugins">在线音源管理</string>
     <string name="title_playlists">全部歌单</string>
     <string name="title_queue">当前播放队列</string>
     <string name="not_playing">未在播放</string>
@@ -32,7 +32,7 @@
     <string name="no_lyrics">暂无歌词\n支持同目录 .lrc 或内嵌歌词</string>
     <string name="empty_local_library">尚未发现本地音频\n点击右上角扫描或授予音频读取权限</string>
     <string name="empty_playlists">暂无自定义歌单</string>
-    <string name="empty_plugins">尚未安装 JS 音源插件\n可导入 .js 文件、粘贴脚本或安装示例插件体验</string>
+    <string name="empty_plugins">尚未导入 LX 2.0 音源\n支持从汇总仓库 URL、直链 .js 或本地 .js 文件导入</string>
     <string name="grant_permission">授予本地音频权限</string>
     <string name="badge_online">在线</string>
 
@@ -49,4 +49,16 @@
     <string name="search_history">历史搜索</string>
     <string name="search_clear_history">清空</string>
     <string name="search_empty_result">未找到与“%1$s”相关的曲目</string>
+    <string name="action_undo">撤销</string>
+
+    <string name="cd_favorite">喜欢或取消喜欢</string>
+    <string name="cd_toggle_lyrics">切换歌词显示</string>
+    <string name="cd_shuffle">随机播放</string>
+    <string name="cd_previous">上一首</string>
+    <string name="cd_play_pause">播放或暂停</string>
+    <string name="cd_next">下一首</string>
+    <string name="cd_repeat">切换循环模式</string>
+    <string name="cd_more_options">更多操作</string>
+    <string name="cd_back">返回</string>
+    <string name="cd_clear_search">清空搜索</string>
 </resources>

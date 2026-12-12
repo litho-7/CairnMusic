@@ -5,12 +5,15 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@color/cairn_background"
-    android:orientation="vertical">
+    android:orientation="vertical"
+    android:transitionGroup="true">
 
     <com.google.android.material.appbar.MaterialToolbar
         android:id="@+id/playerToolbar"
         android:layout_width="match_parent"
         android:layout_height="?attr/actionBarSize"
+        android:background="@android:color/transparent"
+        app:navigationContentDescription="@string/cd_back"
         app:navigationIcon="@drawable/ic_arrow_back"
         app:navigationIconTint="@color/cairn_text_primary"
         app:titleTextColor="@color/cairn_text_primary" />
@@ -22,15 +25,20 @@
         android:layout_height="0dp"
         android:layout_weight="1"
         android:paddingHorizontal="24dp"
-        android:paddingVertical="12dp">
+        android:paddingVertical="8dp">
 
         <com.google.android.material.card.MaterialCardView
             android:id="@+id/coverCard"
             android:layout_width="280dp"
             android:layout_height="280dp"
             android:layout_gravity="center"
+            android:clickable="true"
+            android:focusable="true"
+            android:transitionName="cairn_player_cover"
             app:cardCornerRadius="8dp"
-            app:cardElevation="8dp">
+            app:cardElevation="8dp"
+            app:rippleColor="?attr/colorControlHighlight"
+            app:strokeWidth="0dp">
 
             <ImageView
                 android:id="@+id/playerCover"
@@ -61,8 +69,8 @@
                 android:layout_gravity="center"
                 android:gravity="center"
                 android:text="@string/no_lyrics"
+                android:textAppearance="?attr/textAppearanceBody2"
                 android:textColor="@color/cairn_text_secondary"
-                android:textSize="14sp"
                 android:visibility="gone" />
         </FrameLayout>
     </FrameLayout>
@@ -72,13 +80,17 @@
         android:id="@+id/textCurrentLyricPreview"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:background="?attr/selectableItemBackground"
+        android:clickable="true"
         android:ellipsize="end"
+        android:focusable="true"
         android:gravity="center"
         android:maxLines="1"
+        android:minHeight="48dp"
         android:paddingHorizontal="24dp"
-        android:paddingVertical="6dp"
-        android:textColor="@color/cairn_secondary"
-        android:textSize="13sp" />
+        android:paddingVertical="8dp"
+        android:textAppearance="?attr/textAppearanceBody2"
+        android:textColor="@color/cairn_secondary_text" />
 
     <!-- Track Title + Artist + Favorite + Add to Playlist + Lyrics Toggle -->
     <LinearLayout
@@ -86,12 +98,14 @@
         android:layout_height="wrap_content"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingHorizontal="24dp"
-        android:paddingTop="8dp">
+        android:paddingStart="24dp"
+        android:paddingTop="4dp"
+        android:paddingEnd="12dp">
 
         <LinearLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
+            android:layout_marginEnd="4dp"
             android:layout_weight="1"
             android:orientation="vertical">
 
@@ -109,9 +123,8 @@
                     android:ellipsize="end"
                     android:maxLines="1"
                     android:text="@string/not_playing"
-                    android:textColor="@color/cairn_text_primary"
-                    android:textSize="20sp"
-                    android:textStyle="bold" />
+                    android:textAppearance="?attr/textAppearanceHeadline6"
+                    android:textColor="@color/cairn_text_primary" />
 
                 <TextView
                     android:id="@+id/playerOnlineBadge"
@@ -119,11 +132,11 @@
                     android:layout_height="wrap_content"
                     android:layout_marginStart="8dp"
                     android:background="@drawable/bg_badge_online"
-                    android:paddingHorizontal="6dp"
+                    android:paddingHorizontal="8dp"
                     android:paddingVertical="2dp"
                     android:text="@string/badge_online"
+                    android:textAppearance="?attr/textAppearanceOverline"
                     android:textColor="@color/cairn_badge_online_text"
-                    android:textSize="10sp"
                     android:visibility="gone" />
             </LinearLayout>
 
@@ -131,69 +144,75 @@
                 android:id="@+id/playerArtist"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="2dp"
+                android:layout_marginTop="4dp"
                 android:ellipsize="end"
                 android:maxLines="1"
-                android:textColor="@color/cairn_text_secondary"
-                android:textSize="14sp" />
+                android:textAppearance="?attr/textAppearanceBody2"
+                android:textColor="@color/cairn_text_secondary" />
         </LinearLayout>
 
         <ImageButton
             android:id="@+id/btnFavorite"
-            android:layout_width="42dp"
-            android:layout_height="42dp"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            android:contentDescription="@null"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:background="@drawable/ripple_circle_bounded"
+            android:contentDescription="@string/cd_favorite"
             android:src="@drawable/ic_favorite_border"
             app:tint="@color/cairn_text_secondary" />
 
         <ImageButton
             android:id="@+id/btnAddPlaylist"
-            android:layout_width="42dp"
-            android:layout_height="42dp"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            android:contentDescription="@null"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:background="@drawable/ripple_circle_bounded"
+            android:contentDescription="@string/action_add_to_playlist"
             android:src="@drawable/ic_add"
             app:tint="@color/cairn_text_primary" />
 
         <ImageButton
             android:id="@+id/btnToggleLyrics"
-            android:layout_width="42dp"
-            android:layout_height="42dp"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            android:contentDescription="@null"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:background="@drawable/ripple_circle_bounded"
+            android:contentDescription="@string/cd_toggle_lyrics"
             android:src="@drawable/ic_lyrics"
             app:tint="@color/cairn_text_secondary" />
     </LinearLayout>
 
-    <!-- Seekbar + timestamps -->
+    <!-- MD2 Slider + Timestamps -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:paddingHorizontal="20dp"
-        android:paddingTop="12dp">
+        android:paddingHorizontal="16dp"
+        android:paddingTop="8dp">
 
-        <SeekBar
+        <com.google.android.material.slider.Slider
             android:id="@+id/playerSeekBar"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:progressTint="@color/cairn_secondary"
-            android:thumbTint="@color/cairn_secondary" />
+            android:value="0"
+            android:valueFrom="0"
+            android:valueTo="1"
+            app:haloRadius="16dp"
+            app:labelBehavior="gone"
+            app:thumbColor="@color/cairn_secondary"
+            app:trackColorActive="@color/cairn_secondary"
+            app:trackColorInactive="@color/cairn_divider" />
 
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="horizontal"
-            android:paddingHorizontal="6dp">
+            android:paddingHorizontal="8dp">
 
             <TextView
                 android:id="@+id/textElapsed"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="00:00"
-                android:textColor="@color/cairn_text_secondary"
-                android:textSize="12sp" />
+                android:textAppearance="?attr/textAppearanceCaption"
+                android:textColor="@color/cairn_text_secondary" />
 
             <View
                 android:layout_width="0dp"
@@ -205,8 +224,8 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="00:00"
-                android:textColor="@color/cairn_text_secondary"
-                android:textSize="12sp" />
+                android:textAppearance="?attr/textAppearanceCaption"
+                android:textColor="@color/cairn_text_secondary" />
         </LinearLayout>
     </LinearLayout>
 
@@ -217,15 +236,15 @@
         android:gravity="center"
         android:orientation="horizontal"
         android:paddingHorizontal="16dp"
-        android:paddingTop="12dp"
+        android:paddingTop="8dp"
         android:paddingBottom="16dp">
 
         <ImageButton
             android:id="@+id/btnShuffle"
-            android:layout_width="44dp"
-            android:layout_height="44dp"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            android:contentDescription="@null"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:background="@drawable/ripple_circle_bounded"
+            android:contentDescription="@string/cd_shuffle"
             android:src="@drawable/ic_shuffle"
             app:tint="@color/cairn_text_secondary" />
 
@@ -233,9 +252,9 @@
             android:id="@+id/btnPrev"
             android:layout_width="48dp"
             android:layout_height="48dp"
-            android:layout_marginStart="12dp"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            android:contentDescription="@null"
+            android:layout_marginStart="8dp"
+            android:background="@drawable/ripple_circle_bounded"
+            android:contentDescription="@string/cd_previous"
             android:src="@drawable/ic_skip_prev"
             app:tint="@color/cairn_text_primary" />
 
@@ -243,29 +262,29 @@
             android:id="@+id/fabPlayPause"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginHorizontal="20dp"
-            android:contentDescription="@null"
+            android:layout_marginHorizontal="16dp"
+            android:contentDescription="@string/cd_play_pause"
             android:src="@drawable/ic_play"
-            app:backgroundTint="@color/cairn_primary"
+            app:backgroundTint="@color/cairn_secondary"
             app:elevation="6dp"
-            app:tint="@color/cairn_on_primary" />
+            app:tint="@color/cairn_on_secondary" />
 
         <ImageButton
             android:id="@+id/btnNext"
             android:layout_width="48dp"
             android:layout_height="48dp"
-            android:layout_marginEnd="12dp"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            android:contentDescription="@null"
+            android:layout_marginEnd="8dp"
+            android:background="@drawable/ripple_circle_bounded"
+            android:contentDescription="@string/cd_next"
             android:src="@drawable/ic_skip_next"
             app:tint="@color/cairn_text_primary" />
 
         <ImageButton
             android:id="@+id/btnRepeat"
-            android:layout_width="44dp"
-            android:layout_height="44dp"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            android:contentDescription="@null"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:background="@drawable/ripple_circle_bounded"
+            android:contentDescription="@string/cd_repeat"
             android:src="@drawable/ic_repeat"
             app:tint="@color/cairn_text_secondary" />
     </LinearLayout>
@@ -276,7 +295,7 @@
         android:layout_height="wrap_content"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingHorizontal="20dp"
+        android:paddingHorizontal="16dp"
         android:paddingBottom="16dp">
 
         <com.google.android.material.button.MaterialButton
@@ -285,7 +304,9 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="状态栏歌词：关"
-            android:textSize="12sp" />
+            app:icon="@drawable/ic_lyrics"
+            app:iconPadding="8dp"
+            app:iconSize="18dp" />
 
         <View
             android:layout_width="0dp"
@@ -298,8 +319,8 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="播放队列"
-            android:textSize="12sp"
             app:icon="@drawable/ic_queue_music"
+            app:iconPadding="8dp"
             app:iconSize="18dp" />
     </LinearLayout>
 </LinearLayout>
