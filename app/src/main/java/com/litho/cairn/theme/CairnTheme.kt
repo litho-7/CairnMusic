@@ -31,6 +31,7 @@ import androidx.interpolator.view.animation.FastOutSlowInInterpolator
 import com.google.android.material.elevation.ElevationOverlayProvider
 import com.litho.cairn.R
 import com.litho.cairn.artwork.CoverColorExtractor
+import com.litho.cairn.ui.common.CairnMotion
 import java.lang.ref.WeakReference
 import java.util.WeakHashMap
 import java.util.concurrent.CopyOnWriteArrayList
@@ -256,7 +257,11 @@ object CairnTheme {
         val decor = host?.takeIf { !it.isFinishing && !it.isDestroyed }?.window?.decorView
         (decor as? ViewGroup)?.let { removeOverlays(it) }
         val before = decor?.let { palette(it.context) }
-        val snapshot = if (transition != Transition.NONE && decor != null && animationsEnabled(decor.context)) {
+        val snapshot = if (transition != Transition.NONE &&
+            !CairnMotion.isPlayerTransitionRunning &&
+            decor != null &&
+            animationsEnabled(decor.context)
+        ) {
             capture(decor)
         } else {
             null

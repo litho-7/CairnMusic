@@ -4,10 +4,13 @@ import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.ActivityOptions
+import android.app.Dialog
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
 import android.graphics.Rect
+import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.Drawable
 import android.os.Build
 import android.provider.Settings
 import android.view.MotionEvent
@@ -15,6 +18,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.animation.Interpolator
 import android.view.animation.PathInterpolator
+import android.widget.ImageView
 import android.widget.TextView
 import androidx.appcompat.widget.ActionMenuView
 import androidx.appcompat.widget.Toolbar
@@ -59,6 +63,10 @@ object CairnMotion {
     private var heroOrigin: HeroOrigin? = null
     private var heroReturnTarget: HeroOrigin? = null
     private var playerHostRef: WeakReference<Activity>? = null
+    private var originDialogRef: WeakReference<Dialog>? = null
+
+    @Volatile
+    var isPlayerTransitionRunning: Boolean = false
 
     val standardInterpolator: Interpolator = FastOutSlowInInterpolator()
     val decelerateInterpolator: Interpolator = LinearOutSlowInInterpolator()
@@ -80,7 +88,7 @@ object CairnMotion {
     }
 
     fun captureScreenRect(view: View?): Rect? {
-        if (view == null || !view.isAttachedToWindow || view.width <= 0 || view.height <= 0) {
+        if (view == null || !view.isAttachedToWindow || !view.isShown || view.width <= 0 || view.height <= 0) {
             return null
         }
         val loc = IntArray(2)
@@ -114,6 +122,7 @@ object CairnMotion {
     ) {
         revealHeroOrigin()
         revealHeroReturnTarget()
+        dismissOriginDialogSilently()
         val host = findActivity(context)
         playerHostRef = host?.let { WeakReference(it) }
         if (origin != null) {
@@ -127,6 +136,33 @@ object CairnMotion {
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             context.startActivity(intent)
         }
+    }
+
+    fun registerOriginDialog(dialog: Dialog) {
+        originDialogRef = WeakReference(dialog)
+    }
+
+    fun dismissOriginDialogSilently() {
+        val dialog = originDialogRef?.get()
+        originDialogRef = null
+        if (dialog != null && dialog.isShowing) {
+            dialog.window?.setWindowAnimations(0)
+            runCatching { dialog.dismiss() }
+        }
+    }
+
+    fun isHeroHidden(view: View): Boolean {
+        val originHidden = heroOrigin?.let { it.hidden && it.view.get() === view } == true
+        val returnHidden = heroReturnTarget?.let { it.hidden && it.view.get() === view } == true
+        return originHidden || returnHidden
+    }
+
+    fun peekHeroOriginDrawable(context: Context): Drawable? {
+        val drawable = (heroOrigin?.view?.get() as? ImageView)?.drawable ?: return null
+        val bitmapDrawable = drawable as? BitmapDrawable ?: return null
+        val bitmap = bitmapDrawable.bitmap ?: return null
+        if (bitmap.isRecycled) return null
+        return bitmapDrawable.constantState?.newDrawable(context.resources)?.mutate() ?: bitmapDrawable
     }
 
     fun hideHeroOrigin() {
@@ -153,7 +189,16 @@ object CairnMotion {
      * regardless of whether the player was opened from a list item, sheet, or MiniPlayer.
      */
     fun captureHeroReturnRect(): Rect? {
-        val target = playerHostRef?.get()?.findViewById<View>(R.id.miniCover) ?: return null
+        val host = playerHostRef?.get() ?: return null
+        val miniCard = host.findViewById<View>(R.id.miniPlayerCard)
+        if (miniCard != null && miniCard.visibility == View.VISIBLE &&
+            (miniCard.translationY != 0f || miniCard.alpha < 1f)
+        ) {
+            miniCard.animate().cancel()
+            miniCard.translationY = 0f
+            miniCard.alpha = 1f
+        }
+        val target = host.findViewById<View>(R.id.miniCover) ?: return null
         if (!isUsableCover(target)) return null
         heroReturnTarget = HeroOrigin(WeakReference(target))
         return captureScreenRect(target)

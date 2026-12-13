@@ -112,6 +112,7 @@ class TrackAdapter(
             }
 
             artworkLoader.loadInto(binding.trackCover, track, sizePx = 128)
+            binding.trackCover.alpha = if (CairnMotion.isHeroHidden(binding.trackCover)) 0f else 1f
 
             binding.root.setOnClickListener {
                 val pos = bindingAdapterPosition

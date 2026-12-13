@@ -9,12 +9,19 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
+import android.graphics.Color
+import android.graphics.Outline
 import android.graphics.Rect
+import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.Drawable
+import android.os.Build
 import android.os.Bundle
 import android.view.MotionEvent
 import android.view.VelocityTracker
 import android.view.View
 import android.view.ViewConfiguration
+import android.view.ViewOutlineProvider
+import android.view.ViewTreeObserver
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.animation.doOnCancel
@@ -50,6 +57,9 @@ import com.litho.cairn.player.PlayerPreferences
 import com.litho.cairn.player.WaveformDisplayMode
 import com.litho.cairn.ui.common.CairnFeedback
 import com.litho.cairn.ui.common.CairnMotion
+import com.litho.cairn.ui.common.HeroCoverTransitionMath
+import com.litho.cairn.ui.common.HeroCoverTransitionMath.HeroFrame
+import com.litho.cairn.ui.common.HeroCoverTransitionMath.HeroRect
 import com.litho.cairn.ui.common.SleepTimerDialog
 import com.litho.cairn.ui.common.TrackActionsHelper
 import com.litho.cairn.ui.common.enableSeamlessEdgeToEdge
@@ -93,6 +103,32 @@ class PlayerActivity : AppCompatActivity() {
     private var isVerbatimFrameLoopRunning = false
     private var currentCompactFraction = 0f
     private var lastAppliedActiveIndex = -1
+
+    private val heroOutlineProvider = DynamicRoundRectOutlineProvider()
+    private var activeHeroRect: HeroRect? = null
+    private var activeHeroVisualRadiusPx: Float = 0f
+    private var activeHeroElevationPx: Float = 0f
+    private var enterPreDrawListener: ViewTreeObserver.OnPreDrawListener? = null
+
+    private class DynamicRoundRectOutlineProvider(
+        var cornerRadiusPx: Float = 0f
+    ) : ViewOutlineProvider() {
+        override fun getOutline(view: View, outline: Outline) {
+            val w = view.width
+            val h = view.height
+            if (w <= 0 || h <= 0) return
+            val clamped = cornerRadiusPx.coerceIn(0f, minOf(w, h) / 2f)
+            outline.setRoundRect(0, 0, w, h, clamped)
+            outline.alpha = 1f
+        }
+    }
+
+    private data class InterruptedHeroSnapshot(
+        val rect: HeroRect,
+        val visualRadiusPx: Float,
+        val elevationPx: Float,
+        val drawable: Drawable?
+    )
 
     // Touch gesture helpers
     private var touchSlop = 0
@@ -146,6 +182,8 @@ class PlayerActivity : AppCompatActivity() {
 
         binding = ActivityPlayerBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        binding.heroTransitionCard.outlineProvider = heroOutlineProvider
+        binding.heroTransitionCard.clipToOutline = true
 
         ViewCompat.setOnApplyWindowInsetsListener(binding.playerContentContainer) { v, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
@@ -159,7 +197,6 @@ class PlayerActivity : AppCompatActivity() {
 
         setupTopBar()
         setupResponsiveWaveformHeight()
-        setupResponsiveCover()
         setupCoverGestures()
         setupLyricsView()
         setupControls()
@@ -316,34 +353,20 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun setupResponsiveWaveformHeight() {
+        val density = resources.displayMetrics.density
+        val minHeight = (180 * density).toInt()
+        val initialHeight = (resources.displayMetrics.heightPixels * 0.42f).toInt().coerceAtLeast(minHeight)
+        val initialLp = binding.waveformView.layoutParams
+        if (initialLp.height != initialHeight) {
+            initialLp.height = initialHeight
+        }
         binding.playerRoot.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
             if (v.height <= 0) return@addOnLayoutChangeListener
-            val targetH = (v.height * 0.42f).toInt().coerceAtLeast((180 * resources.displayMetrics.density).toInt())
+            val targetH = (v.height * 0.42f).toInt().coerceAtLeast(minHeight)
             val lp = binding.waveformView.layoutParams
             if (lp.height != targetH) {
                 lp.height = targetH
                 binding.waveformView.layoutParams = lp
-            }
-        }
-    }
-
-    private fun setupResponsiveCover() {
-        binding.coverFrame.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
-            val availW = v.width - v.paddingLeft - v.paddingRight
-            val availH = v.height - v.paddingTop - v.paddingBottom
-            if (availW <= 0 || availH <= 0) return@addOnLayoutChangeListener
-            val targetSide = minOf(availW, availH).coerceAtLeast((160 * resources.displayMetrics.density).toInt())
-            val lp = binding.coverCard.layoutParams
-            if (lp.width != targetSide || lp.height != targetSide) {
-                lp.width = targetSide
-                lp.height = targetSide
-                binding.coverCard.layoutParams = lp
-            }
-            val ghostLp = binding.coverGhostCard.layoutParams
-            if (ghostLp.width != targetSide || ghostLp.height != targetSide) {
-                ghostLp.width = targetSide
-                ghostLp.height = targetSide
-                binding.coverGhostCard.layoutParams = ghostLp
             }
         }
     }
@@ -822,6 +845,7 @@ class PlayerActivity : AppCompatActivity() {
                 ?: dstCover.shapeAppearanceModel.also { miniHeaderBaseShapeModel = it }
             val bigRadiusPx = 8f * density
             val smallRadiusPx = 4f * density
+            val startElevationPx = 8f * density
             val dstW = dstCover.width.toFloat().coerceAtLeast(1f)
             val dstH = dstCover.height.toFloat().coerceAtLeast(1f)
             val dstLoc = IntArray(2)
@@ -849,6 +873,11 @@ class PlayerActivity : AppCompatActivity() {
                 val targetVisualRadius = lerp(bigRadiusPx, smallRadiusPx, t)
                 val unscaledCorner = (targetVisualRadius / sx.coerceAtLeast(0.05f)).coerceAtMost(dstW / 2f)
                 dstCover.shapeAppearanceModel = baseHeaderModel.withCornerSize(unscaledCorner)
+                applyHardwareShadow(
+                    dstCover,
+                    HeroCoverTransitionMath.exitElevation(startElevationPx, 0f, t),
+                    startElevationPx
+                )
 
                 titleMorph?.applyFraction(t, posT)
                 artistMorph?.applyFraction(t, posT)
@@ -935,7 +964,11 @@ class PlayerActivity : AppCompatActivity() {
                 dstCover.scaleY = sy
                 val targetVisualRadius = lerp(startRadiusPx, endRadiusPx, t)
                 dstCover.radius = (targetVisualRadius / sx.coerceAtLeast(0.05f)).coerceAtMost(dstW / 2f)
-                dstCover.cardElevation = lerp(0f, endElevationPx, t)
+                applyHardwareShadow(
+                    dstCover,
+                    HeroCoverTransitionMath.enterElevation(0f, endElevationPx, t),
+                    endElevationPx
+                )
 
                 titleMorph?.applyFraction(t, posT)
                 artistMorph?.applyFraction(t, posT)
@@ -1073,11 +1106,16 @@ class PlayerActivity : AppCompatActivity() {
         binding.coverCard.translationZ = 0f
         binding.coverCard.radius = 8f * density
         binding.coverCard.cardElevation = 8f * density
+        resetShadowColors(binding.coverCard)
 
+        binding.miniHeaderCover.visibility = View.VISIBLE
         binding.miniHeaderCover.translationX = 0f
         binding.miniHeaderCover.translationY = 0f
         binding.miniHeaderCover.scaleX = 1f
         binding.miniHeaderCover.scaleY = 1f
+        binding.miniHeaderCover.translationZ = 0f
+        binding.miniHeaderCover.elevation = 0f
+        resetShadowColors(binding.miniHeaderCover)
         miniHeaderBaseShapeModel?.let {
             binding.miniHeaderCover.shapeAppearanceModel = it.withCornerSize(4f * density)
         }
@@ -1475,6 +1513,12 @@ class PlayerActivity : AppCompatActivity() {
                 track = track,
                 sizePx = 640
             ) { bitmap ->
+                if (bitmap != null && !bitmap.isRecycled &&
+                    binding.heroTransitionLayer.visibility == View.VISIBLE &&
+                    !isClosing
+                ) {
+                    binding.heroTransitionImage.setImageBitmap(bitmap)
+                }
                 extractColorForCover(track?.id, bitmap)
             }
             updateFavoriteButton(track?.id, locator.repository.favoriteIds.value)
@@ -1678,37 +1722,71 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun startEnterAnimation() {
-        if (!CairnMotion.areAnimatorsEnabled(this)) return
+        if (!CairnMotion.areAnimatorsEnabled(this)) {
+            CairnMotion.dismissOriginDialogSilently()
+            return
+        }
         val origin = originRect
-        binding.playerRoot.doOnPreDraw {
-            if (isClosing || isFinishing || isDestroyed) return@doOnPreDraw
-            if (origin != null && !showingLyrics && binding.coverCard.width > 0 && binding.coverCard.height > 0) {
-                animateHeroEnter(origin)
-            } else {
-                val startY = binding.playerRoot.height.toFloat()
-                    .takeIf { it > 0f } ?: resources.displayMetrics.heightPixels.toFloat()
-                val views = sheetTransitionViews(includeHeroCover = true, includeAll = true)
-                for (child in views) {
-                    child.translationY = startY
+        clearEnterPreDrawListener()
+        var deferredFrames = 0
+        val listener = object : ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                if (isClosing || isFinishing || isDestroyed) {
+                    clearEnterPreDrawListener()
+                    return true
                 }
-                heroAnimator?.cancel()
-                var cancelled = false
-                heroAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
-                    duration = CairnMotion.DURATION_PLAYER_ENTER
-                    interpolator = CairnMotion.pageInterpolator
-                    addUpdateListener { anim ->
-                        val y = lerp(startY, 0f, anim.animatedValue as Float)
-                        for (child in views) {
-                            child.translationY = y
+                val needsLayout = binding.playerRoot.isLayoutRequested ||
+                    binding.coverCard.isLayoutRequested ||
+                    binding.coverCard.width <= 0 ||
+                    binding.coverCard.height <= 0
+                if (needsLayout && deferredFrames < 2) {
+                    deferredFrames++
+                    return false
+                }
+                clearEnterPreDrawListener()
+                if (origin != null && !showingLyrics && binding.coverCard.width > 0 && binding.coverCard.height > 0) {
+                    animateHeroEnter(origin)
+                } else {
+                    val startY = binding.playerRoot.height.toFloat()
+                        .takeIf { it > 0f } ?: resources.displayMetrics.heightPixels.toFloat()
+                    val views = sheetViews()
+                    for (child in views) {
+                        child.translationY = startY
+                    }
+                    heroAnimator?.cancel()
+                    var cancelled = false
+                    heroAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+                        duration = CairnMotion.DURATION_PLAYER_ENTER
+                        interpolator = CairnMotion.pageInterpolator
+                        addUpdateListener { anim ->
+                            val y = lerp(startY, 0f, anim.animatedValue as Float)
+                            for (child in views) {
+                                child.translationY = y
+                            }
                         }
+                        doOnCancel { cancelled = true }
+                        doOnEnd {
+                            if (!cancelled) {
+                                CairnMotion.dismissOriginDialogSilently()
+                                resetCoverPresentation()
+                            }
+                        }
+                        start()
                     }
-                    doOnCancel { cancelled = true }
-                    doOnEnd {
-                        if (!cancelled) resetCoverPresentation()
-                    }
-                    start()
                 }
+                return true
             }
+        }
+        enterPreDrawListener = listener
+        binding.playerRoot.viewTreeObserver.addOnPreDrawListener(listener)
+    }
+
+    private fun clearEnterPreDrawListener() {
+        val listener = enterPreDrawListener ?: return
+        enterPreDrawListener = null
+        val vto = binding.playerRoot.viewTreeObserver
+        if (vto.isAlive) {
+            vto.removeOnPreDrawListener(listener)
         }
     }
 
@@ -1718,63 +1796,57 @@ class PlayerActivity : AppCompatActivity() {
         val endRadiusPx = 8f * density
         val endElevationPx = 8f * density
 
+        val fromRect = screenRectToRoot(origin)
+        val toRect = viewRectInRoot(binding.coverCard)
+        val baseW = maxOf(fromRect.width, toRect.width).coerceAtLeast(1f)
+        val baseH = maxOf(fromRect.height, toRect.height).coerceAtLeast(1f)
+
+        seedHeroImageForEnter()
+        prepareHeroCard(baseW, baseH)
+
+        binding.coverCard.visibility = View.INVISIBLE
+        binding.heroTransitionLayer.visibility = View.VISIBLE
+        CairnMotion.isPlayerTransitionRunning = true
         CairnMotion.hideHeroOrigin()
-
-        val targetW = binding.coverCard.width.toFloat().coerceAtLeast(1f)
-        val targetH = binding.coverCard.height.toFloat().coerceAtLeast(1f)
-        val targetLoc = IntArray(2)
-        binding.coverCard.getLocationOnScreen(targetLoc)
-        val targetCenterX = targetLoc[0] + targetW / 2f
-        val targetCenterY = targetLoc[1] + targetH / 2f
-
-        val startScaleX = (origin.width().toFloat() / targetW).coerceIn(0.05f, 1.5f)
-        val startScaleY = (origin.height().toFloat() / targetH).coerceIn(0.05f, 1.5f)
-        val deltaX = origin.exactCenterX() - targetCenterX
-        val deltaY = origin.exactCenterY() - targetCenterY
 
         val startY = binding.playerRoot.height.toFloat()
             .takeIf { it > 0f } ?: resources.displayMetrics.heightPixels.toFloat()
-        val sheetViews = sheetTransitionViews(includeHeroCover = false, includeAll = true)
-        for (child in sheetViews) {
+        val sheet = sheetViews()
+        for (child in sheet) {
             child.translationY = startY
         }
 
-        binding.coverCard.translationZ = 16f * density
-        binding.coverCard.pivotX = targetW / 2f
-        binding.coverCard.pivotY = targetH / 2f
-        binding.coverCard.translationX = deltaX
-        binding.coverCard.translationY = deltaY
-        binding.coverCard.scaleX = startScaleX
-        binding.coverCard.scaleY = startScaleY
-        binding.coverCard.radius = (startRadiusPx / startScaleX).coerceAtMost(targetW / 2f)
-        binding.coverCard.cardElevation = 0f
+        fun applyEnterFrame(t: Float) {
+            val sheetY = lerp(startY, 0f, t)
+            for (child in sheet) {
+                child.translationY = sheetY
+            }
+            val frame = HeroCoverTransitionMath.evaluateFrame(
+                from = fromRect,
+                to = toRect,
+                baseWidth = baseW,
+                baseHeight = baseH,
+                fromRadiusPx = startRadiusPx,
+                toRadiusPx = endRadiusPx,
+                t = t
+            )
+            val elevation = HeroCoverTransitionMath.enterElevation(0f, endElevationPx, t)
+            applyHeroFrame(frame, elevation, endElevationPx)
+        }
+        applyEnterFrame(0f)
 
         heroAnimator?.cancel()
         var cancelled = false
         heroAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
             duration = CairnMotion.DURATION_PLAYER_ENTER
             interpolator = CairnMotion.pageInterpolator
-            addUpdateListener { anim ->
-                val t = anim.animatedValue as Float
-                val sheetY = lerp(startY, 0f, t)
-                for (child in sheetViews) {
-                    child.translationY = sheetY
-                }
-
-                val sx = lerp(startScaleX, 1f, t)
-                val sy = lerp(startScaleY, 1f, t)
-                binding.coverCard.translationX = lerp(deltaX, 0f, t)
-                binding.coverCard.translationY = lerp(deltaY, 0f, t)
-                binding.coverCard.scaleX = sx
-                binding.coverCard.scaleY = sy
-                val targetVisualRadius = lerp(startRadiusPx, endRadiusPx, t)
-                binding.coverCard.radius = (targetVisualRadius / sx.coerceAtLeast(0.05f)).coerceAtMost(targetW / 2f)
-                binding.coverCard.cardElevation = lerp(0f, endElevationPx, t)
-            }
+            addUpdateListener { anim -> applyEnterFrame(anim.animatedValue as Float) }
             doOnCancel { cancelled = true }
             doOnEnd {
                 if (!cancelled) {
+                    CairnMotion.isPlayerTransitionRunning = false
                     CairnMotion.revealHeroOrigin()
+                    CairnMotion.dismissOriginDialogSilently()
                     resetCoverPresentation()
                 }
             }
@@ -1786,32 +1858,60 @@ class PlayerActivity : AppCompatActivity() {
         if (isClosing) return
         isClosing = true
 
+        val interruptedHero = if (binding.heroTransitionLayer.visibility == View.VISIBLE && activeHeroRect != null) {
+            InterruptedHeroSnapshot(
+                rect = activeHeroRect!!,
+                visualRadiusPx = activeHeroVisualRadiusPx,
+                elevationPx = activeHeroElevationPx,
+                drawable = binding.heroTransitionImage.drawable
+            )
+        } else {
+            null
+        }
+
         cancelPlayerAnimators(resetLyricsState = false)
         CairnMotion.revealHeroOrigin()
+        CairnMotion.dismissOriginDialogSilently()
 
         if (!CairnMotion.areAnimatorsEnabled(this)) {
+            CairnMotion.isPlayerTransitionRunning = false
             CairnMotion.revealHeroReturnTarget()
             finish()
             return
         }
 
-        val heroCover = if (showingLyrics) binding.miniHeaderCover else binding.coverCard
-        val heroRect = if (heroCover.visibility == View.VISIBLE &&
-            heroCover.width > 0 &&
-            heroCover.height > 0
+        val density = resources.displayMetrics.density
+        val heroView = if (showingLyrics) binding.miniHeaderCover else binding.coverCard
+        val returnRect = if (interruptedHero != null ||
+            (heroView.visibility == View.VISIBLE && heroView.width > 0 && heroView.height > 0)
         ) {
             CairnMotion.captureHeroReturnRect()
         } else {
             null
         }
 
-        if (heroRect != null) {
-            animateHeroExit(heroCover, heroRect)
+        if (returnRect != null) {
+            val fromRect = interruptedHero?.rect ?: viewRectInRoot(heroView)
+            val fromRadius = interruptedHero?.visualRadiusPx ?: if (showingLyrics) 4f * density else 8f * density
+            val fromElevation = interruptedHero?.elevationPx ?: if (showingLyrics) 0f else binding.coverCard.cardElevation
+            val fromDrawable = interruptedHero?.drawable ?: if (showingLyrics) {
+                binding.miniHeaderCover.drawable
+            } else {
+                binding.playerCover.drawable
+            }
+            animateHeroExit(
+                heroView = heroView,
+                fromRect = fromRect,
+                fromRadiusPx = fromRadius,
+                fromElevationPx = fromElevation,
+                fromDrawable = fromDrawable,
+                origin = returnRect
+            )
         } else {
             val startY = binding.playerBackdrop.translationY
             val endY = binding.playerRoot.height.toFloat()
                 .takeIf { it > 0f } ?: resources.displayMetrics.heightPixels.toFloat()
-            val views = sheetTransitionViews(includeHeroCover = true, includeAll = true)
+            val views = sheetViews()
             var cancelled = false
             heroAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
                 duration = CairnMotion.DURATION_PLAYER_EXIT
@@ -1825,6 +1925,7 @@ class PlayerActivity : AppCompatActivity() {
                 doOnCancel { cancelled = true }
                 doOnEnd {
                     if (!cancelled && !isFinishing && !isDestroyed) {
+                        CairnMotion.isPlayerTransitionRunning = false
                         CairnMotion.revealHeroReturnTarget()
                         finish()
                     }
@@ -1834,87 +1935,177 @@ class PlayerActivity : AppCompatActivity() {
         }
     }
 
-    private fun animateHeroExit(heroCover: View, origin: Rect) {
+    private fun animateHeroExit(
+        heroView: View,
+        fromRect: HeroRect,
+        fromRadiusPx: Float,
+        fromElevationPx: Float,
+        fromDrawable: Drawable?,
+        origin: Rect
+    ) {
         val density = resources.displayMetrics.density
-        val smallRadiusPx = 4f * density
-        val bigRadiusPx = 8f * density
-        val coverCard = heroCover as? MaterialCardView
+        val endRadiusPx = 4f * density
+        val maxElevationPx = 8f * density
+        val toRect = screenRectToRoot(origin)
+        val baseW = maxOf(fromRect.width, toRect.width).coerceAtLeast(1f)
+        val baseH = maxOf(fromRect.height, toRect.height).coerceAtLeast(1f)
 
+        binding.heroTransitionImage.setImageDrawable(fromDrawable)
+        prepareHeroCard(baseW, baseH)
+
+        heroView.visibility = View.INVISIBLE
+        binding.heroTransitionLayer.visibility = View.VISIBLE
+        CairnMotion.isPlayerTransitionRunning = true
         CairnMotion.hideHeroReturnTarget()
-
-        if (heroCover === binding.miniHeaderCover) {
-            binding.playerTopBar.translationZ = 16f * density
-        } else {
-            heroCover.translationZ = 16f * density
-        }
-
-        val startTranslationX = heroCover.translationX
-        val startTranslationY = heroCover.translationY
-        val startScaleX = heroCover.scaleX
-        val startScaleY = heroCover.scaleY
-        heroCover.pivotX = heroCover.width / 2f
-        heroCover.pivotY = heroCover.height / 2f
-
-        val targetW = heroCover.width.toFloat().coerceAtLeast(1f)
-        val targetH = heroCover.height.toFloat().coerceAtLeast(1f)
-        val targetLoc = IntArray(2)
-        heroCover.getLocationOnScreen(targetLoc)
-        val targetCenterX = targetLoc[0] + targetW / 2f - startTranslationX
-        val targetCenterY = targetLoc[1] + targetH / 2f - startTranslationY
-
-        val endScaleX = (origin.width().toFloat() / targetW).coerceIn(0.05f, 1.5f)
-        val endScaleY = (origin.height().toFloat() / targetH).coerceIn(0.05f, 1.5f)
-        val deltaX = origin.exactCenterX() - targetCenterX
-        val deltaY = origin.exactCenterY() - targetCenterY
-        val cardStartVisualRadius = if (coverCard != null) {
-            (coverCard.radius * startScaleX).coerceIn(smallRadiusPx, bigRadiusPx)
-        } else {
-            smallRadiusPx
-        }
-        val cardStartElevationPx = coverCard?.cardElevation ?: 0f
 
         val startSheetY = binding.playerBackdrop.translationY
         val endSheetY = binding.playerRoot.height.toFloat()
             .takeIf { it > 0f } ?: resources.displayMetrics.heightPixels.toFloat()
-        val sheetViews = sheetTransitionViews(includeHeroCover = false, includeAll = true)
+        val sheet = sheetViews()
+
+        fun applyExitFrame(t: Float) {
+            val sheetY = lerp(startSheetY, endSheetY, t)
+            for (child in sheet) {
+                child.translationY = sheetY
+            }
+            val frame = HeroCoverTransitionMath.evaluateFrame(
+                from = fromRect,
+                to = toRect,
+                baseWidth = baseW,
+                baseHeight = baseH,
+                fromRadiusPx = fromRadiusPx,
+                toRadiusPx = endRadiusPx,
+                t = t
+            )
+            val elevation = HeroCoverTransitionMath.exitElevation(fromElevationPx, 0f, t)
+            applyHeroFrame(frame, elevation, maxElevationPx)
+        }
+        applyExitFrame(0f)
 
         var cancelled = false
         heroAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
             duration = CairnMotion.DURATION_PLAYER_EXIT
             interpolator = CairnMotion.pageInterpolator
-            addUpdateListener { anim ->
-                val t = anim.animatedValue as Float
-                val sheetY = lerp(startSheetY, endSheetY, t)
-                for (child in sheetViews) {
-                    child.translationY = sheetY
-                }
-
-                val sx = lerp(startScaleX, endScaleX, t)
-                val sy = lerp(startScaleY, endScaleY, t)
-                heroCover.translationX = lerp(startTranslationX, deltaX, t)
-                heroCover.translationY = lerp(startTranslationY, deltaY, t)
-                heroCover.scaleX = sx
-                heroCover.scaleY = sy
-                if (coverCard != null) {
-                    val targetVisualRadius = lerp(cardStartVisualRadius, smallRadiusPx, t)
-                    coverCard.radius = (targetVisualRadius / sx.coerceAtLeast(0.05f)).coerceAtMost(targetW / 2f)
-                    coverCard.cardElevation = lerp(cardStartElevationPx, 0f, t)
-                }
-            }
+            addUpdateListener { anim -> applyExitFrame(anim.animatedValue as Float) }
             doOnCancel { cancelled = true }
             doOnEnd {
                 if (!cancelled && !isFinishing && !isDestroyed) {
+                    CairnMotion.isPlayerTransitionRunning = false
                     CairnMotion.revealHeroOrigin()
                     CairnMotion.revealHeroReturnTarget()
-                    finish()
+                    binding.playerRoot.postOnAnimation {
+                        if (!isFinishing && !isDestroyed) {
+                            finish()
+                        }
+                    }
                 }
             }
             start()
         }
     }
 
+    private fun seedHeroImageForEnter() {
+        val current = binding.playerCover.drawable
+        val seeded = if (current is BitmapDrawable) {
+            current
+        } else {
+            CairnMotion.peekHeroOriginDrawable(this) ?: current
+        }
+        binding.heroTransitionImage.setImageDrawable(seeded)
+    }
+
+    private fun screenRectToRoot(rect: Rect): HeroRect {
+        val rootLoc = IntArray(2)
+        binding.playerRoot.getLocationOnScreen(rootLoc)
+        return HeroRect(
+            left = (rect.left - rootLoc[0]).toFloat(),
+            top = (rect.top - rootLoc[1]).toFloat(),
+            right = (rect.right - rootLoc[0]).toFloat(),
+            bottom = (rect.bottom - rootLoc[1]).toFloat()
+        )
+    }
+
+    private fun viewRectInRoot(view: View): HeroRect {
+        val rootLoc = IntArray(2)
+        val viewLoc = IntArray(2)
+        binding.playerRoot.getLocationOnScreen(rootLoc)
+        view.getLocationOnScreen(viewLoc)
+        val left = (viewLoc[0] - rootLoc[0]).toFloat()
+        val top = (viewLoc[1] - rootLoc[1]).toFloat()
+        val w = view.width * view.scaleX
+        val h = view.height * view.scaleY
+        return HeroRect(
+            left = left,
+            top = top,
+            right = left + w,
+            bottom = top + h
+        )
+    }
+
+    private fun prepareHeroCard(baseW: Float, baseH: Float) {
+        val w = baseW.toInt().coerceAtLeast(1)
+        val h = baseH.toInt().coerceAtLeast(1)
+        val lp = binding.heroTransitionCard.layoutParams
+        if (lp.width != w || lp.height != h) {
+            lp.width = w
+            lp.height = h
+        }
+        binding.heroTransitionCard.measure(
+            View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY)
+        )
+        binding.heroTransitionCard.layout(0, 0, w, h)
+        binding.heroTransitionCard.pivotX = w / 2f
+        binding.heroTransitionCard.pivotY = h / 2f
+    }
+
+    private fun applyHeroFrame(frame: HeroFrame, elevationPx: Float, maxElevationPx: Float) {
+        val card = binding.heroTransitionCard
+        card.translationX = frame.translationX
+        card.translationY = frame.translationY
+        card.scaleX = frame.scaleX
+        card.scaleY = frame.scaleY
+        heroOutlineProvider.cornerRadiusPx = frame.unscaledCornerRadiusPx
+        card.invalidateOutline()
+        applyHardwareShadow(card, elevationPx, maxElevationPx)
+
+        activeHeroRect = frame.rect
+        activeHeroVisualRadiusPx = frame.visualRadiusPx
+        activeHeroElevationPx = elevationPx
+    }
+
+    private fun applyHardwareShadow(view: View, elevationPx: Float, maxElevationPx: Float) {
+        val clampedElevation = elevationPx.coerceAtLeast(0f)
+        view.translationZ = 0f
+        if (view is MaterialCardView) {
+            view.cardElevation = clampedElevation
+        } else {
+            view.elevation = clampedElevation
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val alpha = HeroCoverTransitionMath.shadowAlpha(clampedElevation, maxElevationPx)
+            val shadowColor = alpha shl 24
+            view.outlineAmbientShadowColor = shadowColor
+            view.outlineSpotShadowColor = shadowColor
+        }
+    }
+
+    private fun resetShadowColors(view: View) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            view.outlineAmbientShadowColor = Color.BLACK
+            view.outlineSpotShadowColor = Color.BLACK
+        }
+    }
+
     private fun resetCoverPresentation() {
         val density = resources.displayMetrics.density
+        binding.heroTransitionLayer.visibility = View.INVISIBLE
+        binding.heroTransitionImage.setImageDrawable(null)
+        activeHeroRect = null
+        activeHeroVisualRadiusPx = 0f
+        activeHeroElevationPx = 0f
+
+        binding.coverCard.visibility = View.VISIBLE
         binding.coverCard.translationX = 0f
         binding.coverCard.translationY = 0f
         binding.coverCard.translationZ = 0f
@@ -1922,43 +2113,24 @@ class PlayerActivity : AppCompatActivity() {
         binding.coverCard.scaleY = 1f
         binding.coverCard.radius = 8f * density
         binding.coverCard.cardElevation = 8f * density
-        for (child in sheetTransitionViews(includeHeroCover = true, includeAll = true)) {
+        resetShadowColors(binding.coverCard)
+
+        binding.miniHeaderCover.visibility = View.VISIBLE
+        binding.miniHeaderCover.translationZ = 0f
+        binding.miniHeaderCover.elevation = 0f
+        resetShadowColors(binding.miniHeaderCover)
+
+        for (child in sheetViews()) {
             child.translationY = 0f
         }
     }
 
-    private fun sheetTransitionViews(includeHeroCover: Boolean, includeAll: Boolean = false): List<View> {
-        val views = ArrayList<View>(binding.playerContentContainer.childCount + 6)
-        views.add(binding.playerBackdrop)
-        if (includeAll || binding.dynamicBackgroundView.visibility == View.VISIBLE) {
-            views.add(binding.dynamicBackgroundView)
-        }
-        if (includeAll || binding.waveformView.visibility == View.VISIBLE) {
-            views.add(binding.waveformView)
-        }
-        if (includeHeroCover) {
-            views.add(binding.playerContentContainer)
-            return views
-        }
-        for (i in 0 until binding.playerContentContainer.childCount) {
-            val child = binding.playerContentContainer.getChildAt(i)
-            if (child.id == R.id.centerStage) {
-                if (includeAll || showingLyrics) {
-                    views.add(binding.lyricsPanel)
-                }
-                if (includeAll || binding.coverPanel.visibility == View.VISIBLE) {
-                    views.add(binding.coverMetaGroup)
-                }
-            } else if (showingLyrics && child.id == R.id.playerTopBar) {
-                views.add(binding.btnCollapsePlayer)
-                views.add(binding.miniHeaderTitle)
-                views.add(binding.miniHeaderArtist)
-            } else {
-                views.add(child)
-            }
-        }
-        return views
-    }
+    private fun sheetViews(): List<View> = listOf(
+        binding.playerBackdrop,
+        binding.dynamicBackgroundView,
+        binding.waveformView,
+        binding.playerContentContainer
+    )
 
     override fun finish() {
         super.finish()
@@ -1966,8 +2138,14 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun cancelPlayerAnimators(resetLyricsState: Boolean = true) {
+        clearEnterPreDrawListener()
         heroAnimator?.cancel()
         heroAnimator = null
+        binding.heroTransitionLayer.visibility = View.INVISIBLE
+        binding.heroTransitionImage.setImageDrawable(null)
+        activeHeroRect = null
+        activeHeroVisualRadiusPx = 0f
+        activeHeroElevationPx = 0f
         compactControlsAnimator?.cancel()
         compactControlsAnimator = null
         pullResetAnimator?.cancel()
@@ -1984,8 +2162,10 @@ class PlayerActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         CairnTheme.removeListener(themeListener)
+        CairnMotion.isPlayerTransitionRunning = false
         CairnMotion.revealHeroOrigin()
         CairnMotion.revealHeroReturnTarget()
+        CairnMotion.dismissOriginDialogSilently()
         stopVerbatimFrameLoop()
         detachWaveformObserver()
         pullVelocityTracker?.recycle()

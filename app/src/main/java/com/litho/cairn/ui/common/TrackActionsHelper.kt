@@ -12,6 +12,7 @@ import android.view.View
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.SimpleItemAnimator
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.textfield.TextInputEditText
@@ -241,12 +242,16 @@ object TrackActionsHelper {
                 val origin = CairnMotion.resolvePlayerOrigin(context, coverView)
                 if (onPlayAll != null) {
                     onPlayAll(currentTracks, index)
-                    dialog.dismiss()
-                    openPlayerFromRect(context = context, origin = origin)
+                    if (context is PlayerActivity) {
+                        dialog.dismiss()
+                    } else {
+                        openPlayerFromRect(context = context, origin = origin)
+                        CairnMotion.registerOriginDialog(dialog)
+                    }
                 } else if (track.isLocal) {
                     locator.playbackController.playTracks(currentTracks, index)
-                    dialog.dismiss()
                     openPlayerFromRect(context = context, origin = origin)
+                    CairnMotion.registerOriginDialog(dialog)
                 } else {
                     locator.playbackController.playTracks(currentTracks, index) {
                         if (dialog.isShowing) dialog.dismiss()
@@ -299,6 +304,7 @@ object TrackActionsHelper {
         dialog.setOnDismissListener { observerJob.cancel() }
 
         binding.sheetRecyclerView.layoutManager = LinearLayoutManager(context)
+        (binding.sheetRecyclerView.itemAnimator as? SimpleItemAnimator)?.supportsChangeAnimations = false
         binding.sheetRecyclerView.adapter = adapter
         adapter.submitList(currentTracks)
         binding.sheetEmpty.visibility = if (currentTracks.isEmpty()) View.VISIBLE else View.GONE

@@ -165,7 +165,7 @@
                 android:orientation="vertical">
 
                 <!-- Responsive Square Cover Area (Tap for lyrics, swipe left/right to skip) -->
-                <FrameLayout
+                <com.litho.cairn.ui.player.SquareCoverFrameLayout
                     android:id="@+id/coverFrame"
                     android:layout_width="match_parent"
                     android:layout_height="0dp"
@@ -185,6 +185,7 @@
                         android:visibility="gone"
                         app:cardCornerRadius="8dp"
                         app:cardElevation="8dp"
+                        app:cardPreventCornerOverlap="false"
                         app:rippleColor="@android:color/transparent"
                         app:strokeWidth="0dp">
 
@@ -207,6 +208,7 @@
                         android:focusable="true"
                         app:cardCornerRadius="8dp"
                         app:cardElevation="8dp"
+                        app:cardPreventCornerOverlap="false"
                         app:rippleColor="@android:color/transparent"
                         app:strokeWidth="0dp">
 
@@ -218,7 +220,7 @@
                             android:scaleType="centerCrop"
                             android:src="@drawable/ic_album_placeholder" />
                     </com.google.android.material.card.MaterialCardView>
-                </FrameLayout>
+                </com.litho.cairn.ui.player.SquareCoverFrameLayout>
 
                 <!-- Left-aligned Track Title/Artist + Right Favorite & Lyrics buttons -->
                 <LinearLayout
@@ -636,4 +638,35 @@
                 app:tint="@color/cairn_text_secondary" />
         </LinearLayout>
     </LinearLayout>
+
+    <!-- Top-level hero overlay for cover zoom transitions without translationZ shadow jumps -->
+    <FrameLayout
+        android:id="@+id/heroTransitionLayer"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:clickable="false"
+        android:clipChildren="false"
+        android:clipToPadding="false"
+        android:focusable="false"
+        android:importantForAccessibility="noHideDescendants"
+        android:visibility="invisible">
+
+        <FrameLayout
+            android:id="@+id/heroTransitionCard"
+            android:layout_width="280dp"
+            android:layout_height="280dp"
+            android:layout_gravity="top|start"
+            android:background="@color/cairn_surface"
+            android:clickable="false"
+            android:focusable="false">
+
+            <ImageView
+                android:id="@+id/heroTransitionImage"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:contentDescription="@null"
+                android:scaleType="centerCrop"
+                android:src="@drawable/ic_album_placeholder" />
+        </FrameLayout>
+    </FrameLayout>
 </FrameLayout>
