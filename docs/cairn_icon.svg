@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <!-- 背景：Cairn 主色深板岩青径向微渐变 -->
+    <radialGradient id="bgGrad" cx="50%" cy="47.2%" r="108%">
+      <stop offset="0%" stop-color="#284A57" />
+      <stop offset="100%" stop-color="#23414D" />
+    </radialGradient>
+
+    <!-- 底层松石绿叠石渐变 -->
+    <linearGradient id="tealGrad" gradientUnits="userSpaceOnUse" x1="288.00" y1="343.75" x2="653.08" y2="799.29">
+      <stop offset="0%" stop-color="#32AD9E" />
+      <stop offset="55%" stop-color="#2A9D8F" />
+      <stop offset="100%" stop-color="#23887C" />
+    </linearGradient>
+
+    <!-- 顶层纯白叠石渐变 -->
+    <radialGradient id="whiteGrad" gradientUnits="userSpaceOnUse" cx="481.42" cy="356.55" r="496.78">
+      <stop offset="0%" stop-color="#FFFFFF" />
+      <stop offset="45%" stop-color="#F8FAFB" />
+      <stop offset="78%" stop-color="#EEF2F5" />
+      <stop offset="100%" stop-color="#E2E9ED" />
+    </radialGradient>
+
+    <!-- 柔和投影 -->
+    <filter id="tealShadow" filterUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024">
+      <feDropShadow dx="4" dy="13.5" stdDeviation="12" flood-color="#0D1C22" flood-opacity="0.20" />
+    </filter>
+    <filter id="whiteShadow" filterUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024">
+      <feDropShadow dx="4" dy="13.5" stdDeviation="12" flood-color="#0B1E22" flood-opacity="0.21" />
+    </filter>
+  </defs>
+
+  <!-- 背景 -->
+  <rect width="1024" height="1024" fill="url(#bgGrad)" />
+
+  <!-- 底层：松石绿圆润三角叠石（含镂空间隙） -->
+  <path d="M267.52,290.42 L268.80,291.84 L273.78,365.94 L276.62,456.82 L275.91,557.23 L273.78,614.12 L268.80,678.83 L268.80,694.33 L271.93,718.65 L276.62,737.00 L287.43,762.03 L299.95,778.95 L309.05,788.91 L325.26,801.14 L340.20,808.53 L367.93,815.50 L385.42,815.93 L351.72,838.83 L334.51,846.65 L321.71,851.06 L302.51,855.47 L280.60,855.47 L259.84,849.49 L247.75,842.52 L231.54,827.45 L223.72,816.07 L217.88,804.55 L213.76,791.89 L209.78,769.71 L209.78,742.83 L213.33,698.03 L216.18,626.77 L216.18,515.27 L213.33,444.16 L209.78,399.22 L209.78,372.20 L212.91,353.85 L216.89,341.05 L229.83,316.73 L240.78,305.49 L248.60,299.52 Z" fill="url(#tealGrad)" filter="url(#tealShadow)" />
+
+  <!-- 顶层：纯白圆润三角叠石 -->
+  <path d="M293.40,671.72 C302.65,558.93 302.65,420.69 293.40,307.91 C285.01,204.09 365.37,151.47 456.96,213.48 C555.52,280.18 645.12,331.80 777.81,398.08 C870.83,444.73 870.83,534.90 777.81,581.40 C645.12,647.68 555.52,699.45 456.96,766.15 C365.37,828.16 285.01,775.40 293.40,671.72Z" fill="url(#whiteGrad)" filter="url(#whiteShadow)" />
+</svg>

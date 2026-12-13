@@ -43,7 +43,7 @@ private class FullFlavorCapabilities(
     override val isOnlineEnabled: Boolean = true
 
     override fun openPluginManager(context: Context): Boolean {
-        CairnMotion.startSharedAxisX(context, Intent(context, PluginManagerActivity::class.java))
+        CairnMotion.startSlidePage(context, Intent(context, PluginManagerActivity::class.java))
         return true
     }
 }

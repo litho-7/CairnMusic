@@ -8,14 +8,16 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
 import android.graphics.Rect
-import java.lang.ref.WeakReference
 import android.os.Build
 import android.provider.Settings
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.animation.Interpolator
-import android.view.animation.OvershootInterpolator
+import android.view.animation.PathInterpolator
+import android.widget.TextView
+import androidx.appcompat.widget.ActionMenuView
+import androidx.appcompat.widget.Toolbar
 import androidx.core.view.ViewGroupCompat
 import androidx.core.view.children
 import androidx.interpolator.view.animation.FastOutLinearInInterpolator
@@ -27,26 +29,41 @@ import androidx.transition.TransitionManager
 import com.google.android.material.transition.MaterialFade
 import com.google.android.material.transition.MaterialFadeThrough
 import com.litho.cairn.R
+import java.lang.ref.WeakReference
 
 /**
- * Shared Material Design 2 (MD2) Motion utilities.
- * Keeps transitions hardware-accelerated (150ms–300ms) and zero-leak across Activities and Fragments.
+ * Standard Material Design 2 (MD2) Motion System utilities (https://m2.material.io/design/motion).
+ * Uses MaterialContainerTransform, MaterialSharedAxis, MaterialFadeThrough, and MaterialFade
+ * with official MD2 durations and cubic-bezier easing curves.
  */
 object CairnMotion {
 
-    const val DURATION_FADE: Long = 160L
-    const val DURATION_FADE_THROUGH: Long = 220L
+    const val DURATION_FADE_ENTER: Long = 150L
+    const val DURATION_FADE_EXIT: Long = 75L
+    const val DURATION_FADE: Long = DURATION_FADE_ENTER
     const val DURATION_VISIBILITY_IN: Long = 220L
     const val DURATION_VISIBILITY_OUT: Long = 180L
 
+    const val DURATION_PLAYER_ENTER: Long = 400L
+    const val DURATION_PLAYER_EXIT: Long = 380L
+    const val DURATION_FADE_THROUGH: Long = 300L
+    private const val DURATION_TITLE_FADE_OUT: Long = 105L
+    private const val DURATION_TITLE_FADE_IN: Long = 195L
+
     const val EXTRA_ORIGIN_RECT: String = "extra_origin_rect"
 
-    private var returnCoverTargetRef: WeakReference<View>? = null
+    private class HeroOrigin(val view: WeakReference<View>, var hidden: Boolean = false)
+
+    private class ToolbarTitleState(var fadingOut: Boolean = false, var update: (() -> Unit)? = null)
+
+    private var heroOrigin: HeroOrigin? = null
+    private var heroReturnTarget: HeroOrigin? = null
+    private var playerHostRef: WeakReference<Activity>? = null
 
     val standardInterpolator: Interpolator = FastOutSlowInInterpolator()
     val decelerateInterpolator: Interpolator = LinearOutSlowInInterpolator()
     val accelerateInterpolator: Interpolator = FastOutLinearInInterpolator()
-    private val heartOvershootInterpolator = OvershootInterpolator(1.5f)
+    val pageInterpolator: Interpolator = PathInterpolator(0.30f, 0.45f, 0.25f, 1.0f)
 
     fun areAnimatorsEnabled(context: Context): Boolean {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -71,29 +88,119 @@ object CairnMotion {
         return Rect(loc[0], loc[1], loc[0] + view.width, loc[1] + view.height)
     }
 
+    /**
+     * Picks the cover the player should morph from: the artwork the user tapped, otherwise the
+     * mini-player cover. Opening and closing always resolve through the same cover.
+     */
+    fun resolvePlayerOrigin(context: Context, sharedCoverView: View?): Pair<Rect, View>? {
+        val candidates = listOfNotNull(
+            sharedCoverView,
+            findActivity(context)?.findViewById<View>(R.id.miniCover)
+        )
+        candidates.forEach { candidate ->
+            captureScreenRect(candidate)?.let { rect -> return rect to candidate }
+        }
+        return null
+    }
+
+    /**
+     * Launches PlayerActivity with zero window transition so PlayerActivity can run its
+     * slide-up/down sheet motion paired with continuous cover hero flight.
+     */
     fun startPlayerWithOrigin(
         context: Context,
         intent: Intent,
-        originRect: Rect?,
-        returnCoverView: View? = null
+        origin: Pair<Rect, View>?
     ) {
-        originRect?.let { intent.putExtra(EXTRA_ORIGIN_RECT, it) }
-        val resolvedReturnView = returnCoverView
-            ?: findActivity(context)?.findViewById<View>(R.id.miniCover)
-        returnCoverTargetRef = resolvedReturnView?.let { WeakReference(it) }
-        startWithAnim(context, intent, 0, 0)
+        revealHeroOrigin()
+        revealHeroReturnTarget()
+        val host = findActivity(context)
+        playerHostRef = host?.let { WeakReference(it) }
+        if (origin != null) {
+            intent.putExtra(EXTRA_ORIGIN_RECT, origin.first)
+            heroOrigin = HeroOrigin(WeakReference(origin.second))
+        }
+        if (host != null) {
+            val options = ActivityOptions.makeCustomAnimation(host, 0, 0)
+            host.startActivity(intent, options.toBundle())
+        } else {
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(intent)
+        }
     }
 
-    fun captureReturnMiniCoverRect(): Rect? {
-        val target = returnCoverTargetRef?.get() ?: return null
-        if (!target.isAttachedToWindow || !target.isShown || target.width <= 0 || target.height <= 0) {
-            return null
+    fun hideHeroOrigin() {
+        val origin = heroOrigin ?: return
+        val view = origin.view.get() ?: return
+        if (origin.hidden || !view.isAttachedToWindow) return
+        view.animate().cancel()
+        view.alpha = 0f
+        origin.hidden = true
+    }
+
+    fun revealHeroOrigin() {
+        val origin = heroOrigin ?: return
+        heroOrigin = null
+        val view = origin.view.get()
+        if (view != null && origin.hidden) {
+            view.animate().cancel()
+            view.alpha = 1f
         }
+    }
+
+    /**
+     * Always lands the closing player cover onto the host Activity's MiniPlayer cover,
+     * regardless of whether the player was opened from a list item, sheet, or MiniPlayer.
+     */
+    fun captureHeroReturnRect(): Rect? {
+        val target = playerHostRef?.get()?.findViewById<View>(R.id.miniCover) ?: return null
+        if (!isUsableCover(target)) return null
+        heroReturnTarget = HeroOrigin(WeakReference(target))
         return captureScreenRect(target)
     }
 
-    fun clearReturnMiniCoverTarget() {
-        returnCoverTargetRef = null
+    fun hideHeroReturnTarget() {
+        val target = heroReturnTarget ?: return
+        val view = target.view.get() ?: return
+        if (target.hidden || !view.isAttachedToWindow) return
+        view.animate().cancel()
+        view.alpha = 0f
+        target.hidden = true
+    }
+
+    fun revealHeroReturnTarget() {
+        val target = heroReturnTarget ?: return
+        heroReturnTarget = null
+        val view = target.view.get()
+        if (view != null && target.hidden) {
+            view.animate().cancel()
+            view.alpha = 1f
+        }
+    }
+
+    private fun isUsableCover(view: View): Boolean {
+        if (!view.isAttachedToWindow || !view.isShown || view.width <= 0 || view.height <= 0) {
+            return false
+        }
+        val root = view.rootView
+        val rootLoc = IntArray(2)
+        root.getLocationOnScreen(rootLoc)
+        val screen = Rect(rootLoc[0], rootLoc[1], rootLoc[0] + root.width, rootLoc[1] + root.height)
+        return Rect.intersects(screen, captureScreenRect(view) ?: return false)
+    }
+
+    fun configureNoSystemPlayerTransitions(activity: Activity) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            activity.overrideActivityTransition(Activity.OVERRIDE_TRANSITION_OPEN, 0, 0)
+            activity.overrideActivityTransition(Activity.OVERRIDE_TRANSITION_CLOSE, 0, 0)
+        }
+    }
+
+    fun finishNoSystemPlayerTransitions(activity: Activity) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            @Suppress("DEPRECATION")
+            activity.overridePendingTransition(0, 0)
+        }
     }
 
     private tailrec fun findActivity(context: Context?): Activity? = when (context) {
@@ -102,71 +209,63 @@ object CairnMotion {
         else -> null
     }
 
-    fun configureNoSystemClose(activity: Activity) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            activity.overrideActivityTransition(Activity.OVERRIDE_TRANSITION_CLOSE, 0, 0)
-        }
-    }
-
-    fun finishNoSystemClose(activity: Activity) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            @Suppress("DEPRECATION")
-            activity.overridePendingTransition(0, 0)
-        }
-    }
-
-    fun startSharedAxisX(context: Context, intent: Intent) {
-        startWithAnim(context, intent, R.anim.cairn_shared_x_enter, R.anim.cairn_shared_x_exit)
-    }
-
-    fun startSearch(context: Context, intent: Intent) {
-        startWithAnim(context, intent, R.anim.cairn_search_enter, R.anim.cairn_hold_out)
-    }
-
-    fun configureSharedAxisXClose(activity: Activity) {
-        configureClose(activity, R.anim.cairn_shared_x_pop_enter, R.anim.cairn_shared_x_pop_exit)
-    }
-
-    fun finishSharedAxisXClose(activity: Activity) {
-        finishWithLegacyFallback(activity, R.anim.cairn_shared_x_pop_enter, R.anim.cairn_shared_x_pop_exit)
-    }
-
-    fun configureSearchClose(activity: Activity) {
-        configureClose(activity, R.anim.cairn_hold_in, R.anim.cairn_search_exit)
-    }
-
-    fun finishSearchClose(activity: Activity) {
-        finishWithLegacyFallback(activity, R.anim.cairn_hold_in, R.anim.cairn_search_exit)
-    }
-
-    private fun startWithAnim(context: Context, intent: Intent, enterAnim: Int, exitAnim: Int) {
-        if (context is Activity && (enterAnim == 0 && exitAnim == 0 || areAnimatorsEnabled(context))) {
-            val options = ActivityOptions.makeCustomAnimation(context, enterAnim, exitAnim)
-            context.startActivity(intent, options.toBundle())
+    /**
+     * Standard horizontal push/pop page transition: outgoing shifts left (-100%p) while
+     * incoming enters from the right (+100%p -> 0); closing reverses the exact motion.
+     */
+    fun startSlidePage(context: Context, intent: Intent) {
+        val host = findActivity(context)
+        if (host != null && areAnimatorsEnabled(host)) {
+            val options = ActivityOptions.makeCustomAnimation(
+                host,
+                R.anim.cairn_page_enter,
+                R.anim.cairn_page_exit
+            )
+            host.startActivity(intent, options.toBundle())
         } else {
-            if (context !is Activity) {
+            if (host == null) {
                 intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             context.startActivity(intent)
         }
     }
 
-    private fun configureClose(activity: Activity, enterAnim: Int, exitAnim: Int) {
+    fun configureSlidePageTarget(activity: Activity) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            activity.overrideActivityTransition(Activity.OVERRIDE_TRANSITION_CLOSE, enterAnim, exitAnim)
+            if (areAnimatorsEnabled(activity)) {
+                activity.overrideActivityTransition(
+                    Activity.OVERRIDE_TRANSITION_OPEN,
+                    R.anim.cairn_page_enter,
+                    R.anim.cairn_page_exit
+                )
+                activity.overrideActivityTransition(
+                    Activity.OVERRIDE_TRANSITION_CLOSE,
+                    R.anim.cairn_page_pop_enter,
+                    R.anim.cairn_page_pop_exit
+                )
+            } else {
+                activity.overrideActivityTransition(Activity.OVERRIDE_TRANSITION_OPEN, 0, 0)
+                activity.overrideActivityTransition(Activity.OVERRIDE_TRANSITION_CLOSE, 0, 0)
+            }
         }
     }
 
-    private fun finishWithLegacyFallback(activity: Activity, enterAnim: Int, exitAnim: Int) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE && areAnimatorsEnabled(activity)) {
+    fun finishSlidePage(activity: Activity) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             @Suppress("DEPRECATION")
-            activity.overridePendingTransition(enterAnim, exitAnim)
+            if (areAnimatorsEnabled(activity)) {
+                activity.overridePendingTransition(
+                    R.anim.cairn_page_pop_enter,
+                    R.anim.cairn_page_pop_exit
+                )
+            } else {
+                activity.overridePendingTransition(0, 0)
+            }
         }
     }
 
     /**
-     * Prepares a container for an MD2 Fade Through transition, grouping direct child ViewGroups
-     * so whole pages/panels crossfade cleanly without per-row jitter.
+     * Smoothly scrolls [recyclerView] so [position] lands centered vertically inside the viewport.
      */
     fun beginFadeThrough(container: ViewGroup, durationMs: Long = DURATION_FADE_THROUGH) {
         if (!areAnimatorsEnabled(container.context)) return
@@ -185,9 +284,87 @@ object CairnMotion {
     }
 
     /**
-     * Runs a lightweight MD2 Fade transition inside [container].
+     * Crossfades the toolbar title in step with a fade through: fade the old title out, swap the
+     * text, fade the new one in. Rapid changes reuse the running fade and show the latest title.
      */
-    fun beginFade(container: ViewGroup, durationMs: Long = DURATION_FADE) {
+    fun crossfadeToolbarTitle(toolbar: Toolbar, update: () -> Unit) {
+        val title = findToolbarTitleView(toolbar)
+        if (title == null || !areAnimatorsEnabled(toolbar.context)) {
+            update()
+            return
+        }
+        val state = title.getTag(R.id.tag_toolbar_title_state) as? ToolbarTitleState
+            ?: ToolbarTitleState().also { title.setTag(R.id.tag_toolbar_title_state, it) }
+        state.update = update
+        if (state.fadingOut) return
+
+        state.fadingOut = true
+        title.animate().cancel()
+        title.animate()
+            .alpha(0f)
+            .setDuration(DURATION_TITLE_FADE_OUT)
+            .setInterpolator(accelerateInterpolator)
+            .withEndAction {
+                state.update?.invoke()
+                state.update = null
+                state.fadingOut = false
+                title.animate()
+                    .alpha(1f)
+                    .setDuration(DURATION_TITLE_FADE_IN)
+                    .setInterpolator(decelerateInterpolator)
+                    .start()
+            }
+            .start()
+    }
+
+    /**
+     * Runs an MD2 Fade Through transition on [toolbar]'s ActionMenuView right before toggling
+     * menu item visibility so icons fade cleanly in place without horizontal jumping.
+     */
+    fun beginMenuFadeThrough(toolbar: Toolbar, durationMs: Long = DURATION_FADE_THROUGH) {
+        if (!areAnimatorsEnabled(toolbar.context)) return
+        for (i in 0 until toolbar.childCount) {
+            val menuView = toolbar.getChildAt(i) as? ActionMenuView ?: continue
+            TransitionManager.endTransitions(menuView)
+            TransitionManager.beginDelayedTransition(
+                menuView,
+                MaterialFadeThrough().apply {
+                    duration = durationMs
+                }
+            )
+        }
+    }
+
+    fun cancelToolbarTransitions(toolbar: Toolbar) {
+        findToolbarTitleView(toolbar)?.let { title ->
+            title.animate().cancel()
+            (title.getTag(R.id.tag_toolbar_title_state) as? ToolbarTitleState)?.let {
+                it.fadingOut = false
+                it.update = null
+            }
+            title.alpha = 1f
+        }
+        for (i in 0 until toolbar.childCount) {
+            val menuView = toolbar.getChildAt(i) as? ActionMenuView ?: continue
+            TransitionManager.endTransitions(menuView)
+        }
+    }
+
+    private fun findToolbarTitleView(toolbar: Toolbar): TextView? {
+        val currentTitle = toolbar.title?.toString()
+        var fallback: TextView? = null
+        for (i in 0 until toolbar.childCount) {
+            val tv = toolbar.getChildAt(i) as? TextView ?: continue
+            if (tv.text?.toString() == currentTitle) return tv
+            if (fallback == null) fallback = tv
+        }
+        return fallback
+    }
+
+    /**
+     * Runs a standard MD2 Fade transition inside [container].
+     */
+    fun beginFade(container: ViewGroup, durationMs: Long = DURATION_FADE_ENTER) {
         if (!areAnimatorsEnabled(container.context)) return
         TransitionManager.endTransitions(container)
         TransitionManager.beginDelayedTransition(
@@ -256,7 +433,7 @@ object CairnMotion {
     }
 
     /**
-     * Smoothly fades a view in/out with hardware alpha without triggering parent relayout.
+     * Smoothly fades a view in/out using standard MD2 Fade durations (150ms in / 75ms out).
      */
     fun setAlphaVisible(view: View, visible: Boolean, animate: Boolean = true, invisibleWhenHidden: Boolean = false) {
         val targetVis = if (visible) View.VISIBLE else if (invisibleWhenHidden) View.INVISIBLE else View.GONE
@@ -272,7 +449,7 @@ object CairnMotion {
             view.visibility = View.VISIBLE
             view.animate()
                 .alpha(1f)
-                .setDuration(DURATION_FADE)
+                .setDuration(DURATION_FADE_ENTER)
                 .setInterpolator(decelerateInterpolator)
                 .start()
         } else {
@@ -283,7 +460,7 @@ object CairnMotion {
             }
             view.animate()
                 .alpha(0f)
-                .setDuration(DURATION_FADE)
+                .setDuration(DURATION_FADE_EXIT)
                 .setInterpolator(accelerateInterpolator)
                 .withEndAction {
                     view.visibility = targetVis
@@ -296,7 +473,7 @@ object CairnMotion {
     /**
      * Gentle artwork / list crossfade on content change.
      */
-    fun pulseContentCrossfade(view: View, fromAlpha: Float = 0.5f, durationMs: Long = DURATION_FADE) {
+    fun pulseContentCrossfade(view: View, fromAlpha: Float = 0.5f, durationMs: Long = DURATION_FADE_ENTER) {
         view.animate().cancel()
         if (!areAnimatorsEnabled(view.context)) {
             view.alpha = 1f
@@ -349,35 +526,8 @@ object CairnMotion {
     }
 
     /**
-     * Subtle MD2 heart pop animation when favoriting a track.
-     */
-    fun popFavorite(view: View) {
-        view.animate().cancel()
-        if (!areAnimatorsEnabled(view.context)) {
-            view.scaleX = 1f
-            view.scaleY = 1f
-            return
-        }
-        view.scaleX = 0.84f
-        view.scaleY = 0.84f
-        view.animate()
-            .scaleX(1.16f)
-            .scaleY(1.16f)
-            .setDuration(120L)
-            .setInterpolator(heartOvershootInterpolator)
-            .withEndAction {
-                view.animate()
-                    .scaleX(1f)
-                    .scaleY(1f)
-                    .setDuration(100L)
-                    .setInterpolator(standardInterpolator)
-                    .start()
-            }
-            .start()
-    }
-
-    /**
-     * Smoothly scrolls [recyclerView] so [position] lands centered vertically inside the viewport.
+     * Smoothly scrolls [recyclerView] so [position] lands centered vertically inside the viewport
+     * using a unified [FastOutSlowInInterpolator] curve without linear-to-decelerate hitching.
      */
     fun smoothScrollToCenter(recyclerView: RecyclerView, position: Int) {
         val lm = recyclerView.layoutManager ?: return
@@ -391,8 +541,26 @@ object CairnMotion {
                 snapPreference: Int
             ): Int = (boxStart + (boxEnd - boxStart) / 2) - (viewStart + (viewEnd - viewStart) / 2)
 
+            override fun calculateSpeedPerPixel(displayMetrics: android.util.DisplayMetrics): Float {
+                return 120f / displayMetrics.densityDpi
+            }
+
             override fun calculateTimeForScrolling(dx: Int): Int {
-                return super.calculateTimeForScrolling(dx).coerceIn(120, 260)
+                return super.calculateTimeForScrolling(dx).coerceIn(180, 360)
+            }
+
+            override fun onTargetFound(
+                targetView: View,
+                state: RecyclerView.State,
+                action: RecyclerView.SmoothScroller.Action
+            ) {
+                val dy = calculateDyToMakeVisible(targetView, verticalSnapPreference)
+                val dx = calculateDxToMakeVisible(targetView, horizontalSnapPreference)
+                val distance = kotlin.math.hypot(dx.toDouble(), dy.toDouble()).toInt()
+                val time = calculateTimeForDeceleration(distance).coerceIn(240, 380)
+                if (time > 0) {
+                    action.update(-dx, -dy, time, standardInterpolator)
+                }
             }
         }
         scroller.targetPosition = position

@@ -21,6 +21,18 @@ class MiniPlayerBinder(
 ) {
     private var lastCoverTrackId: String? = null
     private var hasRenderedOnce = false
+    private var isBarVisibleState: Boolean? = null
+
+    private fun updateBarVisibility(visible: Boolean) {
+        if (isBarVisibleState == visible) return
+        isBarVisibleState = visible
+        CairnMotion.setBottomBarVisible(
+            binding.miniPlayerCard,
+            visible = visible,
+            animate = hasRenderedOnce,
+            onVisibilityCommitted = onVisibilityCommitted
+        )
+    }
 
     fun bindControls() {
         binding.miniPlayerCard.setOnClickListener {
@@ -55,14 +67,9 @@ class MiniPlayerBinder(
         }
 
         val resolving = state.resolvingTrack
-        val wasVisible = binding.miniPlayerCard.visibility == View.VISIBLE
+        val wasVisible = isBarVisibleState == true
         if (resolving != null) {
-            CairnMotion.setBottomBarVisible(
-                binding.miniPlayerCard,
-                visible = true,
-                animate = hasRenderedOnce,
-                onVisibilityCommitted = onVisibilityCommitted
-            )
+            updateBarVisibility(visible = true)
             binding.miniTitle.text = resolving.title
             binding.miniSubtitle.text = "正在解析链接 · ${resolving.artist}"
             binding.miniSubtitle.setTextColor(ContextCompat.getColor(context, R.color.cairn_secondary_text))
@@ -92,22 +99,12 @@ class MiniPlayerBinder(
         if (track == null) {
             binding.miniResolvingProgress.visibility = View.GONE
             setProgressIndeterminate(false)
-            CairnMotion.setBottomBarVisible(
-                binding.miniPlayerCard,
-                visible = false,
-                animate = hasRenderedOnce,
-                onVisibilityCommitted = onVisibilityCommitted
-            )
+            updateBarVisibility(visible = false)
             hasRenderedOnce = true
             return wasVisible
         }
 
-        CairnMotion.setBottomBarVisible(
-            binding.miniPlayerCard,
-            visible = true,
-            animate = hasRenderedOnce,
-            onVisibilityCommitted = onVisibilityCommitted
-        )
+        updateBarVisibility(visible = true)
         binding.miniTitle.text = track.title
         if (state.isBuffering) {
             binding.miniResolvingProgress.visibility = View.VISIBLE

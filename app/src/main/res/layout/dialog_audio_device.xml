@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:paddingHorizontal="24dp"
+    android:paddingTop="12dp"
+    android:paddingBottom="8dp">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <ImageView
+            android:layout_width="24dp"
+            android:layout_height="24dp"
+            android:contentDescription="@null"
+            android:src="@drawable/ic_volume_up"
+            app:tint="@color/cairn_primary" />
+
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="12dp"
+            android:layout_weight="1"
+            android:text="媒体音量"
+            android:textAppearance="?attr/textAppearanceSubtitle2"
+            android:textColor="@color/cairn_text_primary" />
+
+        <TextView
+            android:id="@+id/textVolumePercent"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:fontFeatureSettings="tnum"
+            android:text="50%"
+            android:textAppearance="?attr/textAppearanceCaption"
+            android:textColor="@color/cairn_text_secondary" />
+    </LinearLayout>
+
+    <com.google.android.material.slider.Slider
+        android:id="@+id/sliderMediaVolume"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:stepSize="1"
+        android:valueFrom="0"
+        android:valueTo="15"
+        app:haloRadius="14dp"
+        app:labelBehavior="gone"
+        app:thumbColor="@color/cairn_secondary"
+        app:thumbRadius="6dp"
+        app:trackColorActive="@color/cairn_secondary"
+        app:trackColorInactive="@color/cairn_divider"
+        app:trackHeight="3dp" />
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="12dp"
+        android:text="当前可用输出设备"
+        android:textAppearance="?attr/textAppearanceSubtitle2"
+        android:textColor="@color/cairn_text_primary" />
+
+    <TextView
+        android:id="@+id/textAudioDevices"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:lineSpacingMultiplier="1.35"
+        android:textAppearance="?attr/textAppearanceBody2"
+        android:textColor="@color/cairn_text_secondary" />
+
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/btnOpenSystemOutput"
+        style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="12dp"
+        android:text="打开系统音频输出与蓝牙设置"
+        app:icon="@drawable/ic_speaker_device" />
+</LinearLayout>

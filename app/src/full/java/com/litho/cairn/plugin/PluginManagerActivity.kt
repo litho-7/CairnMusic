@@ -64,7 +64,7 @@ class PluginManagerActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableSeamlessEdgeToEdge()
-        CairnMotion.configureSharedAxisXClose(this)
+        CairnMotion.configureSlidePageTarget(this)
         binding = ActivityPluginManagerBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
@@ -142,11 +142,6 @@ class PluginManagerActivity : AppCompatActivity() {
                 }
             }
         }
-    }
-
-    override fun finish() {
-        super.finish()
-        CairnMotion.finishSharedAxisXClose(this)
     }
 
     private fun showSourceHubSheet(engine: OnlineSourceEngine) {
@@ -433,6 +428,11 @@ class PluginManagerActivity : AppCompatActivity() {
                     )
                 }
         }
+    }
+
+    override fun finish() {
+        super.finish()
+        CairnMotion.finishSlidePage(this)
     }
 
     private fun resolveDisplayName(uri: Uri): String? {

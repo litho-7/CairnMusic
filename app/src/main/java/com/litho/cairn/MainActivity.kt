@@ -80,7 +80,7 @@ class MainActivity : AppCompatActivity() {
         binding.toolbar.setOnMenuItemClickListener { item ->
             when (item.itemId) {
                 R.id.action_search -> {
-                    CairnMotion.startSearch(this, Intent(this, SearchActivity::class.java))
+                    CairnMotion.startSlidePage(this, Intent(this, SearchActivity::class.java))
                     true
                 }
                 R.id.action_timer -> {
@@ -108,18 +108,15 @@ class MainActivity : AppCompatActivity() {
         binding.bottomNav.setOnItemSelectedListener { item ->
             when (item.itemId) {
                 R.id.nav_home -> {
-                    switchTab(TAG_HOME) { HomeFragment() }
-                    updateToolbarForTab(R.id.nav_home)
+                    switchTab(TAG_HOME, R.id.nav_home) { HomeFragment() }
                     true
                 }
                 R.id.nav_library -> {
-                    switchTab(TAG_LIBRARY) { LibraryFragment() }
-                    updateToolbarForTab(R.id.nav_library)
+                    switchTab(TAG_LIBRARY, R.id.nav_library) { LibraryFragment() }
                     true
                 }
                 R.id.nav_me -> {
-                    switchTab(TAG_ME) { MeFragment() }
-                    updateToolbarForTab(R.id.nav_me)
+                    switchTab(TAG_ME, R.id.nav_me) { MeFragment() }
                     true
                 }
                 else -> false
@@ -127,6 +124,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         if (savedInstanceState == null) {
+            precreateTabFragments()
             binding.bottomNav.selectedItemId = R.id.nav_home
         } else {
             currentTabTag = when (binding.bottomNav.selectedItemId) {
@@ -134,19 +132,25 @@ class MainActivity : AppCompatActivity() {
                 R.id.nav_me -> TAG_ME
                 else -> TAG_HOME
             }
-            updateToolbarForTab(binding.bottomNav.selectedItemId)
+            updateToolbarTitle(binding.bottomNav.selectedItemId)
+            updateToolbarMenu(binding.bottomNav.selectedItemId, animate = false)
         }
     }
 
-    private fun updateToolbarForTab(tabId: Int) {
-        val menu = binding.toolbar.menu
+    private fun updateToolbarTitle(tabId: Int) {
         binding.toolbar.title = when (tabId) {
             R.id.nav_library -> getString(R.string.nav_library)
             R.id.nav_me -> getString(R.string.nav_me)
             else -> getString(R.string.app_name)
         }
         binding.toolbar.subtitle = null
+    }
 
+    private fun updateToolbarMenu(tabId: Int, animate: Boolean) {
+        if (animate) {
+            CairnMotion.beginMenuFadeThrough(binding.toolbar)
+        }
+        val menu = binding.toolbar.menu
         menu.findItem(R.id.action_timer)?.isVisible = tabId == R.id.nav_home
         menu.findItem(R.id.action_sort)?.isVisible = tabId == R.id.nav_library
         menu.findItem(R.id.action_scan)?.isVisible = tabId == R.id.nav_library
@@ -169,7 +173,25 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
-    private fun switchTab(tag: String, factory: () -> Fragment) {
+    /**
+     * Inflates every tab up front so the first switch only shows a view that already has content,
+     * instead of fading in a page that is still loading.
+     */
+    private fun precreateTabFragments() {
+        if (supportFragmentManager.findFragmentByTag(TAG_HOME) != null) return
+        val library = LibraryFragment()
+        val me = MeFragment()
+        supportFragmentManager.beginTransaction()
+            .setReorderingAllowed(true)
+            .add(R.id.fragmentContainer, HomeFragment(), TAG_HOME)
+            .add(R.id.fragmentContainer, library, TAG_LIBRARY)
+            .hide(library)
+            .add(R.id.fragmentContainer, me, TAG_ME)
+            .hide(me)
+            .commitNow()
+    }
+
+    private fun switchTab(tag: String, tabId: Int, factory: () -> Fragment) {
         val existing = supportFragmentManager.findFragmentByTag(tag)
         if (currentTabTag == tag && existing != null && existing.isVisible) {
             return
@@ -179,6 +201,11 @@ class MainActivity : AppCompatActivity() {
 
         if (shouldAnimate) {
             CairnMotion.beginFadeThrough(binding.fragmentContainer)
+            CairnMotion.crossfadeToolbarTitle(binding.toolbar) { updateToolbarTitle(tabId) }
+            updateToolbarMenu(tabId, animate = true)
+        } else {
+            updateToolbarTitle(tabId)
+            updateToolbarMenu(tabId, animate = false)
         }
 
         val tx = supportFragmentManager.beginTransaction()
@@ -265,7 +292,10 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         if (::miniPlayerBinder.isInitialized) miniPlayerBinder.release()
-        if (::binding.isInitialized) TransitionManager.endTransitions(binding.fragmentContainer)
+        if (::binding.isInitialized) {
+            CairnMotion.cancelToolbarTransitions(binding.toolbar)
+            TransitionManager.endTransitions(binding.fragmentContainer)
+        }
         super.onDestroy()
     }
 

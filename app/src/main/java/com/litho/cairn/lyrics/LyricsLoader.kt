@@ -1,5 +1,7 @@
 package com.litho.cairn.lyrics
 
+import com.litho.cairn.data.local.CairnOnlineMarker
+import com.litho.cairn.data.local.CairnTrackMetadataTag
 import com.litho.cairn.data.model.Track
 import com.litho.cairn.data.model.TrackSourceType
 import com.litho.cairn.flavor.OnlineSourceEngine
@@ -26,27 +28,70 @@ class LyricsLoader(
         }
     }
 
-    private fun loadLocalLyrics(track: Track): ParsedLyrics {
+    private suspend fun loadLocalLyrics(track: Track): ParsedLyrics {
         val filePath = track.filePath ?: return ParsedLyrics()
         val audioFile = File(filePath)
         if (!audioFile.exists()) return ParsedLyrics()
 
-        // 1. External sidecar .lrc file (e.g. Song.flac -> Song.lrc)
-        val sidecar = File(audioFile.parentFile, "${audioFile.nameWithoutExtension}.lrc")
-        if (sidecar.isFile && sidecar.canRead() && sidecar.length() in 1..MAX_LRC_BYTES) {
-            val raw = readTextWithCharsetDetection(sidecar.readBytes())
-            val parsed = LrcParser.parse(raw)
+        val parent = audioFile.parentFile
+        val baseName = audioFile.nameWithoutExtension
+
+        val lrcRaw = File(parent, "$baseName.lrc")
+            .takeIf { it.isFile && it.canRead() && it.length() in 1..MAX_LRC_BYTES }
+            ?.let { readTextWithCharsetDetection(it.readBytes()) }
+
+        // 1. Check verbatim sidecar files (.yrc / .qrc / .krc)
+        for (ext in VERBATIM_EXTENSIONS) {
+            val sidecar = File(parent, "$baseName.$ext")
+            if (sidecar.isFile && sidecar.canRead() && sidecar.length() in 1..MAX_LRC_BYTES) {
+                val bytes = sidecar.readBytes()
+                val rawVerbatim = if (ext == "krc") {
+                    LrcParser.decodeKrcBytes(bytes) ?: readTextWithCharsetDetection(bytes)
+                } else {
+                    readTextWithCharsetDetection(bytes)
+                }
+                val parsed = LrcParser.parse(rawLrc = lrcRaw, rawVerbatim = rawVerbatim)
+                if (!parsed.isEmpty) return parsed
+            }
+        }
+
+        // 2. External sidecar .lrc file (e.g. Song.flac -> Song.lrc, including enhanced <mm:ss.xx>)
+        if (!lrcRaw.isNullOrBlank()) {
+            val parsed = LrcParser.parse(lrcRaw)
             if (!parsed.isEmpty) return parsed
         }
 
-        // 2. Embedded lyrics (ID3v2 USLT or FLAC Vorbis LYRICS)
+        // 3. Embedded lyrics (ID3v2 USLT or FLAC Vorbis LYRICS)
         val embedded = runCatching { readEmbeddedLyrics(audioFile) }.getOrNull()
-        return LrcParser.parse(embedded)
+        val parsedEmbedded = LrcParser.parse(embedded)
+        if (!parsedEmbedded.isEmpty) return parsedEmbedded
+
+        // 4. If downloaded from Cairn online source, check paired online lyrics (no-op in store flavor)
+        val marker = CairnOnlineMarker.parseExtraJson(track.extraJson)
+            ?: runCatching { CairnTrackMetadataTag.readCairnMarker(audioFile) }.getOrNull()
+        if (marker != null && marker.platform.isNotEmpty() && marker.sourceId.isNotEmpty()) {
+            val pairedTrack = Track(
+                id = marker.trackId,
+                sourceType = TrackSourceType.PLUGIN,
+                pluginId = marker.platform,
+                sourceTrackId = marker.sourceId,
+                title = marker.title.ifEmpty { track.title },
+                artist = marker.artist.ifEmpty { track.artist },
+                album = marker.album.ifEmpty { track.album }
+            )
+            val online = loadPluginLyrics(pairedTrack)
+            if (!online.isEmpty) return online
+        }
+        return ParsedLyrics()
     }
 
     private suspend fun loadPluginLyrics(track: Track): ParsedLyrics {
         val result = runCatching { onlineSourceEngine.getLyrics(track) }.getOrNull()
-        return LrcParser.parse(result?.lrc, result?.tlyric)
+        return LrcParser.parse(
+            rawLrc = result?.lrc,
+            rawTranslation = result?.tlyric,
+            rawVerbatim = result?.verbatim
+        )
     }
 
     private fun readTextWithCharsetDetection(bytes: ByteArray): String {
@@ -226,5 +271,6 @@ class LyricsLoader(
     companion object {
         private const val MAX_LRC_BYTES = 512 * 1024 // 512KB safety cap
         private const val MAX_TAG_HEADER_BYTES = 2 * 1024 * 1024 // 2MB safety cap
+        private val VERBATIM_EXTENSIONS = arrayOf("yrc", "qrc", "krc")
     }
 }

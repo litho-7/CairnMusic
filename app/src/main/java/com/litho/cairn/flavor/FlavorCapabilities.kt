@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import androidx.annotation.OptIn
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
+import com.litho.cairn.data.model.DownloadTrackResult
 import com.litho.cairn.data.model.InstalledPlugin
 import com.litho.cairn.data.model.PluginChart
 import com.litho.cairn.data.model.PluginLyricResult
@@ -97,6 +98,15 @@ interface OnlineSourceEngine {
     fun getPreferredQuality(): String = QUALITY_STANDARD
 
     fun setPreferredQuality(quality: String) = Unit
+
+    /**
+     * Downloads an online [track] to local device storage (`Music/Cairn`) with embedded
+     * Cairn online pairing metadata in its audio tags (`full` flavor only).
+     */
+    suspend fun downloadTrack(
+        track: Track,
+        quality: String = getPreferredQuality()
+    ): Result<DownloadTrackResult> = Result.failure(UnsupportedOperationException("当前版本不支持在线下载"))
 
     /**
      * Invalidates short-lived resolved stream URL cache entries (e.g., on 403/404 expiration).

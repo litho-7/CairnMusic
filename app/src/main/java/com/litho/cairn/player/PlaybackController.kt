@@ -369,10 +369,74 @@ class PlaybackController(
         }
     }
 
+    /**
+     * Unified 3-state play mode cycle: List Repeat -> Single Repeat -> Shuffle -> List Repeat.
+     */
+    fun cyclePlayMode() {
+        withController { controller ->
+            when {
+                controller.shuffleModeEnabled -> {
+                    controller.shuffleModeEnabled = false
+                    controller.repeatMode = Player.REPEAT_MODE_ALL
+                }
+                controller.repeatMode == Player.REPEAT_MODE_ONE -> {
+                    controller.shuffleModeEnabled = true
+                    controller.repeatMode = Player.REPEAT_MODE_ALL
+                }
+                else -> {
+                    controller.shuffleModeEnabled = false
+                    controller.repeatMode = Player.REPEAT_MODE_ONE
+                }
+            }
+            syncStateFromPlayer(controller)
+        }
+    }
+
     fun toggleShuffle() {
         withController { controller ->
             controller.shuffleModeEnabled = !controller.shuffleModeEnabled
             syncStateFromPlayer(controller)
+        }
+    }
+
+    fun currentPositionExactMs(): Long {
+        val controller = mediaController
+        return if (controller != null && controller.isConnected) {
+            controller.currentPosition.coerceAtLeast(0L)
+        } else {
+            _state.value.positionMs
+        }
+    }
+
+    fun switchOnlineQuality(newQuality: String, onFinished: ((Boolean) -> Unit)? = null) {
+        val track = _state.value.currentTrack ?: run {
+            onlineSourceEngine.setPreferredQuality(newQuality)
+            onFinished?.invoke(false)
+            return
+        }
+        val oldQuality = onlineSourceEngine.getPreferredQuality()
+        if (oldQuality == newQuality) {
+            onFinished?.invoke(false)
+            return
+        }
+        onlineSourceEngine.setPreferredQuality(newQuality)
+        if (!track.isOnline) {
+            onFinished?.invoke(true)
+            return
+        }
+        onlineSourceEngine.invalidateStreamCache(track.id, oldQuality)
+        val resumePosMs = currentPositionExactMs()
+        val shouldPlay = _state.value.isPlaying || _state.value.playWhenReady
+        withController { controller ->
+            val currentIdx = controller.currentMediaItemIndex.takeIf { it >= 0 } ?: 0
+            val item = CairnMediaItemMapper.toMediaItem(track)
+            controller.replaceMediaItem(currentIdx, item)
+            controller.seekTo(currentIdx, resumePosMs)
+            controller.playWhenReady = shouldPlay
+            controller.prepare()
+            if (shouldPlay) controller.play()
+            syncStateFromPlayer(controller)
+            onFinished?.invoke(true)
         }
     }
 

@@ -68,12 +68,25 @@
     <string name="cd_clear_search">清空搜索</string>
 
     <string name="player_now_playing">正在播放</string>
-    <string name="player_dynamic_bg_title">封面动态取色背景</string>
+    <string name="player_dynamic_bg_title">背景封面取色</string>
     <string name="player_dynamic_bg_summary">根据专辑封面主色柔和渲染播放页背景</string>
-    <string name="player_waveform_title">播放页音波图</string>
-    <string name="player_waveform_summary">在封面下方显示随音频律动的极简波形</string>
+    <string name="player_waveform_title">播放页底部频谱</string>
+    <string name="player_waveform_summary">在屏幕底部柔和渲染随音频律动的对称模糊频谱</string>
+    <string name="player_pull_dismiss_title">下拉关闭播放页</string>
+    <string name="player_pull_dismiss_summary">允许在播放页向下滑动收起返回上级页面</string>
+    <string name="player_tap_lyric_seek_title">单击歌词跳转进度</string>
+    <string name="player_tap_lyric_seek_summary">开启后单击歌词行跳转到对应时间；关闭时单击返回封面</string>
     <string name="player_lyric_style_title">歌词字体与对齐</string>
     <string name="player_lyric_copied">已复制歌词</string>
     <string name="action_copy_lyric">复制本句歌词</string>
     <string name="action_share_lyric">分享本句歌词</string>
+    <string name="cd_audio_device">播放设备与音量</string>
+    <string name="cd_track_info">歌曲信息</string>
+    <string name="cd_download_track">下载歌曲</string>
+    <string name="cd_play_mode">切换播放模式</string>
+    <string name="cd_toggle_lyrics_expand">展开或压缩歌词下方控制区</string>
+    <string name="cd_return_current_lyric">回到当前播放进度</string>
+    <string name="title_audio_device">播放设备与音量</string>
+    <string name="title_track_info">歌曲信息</string>
+    <string name="title_select_quality">选择播放音质</string>
 </resources>

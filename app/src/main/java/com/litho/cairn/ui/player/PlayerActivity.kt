@@ -1,6 +1,7 @@
 package com.litho.cairn.ui.player
 
 import android.animation.ValueAnimator
+import android.annotation.SuppressLint
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -8,11 +9,12 @@ import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Rect
 import android.os.Bundle
-import android.view.Menu
+import android.view.MotionEvent
+import android.view.VelocityTracker
 import android.view.View
+import android.view.ViewConfiguration
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
-import androidx.appcompat.widget.PopupMenu
 import androidx.core.animation.doOnCancel
 import androidx.core.animation.doOnEnd
 import androidx.core.content.ContextCompat
@@ -26,19 +28,23 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.media3.common.Player
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
-import androidx.transition.TransitionManager
 import com.google.android.material.card.MaterialCardView
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.google.android.material.shape.ShapeAppearanceModel
 import com.google.android.material.slider.Slider
 import com.litho.cairn.R
 import com.litho.cairn.artwork.CoverColorExtractor
 import com.litho.cairn.core.CairnServiceLocator
 import com.litho.cairn.data.model.MusicPlatform
+import com.litho.cairn.data.model.Track
 import com.litho.cairn.databinding.ActivityPlayerBinding
+import com.litho.cairn.flavor.OnlineSourceEngine
 import com.litho.cairn.lyrics.LyricLine
 import com.litho.cairn.lyrics.ParsedLyrics
 import com.litho.cairn.player.AudioWaveformBus
 import com.litho.cairn.player.PlaybackUiState
+import com.litho.cairn.player.PlayerPreferences
+import com.litho.cairn.player.WaveformDisplayMode
 import com.litho.cairn.ui.common.CairnFeedback
 import com.litho.cairn.ui.common.CairnMotion
 import com.litho.cairn.ui.common.SleepTimerDialog
@@ -51,6 +57,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.math.abs
 
 class PlayerActivity : AppCompatActivity() {
 
@@ -61,23 +68,35 @@ class PlayerActivity : AppCompatActivity() {
     private var isSeeking = false
     private var showingLyrics = false
     private var isClosing = false
+    private var isDownloadingTrack = false
     private var originRect: Rect? = null
 
     private var heroAnimator: ValueAnimator? = null
-    private var backgroundAnimator: ValueAnimator? = null
     private var lyricsToggleAnimator: ValueAnimator? = null
+    private var compactControlsAnimator: ValueAnimator? = null
+    private var pullResetAnimator: ValueAnimator? = null
+    private var coverSwipeAnimator: ValueAnimator? = null
+    private var miniHeaderBaseShapeModel: ShapeAppearanceModel? = null
     private var colorExtractionJob: Job? = null
     private var lyricScrollResumeJob: Job? = null
 
     private var lastLoadedTrackId: String? = null
     private var lastRenderedLyrics: ParsedLyrics? = null
-    private var lastFavoriteTrackId: String? = null
-    private var lastIsFavorite: Boolean? = null
     private var extractedAccentColor: Int? = null
 
     private var isUserScrollingLyrics = false
     private var pendingSeekTimestampMs: Long? = null
     private var isWaveformAttached = false
+    private var isVerbatimFrameLoopRunning = false
+    private var currentCompactFraction = 0f
+    private var lastAppliedActiveIndex = -1
+
+    // Touch gesture helpers
+    private var touchSlop = 0
+    private var pullDownStartX = 0f
+    private var pullDownStartY = 0f
+    private var isDraggingDismiss = false
+    private var pullVelocityTracker: VelocityTracker? = null
 
     private val waveformListener = AudioWaveformBus.Listener { levels ->
         binding.waveformView.post {
@@ -87,11 +106,33 @@ class PlayerActivity : AppCompatActivity() {
         }
     }
 
+    private val verbatimFrameRunnable = object : Runnable {
+        override fun run() {
+            if (isDestroyed || isFinishing || !showingLyrics) {
+                isVerbatimFrameLoopRunning = false
+                return
+            }
+            val state = locator.playbackController.state.value
+            val offsetMs = locator.playerPreferences.lyricOffsetMs.value
+            val effectivePos = (locator.playbackController.currentPositionExactMs() + offsetMs).coerceAtLeast(0L)
+            syncLyricHighlight(state.lyrics, effectivePos, state.isPlaying)
+            if (state.isPlaying && state.lyrics.isVerbatim) {
+                lyricsAdapter.updateVerbatimPosition(effectivePos)
+            }
+            if (state.isPlaying) {
+                binding.lyricsRecyclerView.postOnAnimation(this)
+            } else {
+                isVerbatimFrameLoopRunning = false
+            }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableSeamlessEdgeToEdge()
-        CairnMotion.configureNoSystemClose(this)
+        CairnMotion.configureNoSystemPlayerTransitions(this)
 
+        touchSlop = ViewConfiguration.get(this).scaledTouchSlop
         originRect = IntentCompat.getParcelableExtra(intent, CairnMotion.EXTRA_ORIGIN_RECT, Rect::class.java)
 
         binding = ActivityPlayerBinding.inflate(layoutInflater)
@@ -108,11 +149,17 @@ class PlayerActivity : AppCompatActivity() {
         locator.playbackController.ensureLyricsLoaded()
 
         setupTopBar()
+        setupResponsiveWaveformHeight()
         setupResponsiveCover()
+        setupCoverGestures()
         setupLyricsView()
         setupControls()
         renderPlaybackState(locator.playbackController.state.value)
         applyPreferences(locator.playerPreferences)
+        applyBottomCompactState(
+            compact = showingLyrics && locator.playerPreferences.lyricsCompactControls.value,
+            animate = false
+        )
         observeState()
 
         if (savedInstanceState == null) {
@@ -133,11 +180,119 @@ class PlayerActivity : AppCompatActivity() {
     override fun onStart() {
         super.onStart()
         syncWaveformObserver()
+        syncVerbatimFrameLoop()
     }
 
     override fun onStop() {
+        stopVerbatimFrameLoop()
         detachWaveformObserver()
         super.onStop()
+    }
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (handlePullToDismissTouch(ev)) {
+            return true
+        }
+        return super.dispatchTouchEvent(ev)
+    }
+
+    private fun handlePullToDismissTouch(ev: MotionEvent): Boolean {
+        if (!locator.playerPreferences.pullToDismissEnabled.value ||
+            isClosing ||
+            heroAnimator?.isRunning == true ||
+            lyricsToggleAnimator?.isRunning == true
+        ) {
+            return false
+        }
+
+        when (ev.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                pullResetAnimator?.cancel()
+                pullDownStartX = ev.rawX
+                pullDownStartY = ev.rawY
+                isDraggingDismiss = false
+                pullVelocityTracker?.recycle()
+                pullVelocityTracker = VelocityTracker.obtain().apply { addMovement(ev) }
+            }
+            MotionEvent.ACTION_MOVE -> {
+                pullVelocityTracker?.addMovement(ev)
+                val dx = ev.rawX - pullDownStartX
+                val dy = ev.rawY - pullDownStartY
+                if (!isDraggingDismiss) {
+                    if (dy > touchSlop * 1.6f &&
+                        dy > abs(dx) * 1.4f &&
+                        !isTouchInsideSeekBar(ev.rawX, ev.rawY) &&
+                        (!showingLyrics || !binding.lyricsRecyclerView.canScrollVertically(-1) || isTouchOnTopBar(ev.rawY))
+                    ) {
+                        isDraggingDismiss = true
+                        val cancelEvent = MotionEvent.obtain(ev).apply { action = MotionEvent.ACTION_CANCEL }
+                        super.dispatchTouchEvent(cancelEvent)
+                        cancelEvent.recycle()
+                    }
+                }
+                if (isDraggingDismiss) {
+                    val shift = (dy - touchSlop).coerceAtLeast(0f)
+                    applyPullTranslation(shift)
+                    return true
+                }
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                if (isDraggingDismiss) {
+                    pullVelocityTracker?.addMovement(ev)
+                    pullVelocityTracker?.computeCurrentVelocity(1000)
+                    val velocityY = pullVelocityTracker?.yVelocity ?: 0f
+                    val currentShift = binding.playerBackdrop.translationY
+                    val thresholdPx = 120f * resources.displayMetrics.density
+                    isDraggingDismiss = false
+                    pullVelocityTracker?.recycle()
+                    pullVelocityTracker = null
+
+                    if (ev.actionMasked == MotionEvent.ACTION_UP &&
+                        (currentShift > thresholdPx || velocityY > 1100f)
+                    ) {
+                        closePlayer()
+                    } else {
+                        animatePullReset(currentShift)
+                    }
+                    return true
+                }
+                pullVelocityTracker?.recycle()
+                pullVelocityTracker = null
+            }
+        }
+        return false
+    }
+
+    private fun isTouchInsideSeekBar(rawX: Float, rawY: Float): Boolean {
+        val loc = IntArray(2)
+        binding.playerSeekBar.getLocationOnScreen(loc)
+        return rawX >= loc[0] && rawX <= loc[0] + binding.playerSeekBar.width &&
+            rawY >= loc[1] && rawY <= loc[1] + binding.playerSeekBar.height
+    }
+
+    private fun isTouchOnTopBar(rawY: Float): Boolean {
+        val loc = IntArray(2)
+        binding.playerTopBar.getLocationOnScreen(loc)
+        return rawY <= loc[1] + binding.playerTopBar.height
+    }
+
+    private fun applyPullTranslation(shiftY: Float) {
+        binding.playerBackdrop.translationY = shiftY
+        binding.dynamicBackgroundView.translationY = shiftY
+        binding.waveformView.translationY = shiftY
+        binding.playerContentContainer.translationY = shiftY
+    }
+
+    private fun animatePullReset(startY: Float) {
+        pullResetAnimator?.cancel()
+        pullResetAnimator = ValueAnimator.ofFloat(startY, 0f).apply {
+            duration = 220L
+            interpolator = CairnMotion.standardInterpolator
+            addUpdateListener { anim ->
+                applyPullTranslation(anim.animatedValue as Float)
+            }
+            start()
+        }
     }
 
     private fun setupTopBar() {
@@ -149,8 +304,17 @@ class PlayerActivity : AppCompatActivity() {
                 toggleLyricsPanel()
             }
         }
-        binding.btnMore.setOnClickListener {
-            showMoreMenu()
+    }
+
+    private fun setupResponsiveWaveformHeight() {
+        binding.playerRoot.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
+            if (v.height <= 0) return@addOnLayoutChangeListener
+            val targetH = (v.height * 0.42f).toInt().coerceAtLeast((180 * resources.displayMetrics.density).toInt())
+            val lp = binding.waveformView.layoutParams
+            if (lp.height != targetH) {
+                lp.height = targetH
+                binding.waveformView.layoutParams = lp
+            }
         }
     }
 
@@ -166,16 +330,152 @@ class PlayerActivity : AppCompatActivity() {
                 lp.height = targetSide
                 binding.coverCard.layoutParams = lp
             }
+            val ghostLp = binding.coverGhostCard.layoutParams
+            if (ghostLp.width != targetSide || ghostLp.height != targetSide) {
+                ghostLp.width = targetSide
+                ghostLp.height = targetSide
+                binding.coverGhostCard.layoutParams = ghostLp
+            }
+        }
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun setupCoverGestures() {
+        var downX = 0f
+        var downY = 0f
+        var draggingHorizontal = false
+        var tracker: VelocityTracker? = null
+        val swipeThresholdPx = 72f * resources.displayMetrics.density
+
+        binding.coverCard.setOnTouchListener { v, event ->
+            if (isClosing || showingLyrics || isDraggingDismiss) return@setOnTouchListener false
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    coverSwipeAnimator?.cancel()
+                    v.animate().cancel()
+                    downX = event.rawX
+                    downY = event.rawY
+                    draggingHorizontal = false
+                    tracker?.recycle()
+                    tracker = VelocityTracker.obtain().apply { addMovement(event) }
+                    false
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    tracker?.addMovement(event)
+                    val dx = event.rawX - downX
+                    val dy = event.rawY - downY
+                    if (!draggingHorizontal && abs(dx) > touchSlop && abs(dx) > abs(dy) * 1.25f) {
+                        draggingHorizontal = true
+                        v.parent?.requestDisallowInterceptTouchEvent(true)
+                    }
+                    if (draggingHorizontal) {
+                        v.translationX = dx
+                        true
+                    } else {
+                        false
+                    }
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    tracker?.addMovement(event)
+                    tracker?.computeCurrentVelocity(1000)
+                    val vx = tracker?.xVelocity ?: 0f
+                    tracker?.recycle()
+                    tracker = null
+
+                    if (draggingHorizontal) {
+                        val dx = event.rawX - downX
+                        val triggered = event.actionMasked == MotionEvent.ACTION_UP &&
+                            (abs(dx) > swipeThresholdPx || abs(vx) > 900f)
+                        val goNext = dx < 0f || vx < -900f
+                        if (triggered && canSwipeTrack(goNext)) {
+                            animateCoverSwipeSwitch(goNext = goNext, startDragX = v.translationX)
+                        } else {
+                            v.animate()
+                                .translationX(0f)
+                                .setDuration(220L)
+                                .setInterpolator(CairnMotion.standardInterpolator)
+                                .start()
+                        }
+                        draggingHorizontal = false
+                        true
+                    } else {
+                        false
+                    }
+                }
+                else -> false
+            }
+        }
+
+        binding.coverCard.setOnClickListener {
+            if (!isClosing && !showingLyrics && coverSwipeAnimator?.isRunning != true) {
+                toggleLyricsPanel()
+            }
+        }
+    }
+
+    private fun canSwipeTrack(goNext: Boolean): Boolean {
+        val state = locator.playbackController.state.value
+        if (state.queue.size > 1) return true
+        if (!goNext && state.currentTrack != null) return true
+        return state.repeatMode == Player.REPEAT_MODE_ALL
+    }
+
+    private fun animateCoverSwipeSwitch(goNext: Boolean, startDragX: Float) {
+        coverSwipeAnimator?.cancel()
+        val stride = binding.playerRoot.width.toFloat()
+            .takeIf { it > 0f } ?: resources.displayMetrics.widthPixels.toFloat()
+        val outTargetX = if (goNext) -stride else stride
+        val inStartX = startDragX + (if (goNext) stride else -stride)
+
+        // Snapshot current artwork into the outgoing ghost card so it exits off-screen cleanly
+        binding.playerCoverGhost.setImageDrawable(binding.playerCover.drawable)
+        binding.coverGhostCard.visibility = View.VISIBLE
+        binding.coverGhostCard.alpha = 1f
+        binding.coverGhostCard.translationX = startDragX
+
+        // Move active coverCard off-screen on the opposite side and immediately switch track
+        binding.coverCard.translationX = inStartX
+        if (goNext) {
+            locator.playbackController.skipToNext()
+        } else {
+            locator.playbackController.skipToPrevious()
+        }
+
+        var cancelled = false
+        coverSwipeAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 280L
+            interpolator = CairnMotion.pageInterpolator
+            addUpdateListener { anim ->
+                val t = anim.animatedValue as Float
+                binding.coverGhostCard.translationX = lerp(startDragX, outTargetX, t)
+                binding.coverCard.translationX = lerp(inStartX, 0f, t)
+            }
+            doOnCancel { cancelled = true }
+            doOnEnd {
+                binding.coverGhostCard.visibility = View.GONE
+                binding.coverGhostCard.translationX = 0f
+                if (!cancelled) {
+                    binding.coverCard.translationX = 0f
+                }
+                coverSwipeAnimator = null
+            }
+            start()
         }
     }
 
     private fun setupLyricsView() {
         lyricsAdapter = LyricsAdapter(
             onLineClick = { line ->
-                val lyrics = locator.playbackController.state.value.lyrics
-                if (lyrics.isSynced) {
-                    clearManualLyricScroll()
-                    locator.playbackController.seekTo(line.timestampMs)
+                if (isClosing) return@LyricsAdapter
+                if (locator.playerPreferences.tapLyricToSeek.value) {
+                    val lyrics = locator.playbackController.state.value.lyrics
+                    if (lyrics.isSynced) {
+                        val offset = locator.playerPreferences.lyricOffsetMs.value
+                        clearManualLyricScroll()
+                        locator.playbackController.seekTo((line.timestampMs - offset).coerceAtLeast(0L))
+                    }
+                } else {
+                    toggleLyricsPanel()
                 }
             },
             onLineLongClick = { line ->
@@ -183,6 +483,7 @@ class PlayerActivity : AppCompatActivity() {
             }
         )
         binding.lyricsRecyclerView.layoutManager = LinearLayoutManager(this)
+        binding.lyricsRecyclerView.itemAnimator = null
         binding.lyricsRecyclerView.adapter = lyricsAdapter
 
         binding.lyricsRecyclerView.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
@@ -216,33 +517,44 @@ class PlayerActivity : AppCompatActivity() {
             }
         })
 
+        binding.textNoLyrics.setOnClickListener {
+            if (!isClosing && showingLyrics) toggleLyricsPanel()
+        }
+
         binding.btnSeekLyricLine.setOnClickListener {
             val targetMs = pendingSeekTimestampMs ?: return@setOnClickListener
             if (lastRenderedLyrics?.isSynced == true) {
-                locator.playbackController.seekTo(targetMs)
+                val offset = locator.playerPreferences.lyricOffsetMs.value
+                locator.playbackController.seekTo((targetMs - offset).coerceAtLeast(0L))
             }
             clearManualLyricScroll()
         }
 
-        binding.btnToggleTranslation.setOnClickListener {
-            val show = locator.playerPreferences.toggleShowTranslation()
-            CairnFeedback.show(this, if (show) "已显示歌词译文" else "已隐藏歌词译文")
+        binding.btnReturnCurrentLyric.setOnClickListener {
+            clearManualLyricScroll()
+            scrollToCurrentLyric(immediate = false)
         }
 
-        binding.btnLyricStyle.setOnClickListener {
-            LyricStyleDialog.show(this, locator.playerPreferences)
+        binding.btnToggleLyricsExpand.setOnClickListener {
+            val compact = locator.playerPreferences.toggleLyricsCompactControls()
+            applyBottomCompactState(compact = showingLyrics && compact, animate = true)
         }
 
-        binding.coverCard.setOnClickListener { if (!isClosing) toggleLyricsPanel() }
-        binding.textCurrentLyricPreview.setOnClickListener { if (!isClosing) toggleLyricsPanel() }
-        binding.btnToggleLyrics.setOnClickListener { if (!isClosing) toggleLyricsPanel() }
+        binding.btnLyricsMore.setOnClickListener {
+            showLyricsMoreMenu()
+        }
+
+        binding.btnToggleLyrics.setOnClickListener {
+            if (!isClosing) toggleLyricsPanel()
+        }
     }
 
     private fun enterManualLyricScroll() {
         lyricScrollResumeJob?.cancel()
         if (!isUserScrollingLyrics) {
             isUserScrollingLyrics = true
-            CairnMotion.setAlphaVisible(binding.lyricSeekOverlay, visible = true, animate = true)
+            binding.lyricSeekOverlay.visibility = View.VISIBLE
+            binding.btnReturnCurrentLyric.visibility = View.VISIBLE
         }
     }
 
@@ -251,11 +563,7 @@ class PlayerActivity : AppCompatActivity() {
         lyricScrollResumeJob = lifecycleScope.launch {
             delay(MANUAL_SCROLL_RESUME_DELAY_MS)
             clearManualLyricScroll()
-            val state = locator.playbackController.state.value
-            val activeIndex = state.lyrics.findActiveIndex(state.positionMs)
-            if (showingLyrics && activeIndex >= 0) {
-                CairnMotion.smoothScrollToCenter(binding.lyricsRecyclerView, activeIndex)
-            }
+            scrollToCurrentLyric(immediate = false)
         }
     }
 
@@ -266,7 +574,8 @@ class PlayerActivity : AppCompatActivity() {
             isUserScrollingLyrics = false
             pendingSeekTimestampMs = null
             lyricsAdapter.setPreviewIndex(-1)
-            CairnMotion.setAlphaVisible(binding.lyricSeekOverlay, visible = false, animate = true)
+            binding.lyricSeekOverlay.visibility = View.GONE
+            binding.btnReturnCurrentLyric.visibility = View.GONE
         }
     }
 
@@ -279,7 +588,7 @@ class PlayerActivity : AppCompatActivity() {
         for (i in 0 until rv.childCount) {
             val child = rv.getChildAt(i) ?: continue
             val childCenter = (child.top + child.bottom) / 2f
-            val distance = kotlin.math.abs(childCenter - centerY)
+            val distance = abs(childCenter - centerY)
             if (distance < minDistance) {
                 minDistance = distance
                 closestPos = rv.getChildAdapterPosition(child)
@@ -330,6 +639,70 @@ class PlayerActivity : AppCompatActivity() {
             .show()
     }
 
+    private fun applyBottomCompactState(compact: Boolean, animate: Boolean) {
+        val iconRes = if (compact) R.drawable.ic_unfold_more else R.drawable.ic_unfold_less
+        binding.btnToggleLyricsExpand.setImageResource(iconRes)
+        val tintRes = if (compact) R.color.cairn_secondary else R.color.cairn_text_secondary
+        binding.btnToggleLyricsExpand.imageTintList = ContextCompat.getColorStateList(this, tintRes)
+
+        val targetFraction = if (compact) 1f else 0f
+        if (!animate || !CairnMotion.areAnimatorsEnabled(this)) {
+            compactControlsAnimator?.cancel()
+            compactControlsAnimator = null
+            applyCompactFraction(targetFraction)
+            return
+        }
+
+        if (abs(currentCompactFraction - targetFraction) < 0.01f) {
+            applyCompactFraction(targetFraction)
+            return
+        }
+        compactControlsAnimator?.cancel()
+        val startFraction = currentCompactFraction
+        compactControlsAnimator = ValueAnimator.ofFloat(startFraction, targetFraction).apply {
+            duration = 260L
+            interpolator = CairnMotion.standardInterpolator
+            addUpdateListener { anim ->
+                applyCompactFraction(anim.animatedValue as Float)
+            }
+            start()
+        }
+    }
+
+    private fun applyCompactFraction(fraction: Float) {
+        currentCompactFraction = fraction.coerceIn(0f, 1f)
+        val density = resources.displayMetrics.density
+
+        val barFullHeight = (60f * density).toInt()
+        val barHeight = (barFullHeight * (1f - currentCompactFraction)).toInt()
+        val barLp = binding.bottomActionBar.layoutParams
+        if (barLp.height != barHeight) {
+            barLp.height = barHeight
+            binding.bottomActionBar.layoutParams = barLp
+        }
+        binding.bottomActionBar.alpha = (1f - currentCompactFraction * 1.4f).coerceIn(0f, 1f)
+        binding.bottomActionBar.visibility = if (barHeight <= 1) View.GONE else View.VISIBLE
+
+        val seekPadTop = lerp(4f * density, 0f, currentCompactFraction).toInt()
+        binding.seekSection.setPadding(
+            binding.seekSection.paddingLeft,
+            seekPadTop,
+            binding.seekSection.paddingRight,
+            0
+        )
+        val transportPadTop = lerp(4f * density, 0f, currentCompactFraction).toInt()
+        val transportPadBottom = lerp(8f * density, 4f * density, currentCompactFraction).toInt()
+        binding.transportSection.setPadding(
+            binding.transportSection.paddingLeft,
+            transportPadTop,
+            binding.transportSection.paddingRight,
+            transportPadBottom
+        )
+        val fabScale = lerp(1f, 0.88f, currentCompactFraction)
+        binding.fabPlayPause.scaleX = fabScale
+        binding.fabPlayPause.scaleY = fabScale
+    }
+
     private data class TextVisualSnapshot(
         val centerX: Float,
         val centerY: Float,
@@ -341,22 +714,46 @@ class PlayerActivity : AppCompatActivity() {
             cancelPlayerAnimators()
             resetCoverPresentation()
         }
+
+        var interruptedCoverRect: Rect? = null
+        var interruptedTitleSnap: TextVisualSnapshot? = null
+        var interruptedArtistSnap: TextVisualSnapshot? = null
+        if (lyricsToggleAnimator?.isRunning == true) {
+            interruptedCoverRect = if (showingLyrics) {
+                captureVisualRect(binding.miniHeaderCover)
+            } else {
+                captureVisualRect(binding.coverCard)
+            }
+            interruptedTitleSnap = if (showingLyrics) {
+                captureTextSnapshot(binding.miniHeaderTitle, centered = false)
+            } else {
+                captureTextSnapshot(binding.playerTitle, centered = false)
+            }
+            interruptedArtistSnap = if (showingLyrics) {
+                captureTextSnapshot(binding.miniHeaderArtist, centered = false)
+            } else {
+                captureTextSnapshot(binding.playerArtist, centered = false)
+            }
+        }
         cancelLyricsToggleAnimator()
 
         val goingToLyrics = !showingLyrics
         val animatorsEnabled = CairnMotion.areAnimatorsEnabled(this)
 
-        // Capture source rects before mutating visibility
-        val srcCoverRect = if (animatorsEnabled) {
+        val srcCoverRect = interruptedCoverRect ?: if (animatorsEnabled) {
             CairnMotion.captureScreenRect(if (goingToLyrics) binding.coverCard else binding.miniHeaderCover)
         } else null
-        val srcTitleSnap = if (animatorsEnabled) {
-            if (goingToLyrics) captureTextSnapshot(binding.playerTitle, centered = true)
-            else captureTextSnapshot(binding.miniHeaderTitle, centered = false)
+        val srcTitleSnap = interruptedTitleSnap ?: if (animatorsEnabled) {
+            captureTextSnapshot(
+                if (goingToLyrics) binding.playerTitle else binding.miniHeaderTitle,
+                centered = false
+            )
         } else null
-        val srcArtistSnap = if (animatorsEnabled) {
-            if (goingToLyrics) captureTextSnapshot(binding.playerArtist, centered = true)
-            else captureTextSnapshot(binding.miniHeaderArtist, centered = false)
+        val srcArtistSnap = interruptedArtistSnap ?: if (animatorsEnabled) {
+            captureTextSnapshot(
+                if (goingToLyrics) binding.playerArtist else binding.miniHeaderArtist,
+                centered = false
+            )
         } else null
 
         showingLyrics = goingToLyrics
@@ -364,15 +761,16 @@ class PlayerActivity : AppCompatActivity() {
 
         val tintRes = if (showingLyrics) R.color.cairn_secondary else R.color.cairn_text_secondary
         binding.btnToggleLyrics.imageTintList = ContextCompat.getColorStateList(this, tintRes)
-        syncWaveformObserver()
+        syncWaveformVisibilityAndObserver()
+        syncVerbatimFrameLoop()
+        applyBottomCompactState(
+            compact = showingLyrics && locator.playerPreferences.lyricsCompactControls.value,
+            animate = animatorsEnabled
+        )
 
         if (!animatorsEnabled || srcCoverRect == null) {
-            if (animatorsEnabled) {
-                CairnMotion.beginFadeThrough(binding.topHeaderSlot)
-                CairnMotion.beginFadeThrough(binding.centerStage)
-            }
             applyModeRestState(showingLyrics)
-            if (showingLyrics) scrollToCurrentLyric(immediate = !animatorsEnabled)
+            if (showingLyrics) scrollToCurrentLyric(immediate = true)
             return
         }
 
@@ -391,7 +789,6 @@ class PlayerActivity : AppCompatActivity() {
         val density = resources.displayMetrics.density
         binding.playerTopBar.translationZ = 16f * density
 
-        // Hide the cover elements that are morphing into the top header while fading remaining cover UI
         binding.coverCard.visibility = View.INVISIBLE
         binding.playerTitle.visibility = View.INVISIBLE
         binding.playerArtist.visibility = View.INVISIBLE
@@ -412,6 +809,10 @@ class PlayerActivity : AppCompatActivity() {
             if (isClosing || isFinishing || isDestroyed || !showingLyrics) return@doOnPreDraw
 
             val dstCover = binding.miniHeaderCover
+            val baseHeaderModel = miniHeaderBaseShapeModel
+                ?: dstCover.shapeAppearanceModel.also { miniHeaderBaseShapeModel = it }
+            val bigRadiusPx = 8f * density
+            val smallRadiusPx = 4f * density
             val dstW = dstCover.width.toFloat().coerceAtLeast(1f)
             val dstH = dstCover.height.toFloat().coerceAtLeast(1f)
             val dstLoc = IntArray(2)
@@ -430,10 +831,15 @@ class PlayerActivity : AppCompatActivity() {
             var cancelled = false
             fun applyCoverToLyricsFrame(t: Float) {
                 val posT = 1f - (1f - t) * (1f - t)
+                val sx = lerp(coverScaleX, 1f, t)
+                val sy = lerp(coverScaleY, 1f, t)
                 dstCover.translationX = lerp(coverDeltaX, 0f, posT)
                 dstCover.translationY = lerp(coverDeltaY, 0f, t)
-                dstCover.scaleX = lerp(coverScaleX, 1f, t)
-                dstCover.scaleY = lerp(coverScaleY, 1f, t)
+                dstCover.scaleX = sx
+                dstCover.scaleY = sy
+                val targetVisualRadius = lerp(bigRadiusPx, smallRadiusPx, t)
+                val unscaledCorner = (targetVisualRadius / sx.coerceAtLeast(0.05f)).coerceAtMost(dstW / 2f)
+                dstCover.shapeAppearanceModel = baseHeaderModel.withCornerSize(unscaledCorner)
 
                 titleMorph?.applyFraction(t, posT)
                 artistMorph?.applyFraction(t, posT)
@@ -486,9 +892,9 @@ class PlayerActivity : AppCompatActivity() {
         binding.coverCard.visibility = View.VISIBLE
         binding.playerTitle.visibility = View.VISIBLE
         binding.playerArtist.visibility = View.VISIBLE
-        binding.textCurrentLyricPreview.alpha = 0f
         binding.playerOnlineBadge.alpha = 0f
-        binding.waveformView.alpha = 0f
+        binding.btnFavorite.alpha = 0f
+        binding.btnToggleLyrics.alpha = 0f
 
         binding.coverPanel.doOnPreDraw {
             if (isClosing || isFinishing || isDestroyed || showingLyrics) return@doOnPreDraw
@@ -505,8 +911,8 @@ class PlayerActivity : AppCompatActivity() {
             dstCover.pivotX = dstW / 2f
             dstCover.pivotY = dstH / 2f
 
-            val titleMorph = prepareTextMorph(binding.playerTitle, centered = true, srcTitleSnap)
-            val artistMorph = prepareTextMorph(binding.playerArtist, centered = true, srcArtistSnap)
+            val titleMorph = prepareTextMorph(binding.playerTitle, centered = false, srcTitleSnap)
+            val artistMorph = prepareTextMorph(binding.playerArtist, centered = false, srcArtistSnap)
             val lyricsShiftY = 24f * density
 
             var cancelled = false
@@ -518,8 +924,8 @@ class PlayerActivity : AppCompatActivity() {
                 dstCover.translationY = lerp(coverDeltaY, 0f, t)
                 dstCover.scaleX = sx
                 dstCover.scaleY = sy
-                val visualStartRadius = (startRadiusPx / sx.coerceAtLeast(0.05f)).coerceAtMost(dstW / 2f)
-                dstCover.radius = lerp(visualStartRadius, endRadiusPx, t)
+                val targetVisualRadius = lerp(startRadiusPx, endRadiusPx, t)
+                dstCover.radius = (targetVisualRadius / sx.coerceAtLeast(0.05f)).coerceAtMost(dstW / 2f)
                 dstCover.cardElevation = lerp(0f, endElevationPx, t)
 
                 titleMorph?.applyFraction(t, posT)
@@ -531,9 +937,9 @@ class PlayerActivity : AppCompatActivity() {
 
                 val inAlpha = ((t - 0.15f) / 0.85f).coerceIn(0f, 1f)
                 binding.textSourceLabel.alpha = inAlpha
-                binding.textCurrentLyricPreview.alpha = inAlpha
                 binding.playerOnlineBadge.alpha = inAlpha
-                binding.waveformView.alpha = inAlpha
+                binding.btnFavorite.alpha = inAlpha
+                binding.btnToggleLyrics.alpha = inAlpha
             }
             applyLyricsToCoverFrame(0f)
 
@@ -564,7 +970,23 @@ class PlayerActivity : AppCompatActivity() {
             loc[0] + tv.paddingLeft + measuredW / 2f
         }
         val cy = loc[1] + tv.height / 2f
-        return TextVisualSnapshot(cx, cy, tv.textSize)
+        return TextVisualSnapshot(cx, cy, tv.textSize * tv.scaleX)
+    }
+
+    private fun captureVisualRect(view: View): Rect? {
+        if (!view.isShown || view.width <= 0 || view.height <= 0) return null
+        val loc = IntArray(2)
+        view.getLocationOnScreen(loc)
+        val halfW = view.width * view.scaleX / 2f
+        val halfH = view.height * view.scaleY / 2f
+        val centerX = loc[0] + view.width / 2f
+        val centerY = loc[1] + view.height / 2f
+        return Rect(
+            (centerX - halfW).toInt(),
+            (centerY - halfH).toInt(),
+            (centerX + halfW).toInt(),
+            (centerY + halfH).toInt()
+        )
     }
 
     private inner class TextMorphTarget(
@@ -607,11 +1029,13 @@ class PlayerActivity : AppCompatActivity() {
         return TextMorphTarget(dst, deltaX, deltaY, startScale)
     }
 
-    private fun cancelLyricsToggleAnimator() {
+    private fun cancelLyricsToggleAnimator(resetState: Boolean = true) {
         if (lyricsToggleAnimator != null) {
             lyricsToggleAnimator?.cancel()
             lyricsToggleAnimator = null
-            applyModeRestState(showingLyrics)
+            if (resetState) {
+                applyModeRestState(showingLyrics)
+            }
         }
     }
 
@@ -637,6 +1061,7 @@ class PlayerActivity : AppCompatActivity() {
         binding.coverCard.translationY = 0f
         binding.coverCard.scaleX = 1f
         binding.coverCard.scaleY = 1f
+        binding.coverCard.translationZ = 0f
         binding.coverCard.radius = 8f * density
         binding.coverCard.cardElevation = 8f * density
 
@@ -644,15 +1069,18 @@ class PlayerActivity : AppCompatActivity() {
         binding.miniHeaderCover.translationY = 0f
         binding.miniHeaderCover.scaleX = 1f
         binding.miniHeaderCover.scaleY = 1f
+        miniHeaderBaseShapeModel?.let {
+            binding.miniHeaderCover.shapeAppearanceModel = it.withCornerSize(4f * density)
+        }
 
         resetTextViewTransform(binding.playerTitle)
         resetTextViewTransform(binding.playerArtist)
         resetTextViewTransform(binding.miniHeaderTitle)
         resetTextViewTransform(binding.miniHeaderArtist)
 
-        binding.textCurrentLyricPreview.alpha = 1f
         binding.playerOnlineBadge.alpha = 1f
-        binding.waveformView.alpha = 1f
+        binding.btnFavorite.alpha = 1f
+        binding.btnToggleLyrics.alpha = 1f
     }
 
     private fun resetTextViewTransform(tv: android.widget.TextView) {
@@ -666,7 +1094,8 @@ class PlayerActivity : AppCompatActivity() {
 
     private fun scrollToCurrentLyric(immediate: Boolean) {
         val state = locator.playbackController.state.value
-        val activeIndex = state.lyrics.findActiveIndex(state.positionMs)
+        val effectivePos = (locator.playbackController.currentPositionExactMs() + locator.playerPreferences.lyricOffsetMs.value).coerceAtLeast(0L)
+        val activeIndex = state.lyrics.findActiveIndexWithLead(effectivePos, LYRIC_TRANSITION_LEAD_MS)
         if (activeIndex < 0) return
         binding.lyricsRecyclerView.post {
             if (isDestroyed || isFinishing || !showingLyrics) return@post
@@ -684,18 +1113,10 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun setupControls() {
-        CairnMotion.attachPressScale(binding.fabPlayPause, 0.90f)
-        CairnMotion.attachPressScale(binding.btnPrev, 0.90f)
-        CairnMotion.attachPressScale(binding.btnNext, 0.90f)
-        CairnMotion.attachPressScale(binding.btnFavorite, 0.90f)
-        CairnMotion.attachPressScale(binding.btnToggleLyrics, 0.88f)
-        CairnMotion.attachPressScale(binding.btnQueue, 0.90f)
-
         binding.fabPlayPause.setOnClickListener { locator.playbackController.togglePlayPause() }
         binding.btnNext.setOnClickListener { locator.playbackController.skipToNext() }
         binding.btnPrev.setOnClickListener { locator.playbackController.skipToPrevious() }
-        binding.btnRepeat.setOnClickListener { locator.playbackController.cycleRepeatMode() }
-        binding.btnShuffle.setOnClickListener { locator.playbackController.toggleShuffle() }
+        binding.btnPlayMode.setOnClickListener { locator.playbackController.cyclePlayMode() }
 
         binding.btnFavorite.setOnClickListener {
             val track = locator.playbackController.state.value.currentTrack ?: return@setOnClickListener
@@ -727,6 +1148,37 @@ class PlayerActivity : AppCompatActivity() {
             )
         }
 
+        binding.textQualitySwitch.setOnClickListener {
+            showQualitySwitchDialog()
+        }
+
+        binding.btnAudioDevice.setOnClickListener {
+            AudioDeviceDialog.show(this)
+        }
+
+        binding.btnTrackInfo.setOnClickListener {
+            val track = locator.playbackController.state.value.currentTrack ?: return@setOnClickListener
+            TrackInfoDialog.show(
+                context = this,
+                scope = lifecycleScope,
+                track = track,
+                preferredQuality = locator.flavorCapabilities.onlineSourceEngine.getPreferredQuality()
+            )
+        }
+
+        binding.btnTimerOrDownload.setOnClickListener {
+            val track = locator.playbackController.state.value.currentTrack
+            if (track != null && track.isOnline && locator.flavorCapabilities.isOnlineEnabled) {
+                handleDownloadTrack(track)
+            } else {
+                SleepTimerDialog.show(this, locator.playbackController)
+            }
+        }
+
+        binding.btnMore.setOnClickListener {
+            showMainMoreMenu()
+        }
+
         binding.playerSeekBar.addOnSliderTouchListener(object : Slider.OnSliderTouchListener {
             override fun onStartTrackingTouch(slider: Slider) {
                 isSeeking = true
@@ -744,83 +1196,179 @@ class PlayerActivity : AppCompatActivity() {
         }
     }
 
-    private fun showMoreMenu() {
+    private fun handleDownloadTrack(track: Track) {
+        if (isDownloadingTrack) {
+            CairnFeedback.show(this, "正在下载中，请稍候…")
+            return
+        }
+        val matchedLocal = locator.repository.findMatchedLocalTrack(track)
+        if (matchedLocal != null) {
+            CairnFeedback.show(this, "该歌曲已下载并配对本地曲库")
+            return
+        }
+        isDownloadingTrack = true
+        val quality = locator.flavorCapabilities.onlineSourceEngine.getPreferredQuality()
+        CairnFeedback.show(this, "开始下载「${track.title}」（${TrackInfoDialog.qualityDisplayName(quality)}）")
+        lifecycleScope.launch {
+            try {
+                val res = locator.flavorCapabilities.onlineSourceEngine.downloadTrack(track, quality)
+                res.onSuccess { result ->
+                    if (result.alreadyExists) {
+                        CairnFeedback.show(this@PlayerActivity, "文件已存在于 Music/Cairn")
+                    } else {
+                        locator.repository.scanLocalLibrary()
+                        CairnFeedback.show(this@PlayerActivity, "已保存至 Music/Cairn 并写入在线配对备注")
+                    }
+                }.onFailure { err ->
+                    CairnFeedback.show(this@PlayerActivity, err.message ?: "下载失败")
+                }
+            } finally {
+                isDownloadingTrack = false
+            }
+        }
+    }
+
+    private fun showQualitySwitchDialog() {
+        val qualities = listOf(
+            OnlineSourceEngine.QUALITY_LOW,
+            OnlineSourceEngine.QUALITY_STANDARD,
+            OnlineSourceEngine.QUALITY_HIGH,
+            OnlineSourceEngine.QUALITY_SUPER
+        )
+        val labels = qualities.map { TrackInfoDialog.qualityDisplayName(it) }.toTypedArray()
+        val current = locator.flavorCapabilities.onlineSourceEngine.getPreferredQuality()
+        val checkedIndex = qualities.indexOf(current).coerceAtLeast(1)
+
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.title_select_quality)
+            .setSingleChoiceItems(labels, checkedIndex) { dialog, which ->
+                val chosen = qualities[which]
+                dialog.dismiss()
+                locator.playbackController.switchOnlineQuality(chosen) { switched ->
+                    updateQualityIndicator(locator.playbackController.state.value.currentTrack)
+                    if (switched) {
+                        CairnFeedback.show(this, "已切换为${TrackInfoDialog.qualityDisplayName(chosen)}")
+                    }
+                }
+            }
+            .setNegativeButton(R.string.action_cancel, null)
+            .show()
+    }
+
+    private fun showMainMoreMenu() {
         val track = locator.playbackController.state.value.currentTrack
         val prefs = locator.playerPreferences
         val statusLyricOn = locator.statusBarLyricController.isEnabled
         val dynamicBgOn = prefs.dynamicBackground.value
-        val waveformOn = prefs.waveformEnabled.value
+        val waveformMode = prefs.waveformDisplayMode.value
+        val pullToDismissOn = prefs.pullToDismissEnabled.value
         val sleepMinutes = locator.playbackController.sleepTimerMinutesRemaining.value
+        val isOnlineTrack = track?.isOnline == true && locator.flavorCapabilities.isOnlineEnabled
 
-        val popup = PopupMenu(this, binding.btnMore)
-        popup.menu.add(Menu.NONE, ID_ADD_PLAYLIST, 1, R.string.action_add_to_playlist).isEnabled = track != null
-        popup.menu.add(
-            Menu.NONE,
-            ID_SLEEP_TIMER,
-            2,
-            if (sleepMinutes > 0) "定时关闭（剩余 ${sleepMinutes} 分钟）" else getString(R.string.action_timer)
-        )
-        popup.menu.add(
-            Menu.NONE,
-            ID_STATUS_LYRIC,
-            3,
-            if (statusLyricOn) "状态栏歌词：开" else "状态栏歌词：关"
-        )
-        popup.menu.add(
-            Menu.NONE,
-            ID_DYNAMIC_BG,
-            4,
-            if (dynamicBgOn) "封面取色背景：开" else "封面取色背景：关"
-        )
-        popup.menu.add(
-            Menu.NONE,
-            ID_WAVEFORM,
-            5,
-            if (waveformOn) "音频音波图：开" else "音频音波图：关"
-        )
-        popup.menu.add(Menu.NONE, ID_LYRIC_STYLE, 6, R.string.player_lyric_style_title)
-        popup.menu.add(Menu.NONE, ID_SETTINGS, 7, R.string.me_settings)
-
-        popup.setOnMenuItemClickListener { item ->
-            when (item.itemId) {
-                ID_ADD_PLAYLIST -> {
-                    track?.let { TrackActionsHelper.showAddToPlaylistDialog(this, lifecycleScope, it) }
-                    true
-                }
-                ID_SLEEP_TIMER -> {
-                    SleepTimerDialog.show(this, locator.playbackController)
-                    true
-                }
-                ID_STATUS_LYRIC -> {
-                    val enabled = locator.statusBarLyricController.toggle()
-                    CairnFeedback.show(
-                        this,
-                        if (enabled) "已开启状态栏歌词（Flyme 协议）" else "已关闭状态栏歌词"
-                    )
-                    true
-                }
-                ID_DYNAMIC_BG -> {
-                    val enabled = prefs.toggleDynamicBackground()
-                    CairnFeedback.show(this, if (enabled) "已开启封面动态取色背景" else "已切换为纯净主题背景")
-                    true
-                }
-                ID_WAVEFORM -> {
-                    val enabled = prefs.toggleWaveformEnabled()
-                    CairnFeedback.show(this, if (enabled) "已开启播放页音波图" else "已关闭播放页音波图")
-                    true
-                }
-                ID_LYRIC_STYLE -> {
-                    LyricStyleDialog.show(this, prefs)
-                    true
-                }
-                ID_SETTINGS -> {
-                    CairnMotion.startSharedAxisX(this, Intent(this, SettingsActivity::class.java))
-                    true
-                }
-                else -> false
+        val menu = TrackActionsHelper.createOverflowMenu(this, binding.btnMore)
+        menu.addItem(R.string.action_add_to_playlist, enabled = track != null) {
+            track?.let { TrackActionsHelper.showAddToPlaylistDialog(this, lifecycleScope, it) }
+        }
+        if (isOnlineTrack) {
+            menu.addItem(
+                if (sleepMinutes > 0) "定时关闭（剩余 ${sleepMinutes} 分钟）" else getString(R.string.action_timer)
+            ) {
+                SleepTimerDialog.show(this, locator.playbackController)
             }
         }
-        popup.show()
+        menu.addItem(if (statusLyricOn) "状态栏歌词：开" else "状态栏歌词：关") {
+            val enabled = locator.statusBarLyricController.toggle()
+            CairnFeedback.show(
+                this,
+                if (enabled) "已开启状态栏歌词（Flyme 协议）" else "已关闭状态栏歌词"
+            )
+        }
+        menu.addItem(if (dynamicBgOn) "背景封面取色：开" else "背景封面取色：关") {
+            val enabled = prefs.toggleDynamicBackground()
+            CairnFeedback.show(this, if (enabled) "已开启背景封面取色" else "已关闭背景封面取色")
+        }
+        menu.addItem("底部频谱图：${waveformMode.label}") {
+            showWaveformModeDialog(prefs)
+        }
+        menu.addItem(if (pullToDismissOn) "下拉关闭播放页：开" else "下拉关闭播放页：关") {
+            val enabled = prefs.togglePullToDismissEnabled()
+            CairnFeedback.show(this, if (enabled) "已开启下拉关闭播放页" else "已关闭下拉关闭播放页")
+        }
+        menu.addItem(R.string.me_settings) {
+            CairnMotion.startSlidePage(this, Intent(this, SettingsActivity::class.java))
+        }
+        menu.show()
+    }
+
+    private fun showLyricsMoreMenu() {
+        val prefs = locator.playerPreferences
+        val showTrans = prefs.showTranslation.value
+        val dynamicBgOn = prefs.dynamicBackground.value
+        val tapToSeek = prefs.tapLyricToSeek.value
+        val offsetMs = prefs.lyricOffsetMs.value
+        val offsetLabel = when {
+            offsetMs == 0L -> "标准"
+            offsetMs > 0L -> "+${String.format("%.1f", offsetMs / 1000f)}s"
+            else -> "${String.format("%.1f", offsetMs / 1000f)}s"
+        }
+
+        val menu = TrackActionsHelper.createOverflowMenu(this, binding.btnLyricsMore)
+        menu.addItem(if (showTrans) "歌词译文：开" else "歌词译文：关") {
+            val show = prefs.toggleShowTranslation()
+            CairnFeedback.show(this, if (show) "已显示歌词译文" else "已隐藏歌词译文")
+        }
+        menu.addItem(R.string.player_lyric_style_title) {
+            LyricStyleDialog.show(this, prefs)
+        }
+        menu.addItem("歌词提前 0.5s（当前 $offsetLabel）") {
+            val next = prefs.adjustLyricOffsetMs(500L)
+            CairnFeedback.show(this, "歌词已提前（总偏移 ${formatOffsetLabel(next)}）")
+        }
+        menu.addItem("歌词延后 0.5s（当前 $offsetLabel）") {
+            val next = prefs.adjustLyricOffsetMs(-500L)
+            CairnFeedback.show(this, "歌词已延后（总偏移 ${formatOffsetLabel(next)}）")
+        }
+        if (offsetMs != 0L) {
+            menu.addItem("重置歌词时间偏移") {
+                prefs.setLyricOffsetMs(0L)
+                CairnFeedback.show(this, "已重置歌词时间偏移")
+            }
+        }
+        menu.addItem(if (tapToSeek) "单击歌词跳转进度：开" else "单击歌词跳转进度：关") {
+            val enabled = prefs.toggleTapLyricToSeek()
+            CairnFeedback.show(
+                this,
+                if (enabled) "单击歌词将跳转进度" else "单击歌词将返回封面"
+            )
+        }
+        menu.addItem(if (dynamicBgOn) "背景封面取色：开" else "背景封面取色：关") {
+            val enabled = prefs.toggleDynamicBackground()
+            CairnFeedback.show(this, if (enabled) "已开启背景封面取色" else "已关闭背景封面取色")
+        }
+        menu.addItem("底部频谱图：${prefs.waveformDisplayMode.value.label}") {
+            showWaveformModeDialog(prefs)
+        }
+        menu.show()
+    }
+
+    private fun formatOffsetLabel(offsetMs: Long): String = when {
+        offsetMs == 0L -> "0.0s"
+        offsetMs > 0L -> "+${String.format("%.1f", offsetMs / 1000f)}s"
+        else -> "${String.format("%.1f", offsetMs / 1000f)}s"
+    }
+
+    private fun showWaveformModeDialog(prefs: PlayerPreferences) {
+        val modes = WaveformDisplayMode.entries
+        val labels = modes.map { it.label }.toTypedArray()
+        val currentIdx = modes.indexOf(prefs.waveformDisplayMode.value).coerceAtLeast(0)
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.player_waveform_title)
+            .setSingleChoiceItems(labels, currentIdx) { dialog, which ->
+                prefs.setWaveformDisplayMode(modes[which])
+                dialog.dismiss()
+            }
+            .setNegativeButton(R.string.action_cancel, null)
+            .show()
     }
 
     private fun observeState() {
@@ -838,24 +1386,23 @@ class PlayerActivity : AppCompatActivity() {
                     }
                 }
                 launch {
+                    locator.playbackController.sleepTimerMinutesRemaining.collect { minutes ->
+                        updateTimerOrDownloadButton(locator.playbackController.state.value.currentTrack, minutes)
+                    }
+                }
+                launch {
                     prefs.dynamicBackground.collect {
                         updateAmbientBackground()
                     }
                 }
                 launch {
-                    prefs.waveformEnabled.collect { enabled ->
-                        binding.waveformView.visibility = if (enabled) View.VISIBLE else View.GONE
-                        if (!enabled) {
-                            binding.waveformView.reset()
-                        }
-                        syncWaveformObserver()
+                    prefs.waveformDisplayMode.collect {
+                        syncWaveformVisibilityAndObserver()
                     }
                 }
                 launch {
-                    prefs.showTranslation.collect { show ->
+                    prefs.showTranslation.collect {
                         applyPreferences(prefs)
-                        val tintRes = if (show) R.color.cairn_secondary else R.color.cairn_text_secondary
-                        binding.btnToggleTranslation.imageTintList = ContextCompat.getColorStateList(this@PlayerActivity, tintRes)
                     }
                 }
                 launch {
@@ -868,19 +1415,24 @@ class PlayerActivity : AppCompatActivity() {
                         applyPreferences(prefs)
                     }
                 }
+                launch {
+                    prefs.lyricOffsetMs.collect {
+                        val state = locator.playbackController.state.value
+                        val effectivePos = (state.positionMs + it).coerceAtLeast(0L)
+                        syncLyricHighlight(state.lyrics, effectivePos, state.isPlaying)
+                    }
+                }
             }
         }
     }
 
-    private fun applyPreferences(prefs: com.litho.cairn.player.PlayerPreferences) {
+    private fun applyPreferences(prefs: PlayerPreferences) {
         lyricsAdapter.updateDisplayOptions(
             fontSize = prefs.lyricFontSize.value,
             alignment = prefs.lyricAlignment.value,
             showTranslation = prefs.showTranslation.value
         )
-        binding.waveformView.visibility = if (prefs.waveformEnabled.value) View.VISIBLE else View.GONE
-        val transTint = if (prefs.showTranslation.value) R.color.cairn_secondary else R.color.cairn_text_secondary
-        binding.btnToggleTranslation.imageTintList = ContextCompat.getColorStateList(this, transTint)
+        syncWaveformVisibilityAndObserver()
     }
 
     private fun renderPlaybackState(state: PlaybackUiState) {
@@ -901,10 +1453,13 @@ class PlayerActivity : AppCompatActivity() {
             getString(R.string.player_now_playing)
         }
 
+        updateQualityIndicator(track)
+        updateTimerOrDownloadButton(track, locator.playbackController.sleepTimerMinutesRemaining.value)
+
         if (track?.id != lastLoadedTrackId) {
-            val animateCoverSwap = lastLoadedTrackId != null
             lastLoadedTrackId = track?.id
             extractedAccentColor = null
+            lastAppliedActiveIndex = -1
             locator.artworkLoader.loadInto(binding.miniHeaderCover, track, sizePx = 640)
             locator.artworkLoader.loadInto(
                 imageView = binding.playerCover,
@@ -912,10 +1467,6 @@ class PlayerActivity : AppCompatActivity() {
                 sizePx = 640
             ) { bitmap ->
                 extractColorForCover(track?.id, bitmap)
-            }
-            if (animateCoverSwap) {
-                CairnMotion.pulseContentCrossfade(binding.playerCover)
-                CairnMotion.pulseContentCrossfade(binding.miniHeaderCover)
             }
             updateFavoriteButton(track?.id, locator.repository.favoriteIds.value)
         }
@@ -939,44 +1490,100 @@ class PlayerActivity : AppCompatActivity() {
             binding.textElapsed.text = formatDurationMs(state.positionMs)
         }
 
-        val repeatIcon = if (state.repeatMode == Player.REPEAT_MODE_ONE) {
-            R.drawable.ic_repeat_one
-        } else {
-            R.drawable.ic_repeat
-        }
-        binding.btnRepeat.setImageResource(repeatIcon)
-        binding.btnRepeat.imageTintList = ContextCompat.getColorStateList(
-            this,
-            if (state.repeatMode != Player.REPEAT_MODE_OFF) R.color.cairn_secondary else R.color.cairn_text_secondary
-        )
-        binding.btnShuffle.imageTintList = ContextCompat.getColorStateList(
-            this,
-            if (state.shuffleEnabled) R.color.cairn_secondary else R.color.cairn_text_secondary
-        )
+        updatePlayModeButton(state)
 
         if (state.lyrics != lastRenderedLyrics) {
             lastRenderedLyrics = state.lyrics
+            lastAppliedActiveIndex = -1
             lyricsAdapter.submitLyrics(state.lyrics.lines)
             binding.textNoLyrics.visibility = if (state.lyrics.isEmpty) View.VISIBLE else View.GONE
-            val hasTranslation = state.lyrics.lines.any { !it.translation.isNullOrBlank() }
-            binding.btnToggleTranslation.visibility = if (hasTranslation) View.VISIBLE else View.GONE
         }
 
-        val activeIndex = state.lyrics.findActiveIndex(state.positionMs)
-        val activeLine = state.lyrics.lines.getOrNull(activeIndex)
-        binding.textCurrentLyricPreview.text = activeLine?.text ?: when {
-            state.isBuffering && state.lyrics.isEmpty -> "正在缓冲…"
-            state.lyrics.isEmpty -> "轻触封面查看歌词"
-            else -> ""
+        val effectivePos = (state.positionMs + locator.playerPreferences.lyricOffsetMs.value).coerceAtLeast(0L)
+        syncLyricHighlight(state.lyrics, effectivePos, state.isPlaying)
+        if (state.lyrics.isVerbatim && showingLyrics) {
+            lyricsAdapter.updateVerbatimPosition(effectivePos)
         }
-
-        if (lyricsAdapter.setActiveIndex(activeIndex) && showingLyrics && !isUserScrollingLyrics && activeIndex >= 0) {
-            CairnMotion.smoothScrollToCenter(binding.lyricsRecyclerView, activeIndex)
-        }
+        syncVerbatimFrameLoop()
 
         state.lastError?.let { error ->
             CairnFeedback.show(this, error)
             locator.playbackController.clearError()
+        }
+    }
+
+    private fun updateQualityIndicator(track: Track?) {
+        if (track != null && track.isOnline && locator.flavorCapabilities.isOnlineEnabled) {
+            val quality = locator.flavorCapabilities.onlineSourceEngine.getPreferredQuality()
+            binding.textQualitySwitch.text = "${TrackInfoDialog.qualityDisplayName(quality)} ▾"
+            binding.textQualitySwitch.visibility = View.VISIBLE
+        } else {
+            binding.textQualitySwitch.visibility = View.GONE
+        }
+    }
+
+    private fun updateTimerOrDownloadButton(track: Track?, sleepMinutes: Int) {
+        if (track != null && track.isOnline && locator.flavorCapabilities.isOnlineEnabled) {
+            binding.btnTimerOrDownload.setImageResource(R.drawable.ic_download)
+            binding.btnTimerOrDownload.contentDescription = getString(R.string.cd_download_track)
+            val matched = locator.repository.findMatchedLocalTrack(track) != null
+            binding.btnTimerOrDownload.imageTintList = ContextCompat.getColorStateList(
+                this,
+                if (matched) R.color.cairn_secondary else R.color.cairn_text_secondary
+            )
+        } else {
+            binding.btnTimerOrDownload.setImageResource(R.drawable.ic_timer)
+            binding.btnTimerOrDownload.contentDescription = getString(R.string.action_timer)
+            binding.btnTimerOrDownload.imageTintList = ContextCompat.getColorStateList(
+                this,
+                if (sleepMinutes > 0) R.color.cairn_secondary else R.color.cairn_text_secondary
+            )
+        }
+    }
+
+    private fun updatePlayModeButton(state: PlaybackUiState) {
+        val (iconRes, tintRes) = when {
+            state.shuffleEnabled -> R.drawable.ic_shuffle to R.color.cairn_secondary
+            state.repeatMode == Player.REPEAT_MODE_ONE -> R.drawable.ic_repeat_one to R.color.cairn_secondary
+            state.repeatMode == Player.REPEAT_MODE_ALL -> R.drawable.ic_repeat to R.color.cairn_secondary
+            else -> R.drawable.ic_repeat to R.color.cairn_text_secondary
+        }
+        binding.btnPlayMode.setImageResource(iconRes)
+        binding.btnPlayMode.imageTintList = ContextCompat.getColorStateList(this, tintRes)
+    }
+
+    private fun syncLyricHighlight(lyrics: ParsedLyrics, effectivePositionMs: Long, isPlaying: Boolean) {
+        val activeIndex = lyrics.findActiveIndexWithLead(effectivePositionMs, LYRIC_TRANSITION_LEAD_MS)
+        val changed = lyricsAdapter.setActiveIndex(activeIndex)
+        if (changed && activeIndex != lastAppliedActiveIndex) {
+            lastAppliedActiveIndex = activeIndex
+            if (showingLyrics && !isUserScrollingLyrics && activeIndex >= 0) {
+                CairnMotion.smoothScrollToCenter(binding.lyricsRecyclerView, activeIndex)
+            }
+        }
+        if (activeIndex >= 0 && lyrics.isVerbatim && showingLyrics && !isPlaying) {
+            lyricsAdapter.updateVerbatimPosition(effectivePositionMs)
+        }
+    }
+
+    private fun syncVerbatimFrameLoop() {
+        val state = locator.playbackController.state.value
+        val shouldRun = lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) &&
+            showingLyrics &&
+            state.isPlaying &&
+            state.lyrics.isSynced
+        if (shouldRun && !isVerbatimFrameLoopRunning) {
+            isVerbatimFrameLoopRunning = true
+            binding.lyricsRecyclerView.postOnAnimation(verbatimFrameRunnable)
+        } else if (!shouldRun && isVerbatimFrameLoopRunning) {
+            stopVerbatimFrameLoop()
+        }
+    }
+
+    private fun stopVerbatimFrameLoop() {
+        if (isVerbatimFrameLoopRunning) {
+            binding.lyricsRecyclerView.removeCallbacks(verbatimFrameRunnable)
+            isVerbatimFrameLoopRunning = false
         }
     }
 
@@ -1002,12 +1609,15 @@ class PlayerActivity : AppCompatActivity() {
     private fun updateAmbientBackground() {
         val enabled = locator.playerPreferences.dynamicBackground.value
         val accent = extractedAccentColor
+        val themePrimary = ContextCompat.getColor(this, R.color.cairn_primary)
+
         if (!enabled || accent == null) {
+            binding.waveformView.setBarColor(themePrimary)
             binding.dynamicBackgroundView.background = null
-            CairnMotion.setAlphaVisible(binding.dynamicBackgroundView, visible = false, animate = true)
-            binding.waveformView.setBarColor(ContextCompat.getColor(this, R.color.cairn_secondary))
+            binding.dynamicBackgroundView.visibility = View.GONE
             return
         }
+        binding.waveformView.setBarColor(accent)
         val baseBg = ContextCompat.getColor(this, R.color.cairn_background)
         val isNight = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
             Configuration.UI_MODE_NIGHT_YES
@@ -1016,14 +1626,23 @@ class PlayerActivity : AppCompatActivity() {
             baseBackgroundColor = baseBg,
             isNightMode = isNight
         )
-        CairnMotion.setAlphaVisible(binding.dynamicBackgroundView, visible = true, animate = true)
+        binding.dynamicBackgroundView.visibility = View.VISIBLE
+    }
+
+    private fun syncWaveformVisibilityAndObserver() {
+        val visibleInMode = locator.playerPreferences.waveformDisplayMode.value.isVisibleIn(showingLyrics)
+        binding.waveformView.visibility = if (visibleInMode) View.VISIBLE else View.GONE
+        if (!visibleInMode) {
+            binding.waveformView.reset()
+        }
+        syncWaveformObserver()
     }
 
     private fun syncWaveformObserver() {
         val shouldObserve = lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) &&
-            locator.playerPreferences.waveformEnabled.value &&
-            !showingLyrics
+            locator.playerPreferences.waveformDisplayMode.value.isVisibleIn(showingLyrics)
         if (shouldObserve && !isWaveformAttached) {
+            binding.waveformView.attachBus(locator.waveformBus)
             locator.waveformBus.addListener(waveformListener)
             isWaveformAttached = true
         } else if (!shouldObserve && isWaveformAttached) {
@@ -1033,6 +1652,7 @@ class PlayerActivity : AppCompatActivity() {
 
     private fun detachWaveformObserver() {
         if (isWaveformAttached) {
+            binding.waveformView.attachBus(null)
             locator.waveformBus.removeListener(waveformListener)
             isWaveformAttached = false
         }
@@ -1040,18 +1660,11 @@ class PlayerActivity : AppCompatActivity() {
 
     private fun updateFavoriteButton(trackId: String?, favIds: Set<String>) {
         val isFav = trackId != null && favIds.contains(trackId)
-        val shouldPop = trackId != null && trackId == lastFavoriteTrackId && lastIsFavorite == false && isFav
-        lastFavoriteTrackId = trackId
-        lastIsFavorite = isFav
-
         binding.btnFavorite.setImageResource(if (isFav) R.drawable.ic_favorite else R.drawable.ic_favorite_border)
         binding.btnFavorite.imageTintList = ContextCompat.getColorStateList(
             this,
             if (isFav) R.color.cairn_favorite_active else R.color.cairn_text_secondary
         )
-        if (shouldPop) {
-            CairnMotion.popFavorite(binding.btnFavorite)
-        }
     }
 
     private fun startEnterAnimation() {
@@ -1064,12 +1677,27 @@ class PlayerActivity : AppCompatActivity() {
             } else {
                 val startY = binding.playerRoot.height.toFloat()
                     .takeIf { it > 0f } ?: resources.displayMetrics.heightPixels.toFloat()
-                binding.playerRoot.translationY = startY
-                binding.playerRoot.animate()
-                    .translationY(0f)
-                    .setDuration(280L)
-                    .setInterpolator(CairnMotion.standardInterpolator)
-                    .start()
+                val views = sheetTransitionViews(includeHeroCover = true, includeAll = true)
+                for (child in views) {
+                    child.translationY = startY
+                }
+                heroAnimator?.cancel()
+                var cancelled = false
+                heroAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+                    duration = CairnMotion.DURATION_PLAYER_ENTER
+                    interpolator = CairnMotion.pageInterpolator
+                    addUpdateListener { anim ->
+                        val y = lerp(startY, 0f, anim.animatedValue as Float)
+                        for (child in views) {
+                            child.translationY = y
+                        }
+                    }
+                    doOnCancel { cancelled = true }
+                    doOnEnd {
+                        if (!cancelled) resetCoverPresentation()
+                    }
+                    start()
+                }
             }
         }
     }
@@ -1079,6 +1707,8 @@ class PlayerActivity : AppCompatActivity() {
         val startRadiusPx = 4f * density
         val endRadiusPx = 8f * density
         val endElevationPx = 8f * density
+
+        CairnMotion.hideHeroOrigin()
 
         val targetW = binding.coverCard.width.toFloat().coerceAtLeast(1f)
         val targetH = binding.coverCard.height.toFloat().coerceAtLeast(1f)
@@ -1092,41 +1722,14 @@ class PlayerActivity : AppCompatActivity() {
         val deltaX = origin.exactCenterX() - targetCenterX
         val deltaY = origin.exactCenterY() - targetCenterY
 
-        val bgDrawable = binding.playerRoot.background?.mutate()?.also {
-            binding.playerRoot.background = it
-        }
-        bgDrawable?.alpha = 0
-        if (binding.dynamicBackgroundView.visibility == View.VISIBLE) {
-            binding.dynamicBackgroundView.alpha = 0f
-            binding.dynamicBackgroundView.animate()
-                .alpha(1f)
-                .setDuration(240L)
-                .setInterpolator(CairnMotion.standardInterpolator)
-                .start()
-        }
-        backgroundAnimator?.cancel()
-        backgroundAnimator = ValueAnimator.ofInt(0, 255).apply {
-            duration = 240L
-            interpolator = CairnMotion.standardInterpolator
-            addUpdateListener { bgDrawable?.alpha = it.animatedValue as Int }
-            doOnEnd { bgDrawable?.alpha = 255 }
-            start()
+        val startY = binding.playerRoot.height.toFloat()
+            .takeIf { it > 0f } ?: resources.displayMetrics.heightPixels.toFloat()
+        val sheetViews = sheetTransitionViews(includeHeroCover = false, includeAll = true)
+        for (child in sheetViews) {
+            child.translationY = startY
         }
 
-        val toolbarOffset = -12f * density
-        val sectionOffset = 44f * density
-        for (child in chromeTransitionViews()) {
-            child.animate().cancel()
-            child.alpha = 0f
-            child.translationY = if (child.id == R.id.playerTopBar) toolbarOffset else sectionOffset
-            child.animate()
-                .alpha(1f)
-                .translationY(0f)
-                .setDuration(260L)
-                .setInterpolator(CairnMotion.decelerateInterpolator)
-                .start()
-        }
-
+        binding.coverCard.translationZ = 16f * density
         binding.coverCard.pivotX = targetW / 2f
         binding.coverCard.pivotY = targetH / 2f
         binding.coverCard.translationX = deltaX
@@ -1139,24 +1742,29 @@ class PlayerActivity : AppCompatActivity() {
         heroAnimator?.cancel()
         var cancelled = false
         heroAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 300L
-            interpolator = CairnMotion.standardInterpolator
+            duration = CairnMotion.DURATION_PLAYER_ENTER
+            interpolator = CairnMotion.pageInterpolator
             addUpdateListener { anim ->
                 val t = anim.animatedValue as Float
-                val xProgress = 1f - (1f - t) * (1f - t)
+                val sheetY = lerp(startY, 0f, t)
+                for (child in sheetViews) {
+                    child.translationY = sheetY
+                }
+
                 val sx = lerp(startScaleX, 1f, t)
                 val sy = lerp(startScaleY, 1f, t)
-                binding.coverCard.translationX = lerp(deltaX, 0f, xProgress)
+                binding.coverCard.translationX = lerp(deltaX, 0f, t)
                 binding.coverCard.translationY = lerp(deltaY, 0f, t)
                 binding.coverCard.scaleX = sx
                 binding.coverCard.scaleY = sy
-                val visualStartRadius = (startRadiusPx / sx.coerceAtLeast(0.05f)).coerceAtMost(targetW / 2f)
-                binding.coverCard.radius = lerp(visualStartRadius, endRadiusPx, t)
+                val targetVisualRadius = lerp(startRadiusPx, endRadiusPx, t)
+                binding.coverCard.radius = (targetVisualRadius / sx.coerceAtLeast(0.05f)).coerceAtMost(targetW / 2f)
                 binding.coverCard.cardElevation = lerp(0f, endElevationPx, t)
             }
             doOnCancel { cancelled = true }
             doOnEnd {
                 if (!cancelled) {
+                    CairnMotion.revealHeroOrigin()
                     resetCoverPresentation()
                 }
             }
@@ -1168,124 +1776,126 @@ class PlayerActivity : AppCompatActivity() {
         if (isClosing) return
         isClosing = true
 
-        cancelPlayerAnimators()
+        cancelPlayerAnimators(resetLyricsState = false)
+        CairnMotion.revealHeroOrigin()
 
         if (!CairnMotion.areAnimatorsEnabled(this)) {
+            CairnMotion.revealHeroReturnTarget()
             finish()
             return
         }
 
-        // Lyrics mode hides the big cover, so its header thumbnail flies back instead.
         val heroCover = if (showingLyrics) binding.miniHeaderCover else binding.coverCard
-        val miniCoverRect = if (heroCover.visibility == View.VISIBLE &&
+        val heroRect = if (heroCover.visibility == View.VISIBLE &&
             heroCover.width > 0 &&
             heroCover.height > 0
         ) {
-            CairnMotion.captureReturnMiniCoverRect()
+            CairnMotion.captureHeroReturnRect()
         } else {
             null
         }
 
-        if (miniCoverRect != null) {
-            animateHeroExit(heroCover, miniCoverRect)
+        if (heroRect != null) {
+            animateHeroExit(heroCover, heroRect)
         } else {
+            val startY = binding.playerBackdrop.translationY
             val endY = binding.playerRoot.height.toFloat()
                 .takeIf { it > 0f } ?: resources.displayMetrics.heightPixels.toFloat()
-            binding.playerRoot.animate()
-                .translationY(endY)
-                .setDuration(240L)
-                .setInterpolator(CairnMotion.accelerateInterpolator)
-                .withEndAction {
-                    if (!isFinishing && !isDestroyed) finish()
+            val views = sheetTransitionViews(includeHeroCover = true, includeAll = true)
+            var cancelled = false
+            heroAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+                duration = CairnMotion.DURATION_PLAYER_EXIT
+                interpolator = CairnMotion.pageInterpolator
+                addUpdateListener { anim ->
+                    val y = lerp(startY, endY, anim.animatedValue as Float)
+                    for (child in views) {
+                        child.translationY = y
+                    }
                 }
-                .start()
+                doOnCancel { cancelled = true }
+                doOnEnd {
+                    if (!cancelled && !isFinishing && !isDestroyed) {
+                        CairnMotion.revealHeroReturnTarget()
+                        finish()
+                    }
+                }
+                start()
+            }
         }
     }
 
     private fun animateHeroExit(heroCover: View, origin: Rect) {
         val density = resources.displayMetrics.density
-        val startRadiusPx = 4f * density
-        val endRadiusPx = 8f * density
-        val endElevationPx = 8f * density
-        // Only the big cover card carries a shadow and a radius that must settle onto the mini cover.
+        val smallRadiusPx = 4f * density
+        val bigRadiusPx = 8f * density
         val coverCard = heroCover as? MaterialCardView
 
+        CairnMotion.hideHeroReturnTarget()
+
         if (heroCover === binding.miniHeaderCover) {
-            // Keep the header cover above the content it flies over on its way down.
             binding.playerTopBar.translationZ = 16f * density
+        } else {
+            heroCover.translationZ = 16f * density
         }
 
-        heroCover.translationX = 0f
-        heroCover.translationY = 0f
-        heroCover.scaleX = 1f
-        heroCover.scaleY = 1f
+        val startTranslationX = heroCover.translationX
+        val startTranslationY = heroCover.translationY
+        val startScaleX = heroCover.scaleX
+        val startScaleY = heroCover.scaleY
+        heroCover.pivotX = heroCover.width / 2f
+        heroCover.pivotY = heroCover.height / 2f
 
         val targetW = heroCover.width.toFloat().coerceAtLeast(1f)
         val targetH = heroCover.height.toFloat().coerceAtLeast(1f)
         val targetLoc = IntArray(2)
         heroCover.getLocationOnScreen(targetLoc)
-        val targetCenterX = targetLoc[0] + targetW / 2f
-        val targetCenterY = targetLoc[1] + targetH / 2f
+        val targetCenterX = targetLoc[0] + targetW / 2f - startTranslationX
+        val targetCenterY = targetLoc[1] + targetH / 2f - startTranslationY
 
         val endScaleX = (origin.width().toFloat() / targetW).coerceIn(0.05f, 1.5f)
         val endScaleY = (origin.height().toFloat() / targetH).coerceIn(0.05f, 1.5f)
         val deltaX = origin.exactCenterX() - targetCenterX
         val deltaY = origin.exactCenterY() - targetCenterY
-
-        val bgDrawable = binding.playerRoot.background?.mutate()?.also {
-            binding.playerRoot.background = it
+        val cardStartVisualRadius = if (coverCard != null) {
+            (coverCard.radius * startScaleX).coerceIn(smallRadiusPx, bigRadiusPx)
+        } else {
+            smallRadiusPx
         }
-        val startAlpha = bgDrawable?.alpha ?: 255
-        backgroundAnimator = ValueAnimator.ofInt(startAlpha, 0).apply {
-            duration = 230L
-            interpolator = CairnMotion.standardInterpolator
-            addUpdateListener { bgDrawable?.alpha = it.animatedValue as Int }
-            start()
-        }
+        val cardStartElevationPx = coverCard?.cardElevation ?: 0f
 
-        if (binding.dynamicBackgroundView.visibility == View.VISIBLE) {
-            binding.dynamicBackgroundView.animate()
-                .alpha(0f)
-                .setDuration(180L)
-                .setInterpolator(CairnMotion.accelerateInterpolator)
-                .start()
-        }
+        val startSheetY = binding.playerBackdrop.translationY
+        val endSheetY = binding.playerRoot.height.toFloat()
+            .takeIf { it > 0f } ?: resources.displayMetrics.heightPixels.toFloat()
+        val sheetViews = sheetTransitionViews(includeHeroCover = false, includeAll = true)
 
-        val toolbarOffset = -12f * density
-        val sectionOffset = 36f * density
-        for (child in chromeTransitionViews()) {
-            child.animate()
-                .alpha(0f)
-                .translationY(if (child.id == R.id.playerTopBar) toolbarOffset else sectionOffset)
-                .setDuration(180L)
-                .setInterpolator(CairnMotion.accelerateInterpolator)
-                .start()
-        }
-
-        heroCover.pivotX = targetW / 2f
-        heroCover.pivotY = targetH / 2f
         var cancelled = false
         heroAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 250L
-            interpolator = CairnMotion.standardInterpolator
+            duration = CairnMotion.DURATION_PLAYER_EXIT
+            interpolator = CairnMotion.pageInterpolator
             addUpdateListener { anim ->
                 val t = anim.animatedValue as Float
-                val xProgress = t * t
-                val sx = lerp(1f, endScaleX, t)
-                val sy = lerp(1f, endScaleY, t)
-                heroCover.translationX = lerp(0f, deltaX, xProgress)
-                heroCover.translationY = lerp(0f, deltaY, t)
+                val sheetY = lerp(startSheetY, endSheetY, t)
+                for (child in sheetViews) {
+                    child.translationY = sheetY
+                }
+
+                val sx = lerp(startScaleX, endScaleX, t)
+                val sy = lerp(startScaleY, endScaleY, t)
+                heroCover.translationX = lerp(startTranslationX, deltaX, t)
+                heroCover.translationY = lerp(startTranslationY, deltaY, t)
                 heroCover.scaleX = sx
                 heroCover.scaleY = sy
                 if (coverCard != null) {
-                    val visualEndRadius = (startRadiusPx / sx.coerceAtLeast(0.05f)).coerceAtMost(targetW / 2f)
-                    coverCard.radius = lerp(endRadiusPx, visualEndRadius, t)
-                    coverCard.cardElevation = lerp(endElevationPx, 0f, t)
+                    val targetVisualRadius = lerp(cardStartVisualRadius, smallRadiusPx, t)
+                    coverCard.radius = (targetVisualRadius / sx.coerceAtLeast(0.05f)).coerceAtMost(targetW / 2f)
+                    coverCard.cardElevation = lerp(cardStartElevationPx, 0f, t)
                 }
             }
             doOnCancel { cancelled = true }
             doOnEnd {
                 if (!cancelled && !isFinishing && !isDestroyed) {
+                    CairnMotion.revealHeroOrigin()
+                    CairnMotion.revealHeroReturnTarget()
                     finish()
                 }
             }
@@ -1297,51 +1907,40 @@ class PlayerActivity : AppCompatActivity() {
         val density = resources.displayMetrics.density
         binding.coverCard.translationX = 0f
         binding.coverCard.translationY = 0f
+        binding.coverCard.translationZ = 0f
         binding.coverCard.scaleX = 1f
         binding.coverCard.scaleY = 1f
         binding.coverCard.radius = 8f * density
         binding.coverCard.cardElevation = 8f * density
-        binding.playerRoot.background?.alpha = 255
-        if (binding.dynamicBackgroundView.visibility == View.VISIBLE) {
-            binding.dynamicBackgroundView.alpha = 1f
-        }
-        for (child in chromeTransitionViews(includeHiddenCoverDetails = true)) {
-            child.alpha = 1f
+        for (child in sheetTransitionViews(includeHeroCover = true, includeAll = true)) {
             child.translationY = 0f
         }
     }
 
-    private fun cancelPlayerAnimators() {
-        heroAnimator?.cancel()
-        heroAnimator = null
-        backgroundAnimator?.cancel()
-        backgroundAnimator = null
-        cancelLyricsToggleAnimator()
-        binding.playerRoot.animate().cancel()
-        binding.dynamicBackgroundView.animate().cancel()
-        for (child in chromeTransitionViews(includeHiddenCoverDetails = true)) {
-            child.animate().cancel()
+    private fun sheetTransitionViews(includeHeroCover: Boolean, includeAll: Boolean = false): List<View> {
+        val views = ArrayList<View>(binding.playerContentContainer.childCount + 6)
+        views.add(binding.playerBackdrop)
+        if (includeAll || binding.dynamicBackgroundView.visibility == View.VISIBLE) {
+            views.add(binding.dynamicBackgroundView)
         }
-    }
-
-    private fun chromeTransitionViews(includeHiddenCoverDetails: Boolean = false): List<View> {
-        val views = ArrayList<View>(binding.playerContentContainer.childCount + 4)
+        if (includeAll || binding.waveformView.visibility == View.VISIBLE) {
+            views.add(binding.waveformView)
+        }
+        if (includeHeroCover) {
+            views.add(binding.playerContentContainer)
+            return views
+        }
         for (i in 0 until binding.playerContentContainer.childCount) {
             val child = binding.playerContentContainer.getChildAt(i)
             if (child.id == R.id.centerStage) {
-                if (showingLyrics) {
+                if (includeAll || showingLyrics) {
                     views.add(binding.lyricsPanel)
                 }
-                if (includeHiddenCoverDetails || binding.coverPanel.visibility == View.VISIBLE) {
+                if (includeAll || binding.coverPanel.visibility == View.VISIBLE) {
                     views.add(binding.coverMetaGroup)
-                    if (includeHiddenCoverDetails || binding.waveformView.visibility == View.VISIBLE) {
-                        views.add(binding.waveformView)
-                    }
                 }
             } else if (showingLyrics && child.id == R.id.playerTopBar) {
-                // The header cover is the exit hero, so it stays out of the chrome that fades away.
                 views.add(binding.btnCollapsePlayer)
-                views.add(binding.btnMore)
                 views.add(binding.miniHeaderTitle)
                 views.add(binding.miniHeaderArtist)
             } else {
@@ -1351,44 +1950,43 @@ class PlayerActivity : AppCompatActivity() {
         return views
     }
 
+    override fun finish() {
+        super.finish()
+        CairnMotion.finishNoSystemPlayerTransitions(this)
+    }
+
+    private fun cancelPlayerAnimators(resetLyricsState: Boolean = true) {
+        heroAnimator?.cancel()
+        heroAnimator = null
+        compactControlsAnimator?.cancel()
+        compactControlsAnimator = null
+        pullResetAnimator?.cancel()
+        pullResetAnimator = null
+        coverSwipeAnimator?.cancel()
+        coverSwipeAnimator = null
+        binding.coverGhostCard.visibility = View.GONE
+        binding.coverGhostCard.translationX = 0f
+        cancelLyricsToggleAnimator(resetState = resetLyricsState)
+    }
+
     private fun lerp(start: Float, end: Float, fraction: Float): Float =
         start + (end - start) * fraction
 
-    override fun finish() {
-        super.finish()
-        CairnMotion.finishNoSystemClose(this)
-    }
-
     override fun onDestroy() {
-        if (isFinishing) {
-            CairnMotion.clearReturnMiniCoverTarget()
-        }
+        CairnMotion.revealHeroOrigin()
+        CairnMotion.revealHeroReturnTarget()
+        stopVerbatimFrameLoop()
         detachWaveformObserver()
+        pullVelocityTracker?.recycle()
+        pullVelocityTracker = null
         colorExtractionJob?.cancel()
         lyricScrollResumeJob?.cancel()
         cancelPlayerAnimators()
-        TransitionManager.endTransitions(binding.topHeaderSlot)
-        TransitionManager.endTransitions(binding.centerStage)
-        binding.playerCover.animate().cancel()
-        binding.miniHeaderCover.animate().cancel()
-        binding.lyricSeekOverlay.animate().cancel()
-        binding.fabPlayPause.animate().cancel()
-        binding.btnPrev.animate().cancel()
-        binding.btnNext.animate().cancel()
-        binding.btnFavorite.animate().cancel()
-        binding.btnToggleLyrics.animate().cancel()
-        binding.btnQueue.animate().cancel()
         super.onDestroy()
     }
 
     companion object {
         private const val MANUAL_SCROLL_RESUME_DELAY_MS = 3500L
-        private const val ID_ADD_PLAYLIST = 1
-        private const val ID_SLEEP_TIMER = 2
-        private const val ID_STATUS_LYRIC = 3
-        private const val ID_DYNAMIC_BG = 4
-        private const val ID_WAVEFORM = 5
-        private const val ID_LYRIC_STYLE = 6
-        private const val ID_SETTINGS = 7
+        private const val LYRIC_TRANSITION_LEAD_MS = 240L
     }
 }

@@ -22,6 +22,7 @@ import com.litho.cairn.BuildConfig
 import com.litho.cairn.R
 import com.litho.cairn.core.CairnServiceLocator
 import com.litho.cairn.databinding.ActivitySettingsBinding
+import com.litho.cairn.player.WaveformDisplayMode
 import com.litho.cairn.ui.common.CairnFeedback
 import com.litho.cairn.ui.common.CairnMotion
 import com.litho.cairn.ui.common.enableSeamlessEdgeToEdge
@@ -53,7 +54,7 @@ class SettingsActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableSeamlessEdgeToEdge()
-        CairnMotion.configureSharedAxisXClose(this)
+        CairnMotion.configureSlidePageTarget(this)
         binding = ActivitySettingsBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
@@ -104,12 +105,25 @@ class SettingsActivity : AppCompatActivity() {
             binding.switchDynamicBg.isChecked = playerPrefs.toggleDynamicBackground()
         }
 
-        binding.switchWaveform.isChecked = playerPrefs.waveformEnabled.value
-        binding.switchWaveform.setOnCheckedChangeListener { _, isChecked ->
-            playerPrefs.setWaveformEnabled(isChecked)
-        }
+        updateWaveformSummary()
         binding.settingWaveform.setOnClickListener {
-            binding.switchWaveform.isChecked = playerPrefs.toggleWaveformEnabled()
+            showWaveformModeDialog()
+        }
+
+        binding.switchPullToDismiss.isChecked = playerPrefs.pullToDismissEnabled.value
+        binding.switchPullToDismiss.setOnCheckedChangeListener { _, isChecked ->
+            playerPrefs.setPullToDismissEnabled(isChecked)
+        }
+        binding.settingPullToDismiss.setOnClickListener {
+            binding.switchPullToDismiss.isChecked = playerPrefs.togglePullToDismissEnabled()
+        }
+
+        binding.switchTapLyricSeek.isChecked = playerPrefs.tapLyricToSeek.value
+        binding.switchTapLyricSeek.setOnCheckedChangeListener { _, isChecked ->
+            playerPrefs.setTapLyricToSeek(isChecked)
+        }
+        binding.settingTapLyricSeek.setOnClickListener {
+            binding.switchTapLyricSeek.isChecked = playerPrefs.toggleTapLyricToSeek()
         }
 
         updateLyricStyleSummary()
@@ -176,11 +190,6 @@ class SettingsActivity : AppCompatActivity() {
         }
     }
 
-    override fun finish() {
-        super.finish()
-        CairnMotion.finishSharedAxisXClose(this)
-    }
-
     private fun refreshCacheSummary() {
         if (!locator.flavorCapabilities.isOnlineEnabled) {
             binding.textClearCacheSummary.text = "清理封面内存缓存"
@@ -244,6 +253,32 @@ class SettingsActivity : AppCompatActivity() {
             AppCompatDelegate.MODE_NIGHT_YES -> "深色模式"
             else -> "跟随系统"
         }
+    }
+
+    override fun finish() {
+        super.finish()
+        CairnMotion.finishSlidePage(this)
+    }
+
+    private fun showWaveformModeDialog() {
+        val playerPrefs = locator.playerPreferences
+        val modes = WaveformDisplayMode.entries
+        val labels = modes.map { it.label }.toTypedArray()
+        val checkedIndex = modes.indexOf(playerPrefs.waveformDisplayMode.value).coerceAtLeast(0)
+
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.player_waveform_title)
+            .setSingleChoiceItems(labels, checkedIndex) { dialog, which ->
+                playerPrefs.setWaveformDisplayMode(modes[which])
+                updateWaveformSummary()
+                dialog.dismiss()
+            }
+            .setNegativeButton(R.string.action_cancel, null)
+            .show()
+    }
+
+    private fun updateWaveformSummary() {
+        binding.textWaveformSummary.text = locator.playerPreferences.waveformDisplayMode.value.label
     }
 
     private fun updateLyricStyleSummary() {

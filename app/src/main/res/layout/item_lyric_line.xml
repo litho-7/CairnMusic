@@ -4,19 +4,21 @@
     android:layout_height="wrap_content"
     android:background="?attr/selectableItemBackground"
     android:clickable="true"
+    android:clipChildren="false"
+    android:clipToPadding="false"
     android:focusable="true"
     android:minHeight="48dp"
     android:orientation="vertical"
     android:paddingHorizontal="24dp"
     android:paddingVertical="12dp">
 
-    <TextView
+    <com.litho.cairn.ui.player.VerbatimLyricTextView
         android:id="@+id/lyricText"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:fontFamily="sans-serif-medium"
+        android:fontFamily="sans-serif"
         android:gravity="start"
-        android:lineSpacingMultiplier="1.2"
+        android:lineSpacingMultiplier="1.22"
         android:textAppearance="?attr/textAppearanceHeadline6"
         android:textColor="@color/cairn_text_secondary" />
 

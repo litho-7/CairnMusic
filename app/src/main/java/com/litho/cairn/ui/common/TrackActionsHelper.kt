@@ -1,6 +1,5 @@
 package com.litho.cairn.ui.common
 
-import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.graphics.Rect
@@ -9,7 +8,6 @@ import android.view.LayoutInflater
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.LinearLayout
-import androidx.appcompat.widget.PopupMenu
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
@@ -34,23 +32,19 @@ object TrackActionsHelper {
         sharedCoverView: View? = null
     ) {
         if (context is PlayerActivity) return
-        val rect = CairnMotion.captureScreenRect(sharedCoverView)
-        openPlayerFromRect(
-            context = context,
-            originRect = rect
-        )
+        openPlayerFromRect(context, CairnMotion.resolvePlayerOrigin(context, sharedCoverView))
     }
 
     fun openPlayerFromRect(
         context: Context,
-        originRect: Rect? = null
+        origin: Pair<Rect, View>? = null
     ) {
         if (context is PlayerActivity) return
         val intent = Intent(context, PlayerActivity::class.java)
         CairnMotion.startPlayerWithOrigin(
             context = context,
             intent = intent,
-            originRect = originRect
+            origin = origin
         )
     }
 
@@ -113,6 +107,10 @@ object TrackActionsHelper {
         return til to editText
     }
 
+    fun createOverflowMenu(context: Context, anchor: View): CairnOverflowMenu {
+        return CairnOverflowMenu(context, anchor)
+    }
+
     fun showTrackOverflowMenu(
         context: Context,
         anchor: View,
@@ -125,52 +123,37 @@ object TrackActionsHelper {
         val locator = CairnServiceLocator.get(context)
         val isFav = locator.repository.favoriteIds.value.contains(track.id)
 
-        PopupMenu(context, anchor).apply {
-            menu.add(0, 1, 0, context.getString(R.string.action_play_next))
-            menu.add(0, 2, 1, if (isFav) "取消喜欢" else "加入我喜欢")
-            menu.add(0, 3, 2, context.getString(R.string.action_add_to_playlist))
-            if (removablePlaylistId != null) {
-                menu.add(0, 4, 3, context.getString(R.string.action_remove_from_playlist))
+        createOverflowMenu(context, anchor).apply {
+            addItem(R.string.action_play_next) {
+                locator.playbackController.playNext(track)
+                showScopedFeedback(context, feedbackHostView, "已加入下一首播放")
             }
-            setOnMenuItemClickListener { item ->
-                when (item.itemId) {
-                    1 -> {
-                        locator.playbackController.playNext(track)
-                        showScopedFeedback(context, feedbackHostView, "已加入下一首播放")
-                        true
-                    }
-                    2 -> {
-                        scope.launch {
-                            val nowFav = locator.repository.toggleFavorite(track)
-                            showScopedFeedback(
-                                context = context,
-                                hostView = feedbackHostView,
-                                message = if (nowFav) "已添加到我喜欢的音乐" else "已取消喜欢",
-                                actionLabel = if (!nowFav) context.getString(R.string.action_undo) else null,
-                                onAction = if (!nowFav) {
-                                    {
-                                        scope.launch { locator.repository.toggleFavorite(track) }
-                                    }
-                                } else null
-                            )
-                        }
-                        true
-                    }
-                    3 -> {
-                        showAddToPlaylistDialog(context, scope, track, feedbackHostView)
-                        true
-                    }
-                    4 -> {
-                        if (removablePlaylistId != null) {
-                            scope.launch {
-                                locator.repository.removeTrackFromPlaylist(removablePlaylistId, track.id)
-                                onRemovedFromPlaylist?.invoke()
-                                showScopedFeedback(context, feedbackHostView, "已从歌单移除")
+            addItem(if (isFav) "取消喜欢" else "加入我喜欢") {
+                scope.launch {
+                    val nowFav = locator.repository.toggleFavorite(track)
+                    showScopedFeedback(
+                        context = context,
+                        hostView = feedbackHostView,
+                        message = if (nowFav) "已添加到我喜欢的音乐" else "已取消喜欢",
+                        actionLabel = if (!nowFav) context.getString(R.string.action_undo) else null,
+                        onAction = if (!nowFav) {
+                            {
+                                scope.launch { locator.repository.toggleFavorite(track) }
                             }
-                        }
-                        true
+                        } else null
+                    )
+                }
+            }
+            addItem(R.string.action_add_to_playlist) {
+                showAddToPlaylistDialog(context, scope, track, feedbackHostView)
+            }
+            if (removablePlaylistId != null) {
+                addItem(R.string.action_remove_from_playlist) {
+                    scope.launch {
+                        locator.repository.removeTrackFromPlaylist(removablePlaylistId, track.id)
+                        onRemovedFromPlaylist?.invoke()
+                        showScopedFeedback(context, feedbackHostView, "已从歌单移除")
                     }
-                    else -> false
                 }
             }
             show()
@@ -252,15 +235,15 @@ object TrackActionsHelper {
         adapter = TrackAdapter(
             artworkLoader = locator.artworkLoader,
             onTrackClick = { track, index, coverView ->
-                val originRect = CairnMotion.captureScreenRect(coverView)
+                val origin = CairnMotion.resolvePlayerOrigin(context, coverView)
                 if (onPlayAll != null) {
                     onPlayAll(currentTracks, index)
                     dialog.dismiss()
-                    openPlayerFromRect(context = context, originRect = originRect)
+                    openPlayerFromRect(context = context, origin = origin)
                 } else if (track.isLocal) {
                     locator.playbackController.playTracks(currentTracks, index)
                     dialog.dismiss()
-                    openPlayerFromRect(context = context, originRect = originRect)
+                    openPlayerFromRect(context = context, origin = origin)
                 } else {
                     locator.playbackController.playTracks(currentTracks, index) {
                         if (dialog.isShowing) dialog.dismiss()

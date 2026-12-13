@@ -6,7 +6,6 @@ import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import androidx.appcompat.widget.PopupMenu
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
@@ -83,7 +82,7 @@ class MeFragment : Fragment() {
         }
 
         binding.cardOpenSettings.setOnClickListener {
-            CairnMotion.startSharedAxisX(requireContext(), Intent(requireContext(), SettingsActivity::class.java))
+            CairnMotion.startSlidePage(requireContext(), Intent(requireContext(), SettingsActivity::class.java))
         }
 
         if (locator.flavorCapabilities.isOnlineEnabled) {
@@ -205,50 +204,40 @@ class MeFragment : Fragment() {
     }
 
     private fun showPlaylistMenu(anchor: View, playlist: Playlist, locator: CairnServiceLocator) {
-        PopupMenu(requireContext(), anchor).apply {
-            menu.add(0, 1, 0, "重命名")
-            menu.add(0, 2, 1, getString(R.string.action_delete))
-            setOnMenuItemClickListener { item ->
-                when (item.itemId) {
-                    1 -> {
-                        val (container, input) = TrackActionsHelper.createOutlinedInputView(
-                            context = requireContext(),
-                            hint = "输入歌单名称",
-                            initialText = playlist.name
-                        )
-                        MaterialAlertDialogBuilder(requireContext())
-                            .setTitle("重命名歌单")
-                            .setView(container)
-                            .setPositiveButton(R.string.action_confirm) { _, _ ->
-                                val next = input.text?.toString()?.trim().orEmpty()
-                                if (next.isNotEmpty()) {
-                                    viewLifecycleOwner.lifecycleScope.launch {
-                                        locator.repository.renamePlaylist(playlist.id, next)
-                                    }
-                                }
+        TrackActionsHelper.createOverflowMenu(requireContext(), anchor)
+            .addItem("重命名") {
+                val (container, input) = TrackActionsHelper.createOutlinedInputView(
+                    context = requireContext(),
+                    hint = "输入歌单名称",
+                    initialText = playlist.name
+                )
+                MaterialAlertDialogBuilder(requireContext())
+                    .setTitle("重命名歌单")
+                    .setView(container)
+                    .setPositiveButton(R.string.action_confirm) { _, _ ->
+                        val next = input.text?.toString()?.trim().orEmpty()
+                        if (next.isNotEmpty()) {
+                            viewLifecycleOwner.lifecycleScope.launch {
+                                locator.repository.renamePlaylist(playlist.id, next)
                             }
-                            .setNegativeButton(R.string.action_cancel, null)
-                            .show()
-                        true
+                        }
                     }
-                    2 -> {
-                        MaterialAlertDialogBuilder(requireContext())
-                            .setTitle("删除歌单")
-                            .setMessage("确定删除「${playlist.name}」吗？")
-                            .setPositiveButton(R.string.action_delete) { _, _ ->
-                                viewLifecycleOwner.lifecycleScope.launch {
-                                    locator.repository.deletePlaylist(playlist.id)
-                                }
-                            }
-                            .setNegativeButton(R.string.action_cancel, null)
-                            .show()
-                        true
-                    }
-                    else -> false
-                }
+                    .setNegativeButton(R.string.action_cancel, null)
+                    .show()
             }
-            show()
-        }
+            .addItem(R.string.action_delete) {
+                MaterialAlertDialogBuilder(requireContext())
+                    .setTitle("删除歌单")
+                    .setMessage("确定删除「${playlist.name}」吗？")
+                    .setPositiveButton(R.string.action_delete) { _, _ ->
+                        viewLifecycleOwner.lifecycleScope.launch {
+                            locator.repository.deletePlaylist(playlist.id)
+                        }
+                    }
+                    .setNegativeButton(R.string.action_cancel, null)
+                    .show()
+            }
+            .show()
     }
 
     override fun onDestroyView() {

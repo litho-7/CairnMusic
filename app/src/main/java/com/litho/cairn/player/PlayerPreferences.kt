@@ -26,8 +26,29 @@ enum class LyricAlignment(val label: String) {
     }
 }
 
+enum class WaveformDisplayMode(val label: String) {
+    OFF("关闭"),
+    COVER_ONLY("仅封面页"),
+    LYRICS_ONLY("仅歌词页"),
+    BOTH("封面与歌词页均显示");
+
+    val isEnabled: Boolean get() = this != OFF
+
+    fun isVisibleIn(showingLyrics: Boolean): Boolean = when (this) {
+        OFF -> false
+        COVER_ONLY -> !showingLyrics
+        LYRICS_ONLY -> showingLyrics
+        BOTH -> true
+    }
+
+    companion object {
+        fun fromName(name: String?): WaveformDisplayMode? =
+            entries.firstOrNull { it.name == name }
+    }
+}
+
 /**
- * Lightweight SharedPreferences-backed configuration for the redesigned Player & Lyrics UI.
+ * Lightweight SharedPreferences-backed configuration for the Player & Lyrics UI.
  */
 class PlayerPreferences(context: Context) {
 
@@ -36,8 +57,8 @@ class PlayerPreferences(context: Context) {
     private val _dynamicBackground = MutableStateFlow(prefs.getBoolean(KEY_DYNAMIC_BG, false))
     val dynamicBackground: StateFlow<Boolean> = _dynamicBackground.asStateFlow()
 
-    private val _waveformEnabled = MutableStateFlow(prefs.getBoolean(KEY_WAVEFORM, false))
-    val waveformEnabled: StateFlow<Boolean> = _waveformEnabled.asStateFlow()
+    private val _waveformDisplayMode = MutableStateFlow(loadInitialWaveformMode())
+    val waveformDisplayMode: StateFlow<WaveformDisplayMode> = _waveformDisplayMode.asStateFlow()
 
     private val _showTranslation = MutableStateFlow(prefs.getBoolean(KEY_SHOW_TRANSLATION, true))
     val showTranslation: StateFlow<Boolean> = _showTranslation.asStateFlow()
@@ -52,6 +73,28 @@ class PlayerPreferences(context: Context) {
     )
     val lyricAlignment: StateFlow<LyricAlignment> = _lyricAlignment.asStateFlow()
 
+    private val _pullToDismissEnabled = MutableStateFlow(prefs.getBoolean(KEY_PULL_TO_DISMISS, false))
+    val pullToDismissEnabled: StateFlow<Boolean> = _pullToDismissEnabled.asStateFlow()
+
+    private val _tapLyricToSeek = MutableStateFlow(prefs.getBoolean(KEY_TAP_LYRIC_TO_SEEK, false))
+    val tapLyricToSeek: StateFlow<Boolean> = _tapLyricToSeek.asStateFlow()
+
+    private val _lyricsCompactControls = MutableStateFlow(prefs.getBoolean(KEY_LYRICS_COMPACT_CONTROLS, false))
+    val lyricsCompactControls: StateFlow<Boolean> = _lyricsCompactControls.asStateFlow()
+
+    private val _lyricOffsetMs = MutableStateFlow(prefs.getLong(KEY_LYRIC_OFFSET_MS, 0L))
+    val lyricOffsetMs: StateFlow<Long> = _lyricOffsetMs.asStateFlow()
+
+    private fun loadInitialWaveformMode(): WaveformDisplayMode {
+        val savedName = prefs.getString(KEY_WAVEFORM_DISPLAY_MODE, null)
+        WaveformDisplayMode.fromName(savedName)?.let { return it }
+        return if (prefs.getBoolean(KEY_WAVEFORM, false)) {
+            WaveformDisplayMode.COVER_ONLY
+        } else {
+            WaveformDisplayMode.OFF
+        }
+    }
+
     fun setDynamicBackground(enabled: Boolean) {
         if (_dynamicBackground.value == enabled) return
         prefs.edit().putBoolean(KEY_DYNAMIC_BG, enabled).apply()
@@ -64,16 +107,13 @@ class PlayerPreferences(context: Context) {
         return next
     }
 
-    fun setWaveformEnabled(enabled: Boolean) {
-        if (_waveformEnabled.value == enabled) return
-        prefs.edit().putBoolean(KEY_WAVEFORM, enabled).apply()
-        _waveformEnabled.value = enabled
-    }
-
-    fun toggleWaveformEnabled(): Boolean {
-        val next = !_waveformEnabled.value
-        setWaveformEnabled(next)
-        return next
+    fun setWaveformDisplayMode(mode: WaveformDisplayMode) {
+        if (_waveformDisplayMode.value == mode) return
+        prefs.edit()
+            .putString(KEY_WAVEFORM_DISPLAY_MODE, mode.name)
+            .putBoolean(KEY_WAVEFORM, mode.isEnabled)
+            .apply()
+        _waveformDisplayMode.value = mode
     }
 
     fun setShowTranslation(show: Boolean) {
@@ -100,12 +140,66 @@ class PlayerPreferences(context: Context) {
         _lyricAlignment.value = alignment
     }
 
+    fun setPullToDismissEnabled(enabled: Boolean) {
+        if (_pullToDismissEnabled.value == enabled) return
+        prefs.edit().putBoolean(KEY_PULL_TO_DISMISS, enabled).apply()
+        _pullToDismissEnabled.value = enabled
+    }
+
+    fun togglePullToDismissEnabled(): Boolean {
+        val next = !_pullToDismissEnabled.value
+        setPullToDismissEnabled(next)
+        return next
+    }
+
+    fun setTapLyricToSeek(enabled: Boolean) {
+        if (_tapLyricToSeek.value == enabled) return
+        prefs.edit().putBoolean(KEY_TAP_LYRIC_TO_SEEK, enabled).apply()
+        _tapLyricToSeek.value = enabled
+    }
+
+    fun toggleTapLyricToSeek(): Boolean {
+        val next = !_tapLyricToSeek.value
+        setTapLyricToSeek(next)
+        return next
+    }
+
+    fun setLyricsCompactControls(compact: Boolean) {
+        if (_lyricsCompactControls.value == compact) return
+        prefs.edit().putBoolean(KEY_LYRICS_COMPACT_CONTROLS, compact).apply()
+        _lyricsCompactControls.value = compact
+    }
+
+    fun toggleLyricsCompactControls(): Boolean {
+        val next = !_lyricsCompactControls.value
+        setLyricsCompactControls(next)
+        return next
+    }
+
+    fun setLyricOffsetMs(offsetMs: Long) {
+        val clamped = offsetMs.coerceIn(-15_000L, 15_000L)
+        if (_lyricOffsetMs.value == clamped) return
+        prefs.edit().putLong(KEY_LYRIC_OFFSET_MS, clamped).apply()
+        _lyricOffsetMs.value = clamped
+    }
+
+    fun adjustLyricOffsetMs(deltaMs: Long): Long {
+        val next = (_lyricOffsetMs.value + deltaMs).coerceIn(-15_000L, 15_000L)
+        setLyricOffsetMs(next)
+        return next
+    }
+
     companion object {
         private const val PREFS_NAME = "cairn_player_prefs"
         private const val KEY_DYNAMIC_BG = "dynamic_background"
         private const val KEY_WAVEFORM = "waveform_enabled"
+        private const val KEY_WAVEFORM_DISPLAY_MODE = "waveform_display_mode"
         private const val KEY_SHOW_TRANSLATION = "show_lyric_translation"
         private const val KEY_LYRIC_FONT_SIZE = "lyric_font_size"
         private const val KEY_LYRIC_ALIGNMENT = "lyric_alignment"
+        private const val KEY_PULL_TO_DISMISS = "pull_to_dismiss_enabled"
+        private const val KEY_TAP_LYRIC_TO_SEEK = "tap_lyric_to_seek"
+        private const val KEY_LYRICS_COMPACT_CONTROLS = "lyrics_compact_controls"
+        private const val KEY_LYRIC_OFFSET_MS = "lyric_offset_ms"
     }
 }

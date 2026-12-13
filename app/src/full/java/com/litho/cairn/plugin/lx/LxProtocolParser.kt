@@ -249,7 +249,15 @@ object LxProtocolParser {
                     ?.takeIf { it.isNotBlank() }
                 val tlyric = (parsed.str("tlyric") ?: parsed.str("translation") ?: parsed.str("trans"))
                     ?.takeIf { it.isNotBlank() }
-                if (lrc == null && tlyric == null) null else PluginLyricResult(lrc = lrc, tlyric = tlyric)
+                val verbatim = (
+                    parsed.str("verbatim")
+                        ?: parsed.str("yrc")
+                        ?: parsed.str("qrc")
+                        ?: parsed.str("krc")
+                        ?: parsed.str("crlyric")
+                    )?.takeIf { it.isNotBlank() }
+                if (lrc == null && tlyric == null && verbatim == null) null
+                else PluginLyricResult(lrc = lrc, tlyric = tlyric, verbatim = verbatim)
             }
             else -> null
         }

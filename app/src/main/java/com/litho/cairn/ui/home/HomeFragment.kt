@@ -10,6 +10,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import androidx.recyclerview.widget.SimpleItemAnimator
 import com.litho.cairn.R
 import com.litho.cairn.artwork.ArtworkLoader
 import com.litho.cairn.core.CairnServiceLocator
@@ -75,6 +76,7 @@ class HomeFragment : Fragment() {
         )
 
         binding.recyclerRecommend.layoutManager = LinearLayoutManager(requireContext())
+        (binding.recyclerRecommend.itemAnimator as? SimpleItemAnimator)?.supportsChangeAnimations = false
         binding.recyclerRecommend.adapter = recommendAdapter
 
         val chartsAdapter = ChartCardAdapter(locator.artworkLoader) { chart ->

@@ -268,7 +268,7 @@
                     android:background="@null" />
             </LinearLayout>
 
-            <!-- Optional Player Waveform -->
+            <!-- Configurable Player Waveform Display -->
             <LinearLayout
                 android:id="@+id/settingWaveform"
                 android:layout_width="match_parent"
@@ -304,16 +304,122 @@
                         android:textColor="@color/cairn_text_primary" />
 
                     <TextView
+                        android:id="@+id/textWaveformSummary"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="2dp"
-                        android:text="@string/player_waveform_summary"
+                        android:text="关闭"
+                        android:textAppearance="?attr/textAppearanceBody2"
+                        android:textColor="@color/cairn_text_secondary" />
+                </LinearLayout>
+
+                <ImageView
+                    android:layout_width="24dp"
+                    android:layout_height="24dp"
+                    android:layout_marginStart="16dp"
+                    android:contentDescription="@null"
+                    android:src="@drawable/ic_chevron_right"
+                    app:tint="@color/cairn_text_secondary" />
+            </LinearLayout>
+
+            <!-- Pull Down to Dismiss Player -->
+            <LinearLayout
+                android:id="@+id/settingPullToDismiss"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="?attr/selectableItemBackground"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center_vertical"
+                android:minHeight="72dp"
+                android:orientation="horizontal"
+                android:paddingHorizontal="16dp"
+                android:paddingVertical="12dp">
+
+                <ImageView
+                    android:layout_width="24dp"
+                    android:layout_height="24dp"
+                    android:contentDescription="@null"
+                    android:src="@drawable/ic_keyboard_arrow_down"
+                    app:tint="@color/cairn_primary" />
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="32dp"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="@string/player_pull_dismiss_title"
+                        android:textAppearance="?attr/textAppearanceSubtitle1"
+                        android:textColor="@color/cairn_text_primary" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:text="@string/player_pull_dismiss_summary"
                         android:textAppearance="?attr/textAppearanceBody2"
                         android:textColor="@color/cairn_text_secondary" />
                 </LinearLayout>
 
                 <com.google.android.material.switchmaterial.SwitchMaterial
-                    android:id="@+id/switchWaveform"
+                    android:id="@+id/switchPullToDismiss"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="16dp"
+                    android:background="@null" />
+            </LinearLayout>
+
+            <!-- Tap Lyric Line to Seek -->
+            <LinearLayout
+                android:id="@+id/settingTapLyricSeek"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="?attr/selectableItemBackground"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center_vertical"
+                android:minHeight="72dp"
+                android:orientation="horizontal"
+                android:paddingHorizontal="16dp"
+                android:paddingVertical="12dp">
+
+                <ImageView
+                    android:layout_width="24dp"
+                    android:layout_height="24dp"
+                    android:contentDescription="@null"
+                    android:src="@drawable/ic_lyrics"
+                    app:tint="@color/cairn_primary" />
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="32dp"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="@string/player_tap_lyric_seek_title"
+                        android:textAppearance="?attr/textAppearanceSubtitle1"
+                        android:textColor="@color/cairn_text_primary" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:text="@string/player_tap_lyric_seek_summary"
+                        android:textAppearance="?attr/textAppearanceBody2"
+                        android:textColor="@color/cairn_text_secondary" />
+                </LinearLayout>
+
+                <com.google.android.material.switchmaterial.SwitchMaterial
+                    android:id="@+id/switchTapLyricSeek"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="16dp"

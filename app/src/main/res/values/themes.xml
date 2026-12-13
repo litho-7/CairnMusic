@@ -15,7 +15,12 @@
         <item name="colorOnError">@color/cairn_on_error</item>
         <item name="actionBarItemBackground">@drawable/ripple_circle_bounded</item>
         <item name="android:actionBarItemBackground">@drawable/ripple_circle_bounded</item>
+        <item name="actionOverflowMenuStyle">@style/Widget.Cairn.PopupMenu.Overflow</item>
+        <item name="popupMenuStyle">@style/Widget.Cairn.PopupMenu.Overflow</item>
         <item name="toolbarNavigationButtonStyle">@style/Widget.Cairn.Toolbar.NavigationButton</item>
+        <item name="android:windowActivityTransitions">true</item>
+        <item name="android:windowAnimationStyle">@style/Cairn.WindowAnimation</item>
+        <item name="android:windowBackground">@color/cairn_background</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="shapeAppearanceSmallComponent">@style/ShapeAppearance.Cairn.Small</item>
@@ -30,6 +35,13 @@
         <item name="android:windowBackground">@android:color/transparent</item>
         <item name="android:backgroundDimEnabled">false</item>
         <item name="android:windowAnimationStyle">@null</item>
+    </style>
+
+    <style name="Cairn.WindowAnimation" parent="@android:style/Animation.Activity">
+        <item name="android:activityOpenEnterAnimation">@anim/cairn_page_enter</item>
+        <item name="android:activityOpenExitAnimation">@anim/cairn_page_exit</item>
+        <item name="android:activityCloseEnterAnimation">@anim/cairn_page_pop_enter</item>
+        <item name="android:activityCloseExitAnimation">@anim/cairn_page_pop_exit</item>
     </style>
 
     <style name="ShapeAppearance.Cairn.Small" parent="ShapeAppearance.MaterialComponents.SmallComponent">
@@ -53,5 +65,19 @@
         <item name="android:background">@drawable/ripple_circle_bounded</item>
         <item name="android:minWidth">48dp</item>
         <item name="android:minHeight">48dp</item>
+    </style>
+
+    <style name="Widget.Cairn.PopupMenu.Overflow" parent="Widget.MaterialComponents.PopupMenu.Overflow">
+        <item name="overlapAnchor">true</item>
+        <item name="android:overlapAnchor">true</item>
+        <item name="android:dropDownVerticalOffset">0dp</item>
+        <item name="android:dropDownHorizontalOffset">0dp</item>
+    </style>
+
+    <style name="Widget.Cairn.ListPopupWindow.Overflow" parent="Widget.MaterialComponents.PopupMenu.Overflow">
+        <item name="overlapAnchor">false</item>
+        <item name="android:overlapAnchor">false</item>
+        <item name="android:dropDownVerticalOffset">0dp</item>
+        <item name="android:dropDownHorizontalOffset">0dp</item>
     </style>
 </resources>

@@ -1,6 +1,8 @@
 package com.litho.cairn.data.repository
 
 import com.litho.cairn.data.db.CairnDatabaseHelper
+import com.litho.cairn.data.local.CairnOnlineMarker
+import com.litho.cairn.data.local.CairnTrackMetadataTag
 import com.litho.cairn.data.local.LocalMediaScanner
 import com.litho.cairn.data.model.AlbumGroup
 import com.litho.cairn.data.model.ArtistGroup
@@ -83,6 +85,29 @@ class MusicRepository(
 
     suspend fun getTrackById(trackId: String): Track? = withContext(Dispatchers.IO) {
         _localTracks.value.firstOrNull { it.id == trackId } ?: db.getTrackById(trackId)
+    }
+
+    fun getOnlinePairingMarker(track: Track): CairnOnlineMarker? {
+        CairnOnlineMarker.parseExtraJson(track.extraJson)?.let { return it }
+        val filePath = track.filePath ?: return null
+        return CairnTrackMetadataTag.readCairnMarker(File(filePath))
+    }
+
+    /**
+     * Finds a local track that was previously downloaded/tagged from [onlineTrack].
+     */
+    fun findMatchedLocalTrack(onlineTrack: Track): Track? {
+        if (!onlineTrack.isOnline) return null
+        val targetId = onlineTrack.id
+        val targetPlatform = onlineTrack.platformCode?.lowercase()?.trim().orEmpty()
+        val targetSourceId = onlineTrack.sourceTrackId.trim()
+        return _localTracks.value.firstOrNull { local ->
+            val marker = CairnOnlineMarker.parseExtraJson(local.extraJson) ?: return@firstOrNull false
+            marker.trackId == targetId ||
+                (marker.platform.equals(targetPlatform, ignoreCase = true) &&
+                    marker.sourceId == targetSourceId &&
+                    targetSourceId.isNotEmpty())
+        }
     }
 
     suspend fun cacheTrack(track: Track) = withContext(Dispatchers.IO) {

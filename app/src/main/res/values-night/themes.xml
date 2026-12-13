@@ -15,8 +15,13 @@
         <item name="colorOnError">@color/cairn_on_error</item>
         <item name="actionBarItemBackground">@drawable/ripple_circle_bounded</item>
         <item name="android:actionBarItemBackground">@drawable/ripple_circle_bounded</item>
+        <item name="actionOverflowMenuStyle">@style/Widget.Cairn.PopupMenu.Overflow</item>
+        <item name="popupMenuStyle">@style/Widget.Cairn.PopupMenu.Overflow</item>
         <item name="toolbarNavigationButtonStyle">@style/Widget.Cairn.Toolbar.NavigationButton</item>
         <item name="elevationOverlayEnabled">true</item>
+        <item name="android:windowActivityTransitions">true</item>
+        <item name="android:windowAnimationStyle">@style/Cairn.WindowAnimation</item>
+        <item name="android:windowBackground">@color/cairn_background</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="shapeAppearanceSmallComponent">@style/ShapeAppearance.Cairn.Small</item>

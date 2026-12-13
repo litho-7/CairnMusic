@@ -1,8 +1,16 @@
 package com.litho.cairn.plugin
 
+import android.content.ContentValues
 import android.content.Context
+import android.media.MediaScannerConnection
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
 import android.util.Log
 import com.litho.cairn.data.db.CairnDatabaseHelper
+import com.litho.cairn.data.local.CairnOnlineMarker
+import com.litho.cairn.data.local.CairnTrackMetadataTag
+import com.litho.cairn.data.model.DownloadTrackResult
 import com.litho.cairn.data.model.InstalledPlugin
 import com.litho.cairn.data.model.MusicPlatform
 import com.litho.cairn.data.model.PluginChart
@@ -316,7 +324,7 @@ class FullOnlineSourceEngine(
         val created = engineScope.async(start = CoroutineStart.LAZY) {
             try {
                 val fetched = metadataHub.getLyrics(track) ?: fetchLyricsFromLxFallback(track)
-                if (fetched != null && (!fetched.lrc.isNullOrBlank() || !fetched.tlyric.isNullOrBlank())) {
+                if (fetched != null && (!fetched.lrc.isNullOrBlank() || !fetched.tlyric.isNullOrBlank() || !fetched.verbatim.isNullOrBlank())) {
                     database.putCachedLyric(track.id, fetched)
                 }
                 fetched
@@ -379,6 +387,195 @@ class FullOnlineSourceEngine(
     override fun setPreferredQuality(quality: String) {
         val safe = if (quality in VALID_QUALITIES) quality else OnlineSourceEngine.QUALITY_STANDARD
         prefs.edit().putString(KEY_PREFERRED_QUALITY, safe).apply()
+    }
+
+    override suspend fun downloadTrack(
+        track: Track,
+        quality: String
+    ): Result<DownloadTrackResult> = withContext(Dispatchers.IO) {
+        runCatching {
+            val effectiveQuality = quality.takeIf { it in VALID_QUALITIES } ?: getPreferredQuality()
+            val resolved = resolveStream(track, effectiveQuality)
+                ?: throw IOException("未获取到「${track.title}」的可下载音频地址")
+
+            val tempFile = File(appContext.cacheDir, "cairn_dl_${System.currentTimeMillis()}.tmp")
+            var detectedContentType: String? = null
+            try {
+                val reqBuilder = Request.Builder().url(resolved.url).get()
+                resolved.headers.forEach { (k, v) ->
+                    if (k.isNotBlank() && v.isNotBlank()) reqBuilder.header(k, v)
+                }
+                httpClient.newCall(reqBuilder.build()).execute().use { resp ->
+                    if (!resp.isSuccessful) {
+                        throw IOException("下载失败（HTTP ${resp.code}）")
+                    }
+                    val body = resp.body ?: throw IOException("下载响应为空")
+                    detectedContentType = resp.header("Content-Type")
+                    body.byteStream().use { input ->
+                        tempFile.outputStream().use { output ->
+                            input.copyTo(output)
+                        }
+                    }
+                }
+
+                if (!tempFile.exists() || tempFile.length() < 1024L) {
+                    throw IOException("下载的音频文件不完整")
+                }
+
+                val (ext, mime) = detectAudioFormat(tempFile, detectedContentType, resolved.url)
+                val resolvedQuality = resolved.quality?.takeIf { it.isNotBlank() } ?: effectiveQuality
+                val marker = CairnOnlineMarker.fromTrack(track, resolvedQuality)
+                // Rename temp file with proper extension so format heuristics match, then write Cairn comment tag
+                val taggedFile = File(appContext.cacheDir, "cairn_tagged_${System.currentTimeMillis()}.$ext")
+                if (!tempFile.renameTo(taggedFile)) {
+                    tempFile.copyTo(taggedFile, overwrite = true)
+                    tempFile.delete()
+                }
+                try {
+                    CairnTrackMetadataTag.writeCairnMarker(taggedFile, marker, track)
+                    val safeFileName = sanitizeFileName("${track.title} - ${track.artist}") + ".$ext"
+                    saveToPublicMusicFolder(taggedFile, safeFileName, mime, resolvedQuality)
+                } finally {
+                    taggedFile.delete()
+                }
+            } finally {
+                tempFile.delete()
+            }
+        }
+    }
+
+    private fun detectAudioFormat(file: File, contentType: String?, url: String): Pair<String, String> {
+        val header = ByteArray(12)
+        runCatching {
+            file.inputStream().use { it.read(header) }
+        }
+        val headStr = String(header, 0, 4, Charsets.US_ASCII)
+        if (headStr == "fLaC") return "flac" to "audio/flac"
+        if (headStr.startsWith("ID3")) return "mp3" to "audio/mpeg"
+        if (headStr == "OggS") return "ogg" to "audio/ogg"
+        if (String(header, 4, 4, Charsets.US_ASCII) == "ftyp") return "m4a" to "audio/mp4"
+
+        val b0 = header[0].toInt() and 0xFF
+        val b1 = header[1].toInt() and 0xFF
+        if (b0 == 0xFF && (b1 and 0xE0) == 0xE0) return "mp3" to "audio/mpeg"
+
+        val lowerMime = contentType?.lowercase().orEmpty()
+        val lowerUrl = url.substringBefore('?').lowercase()
+        return when {
+            lowerMime.contains("flac") || lowerUrl.endsWith(".flac") -> "flac" to "audio/flac"
+            lowerMime.contains("mp4") || lowerMime.contains("aac") || lowerUrl.endsWith(".m4a") -> "m4a" to "audio/mp4"
+            lowerMime.contains("ogg") || lowerUrl.endsWith(".ogg") -> "ogg" to "audio/ogg"
+            else -> "mp3" to "audio/mpeg"
+        }
+    }
+
+    private fun sanitizeFileName(raw: String): String {
+        return raw.replace(Regex("""[\\/:*?"<>|\r\n]+"""), "_")
+            .trim()
+            .take(120)
+            .ifEmpty { "CairnTrack_${System.currentTimeMillis()}" }
+    }
+
+    private fun saveToPublicMusicFolder(
+        sourceFile: File,
+        displayName: String,
+        mimeType: String,
+        quality: String
+    ): DownloadTrackResult {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val resolver = appContext.contentResolver
+            val relPath = "${Environment.DIRECTORY_MUSIC}/Cairn/"
+            // Check if same displayName already exists in Music/Cairn
+            resolver.query(
+                MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                arrayOf(MediaStore.Audio.Media._ID, MediaStore.Audio.Media.DATA),
+                "${MediaStore.Audio.Media.DISPLAY_NAME} = ? AND ${MediaStore.Audio.Media.RELATIVE_PATH} LIKE ?",
+                arrayOf(displayName, "%Cairn%"),
+                null
+            )?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val existingId = cursor.getLong(0)
+                    val existingPath = cursor.getString(1).orEmpty()
+                    val uri = android.content.ContentUris.withAppendedId(
+                        MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                        existingId
+                    ).toString()
+                    return DownloadTrackResult(
+                        filePath = existingPath,
+                        contentUri = uri,
+                        quality = quality,
+                        alreadyExists = true
+                    )
+                }
+            }
+
+            val cv = ContentValues().apply {
+                put(MediaStore.Audio.Media.DISPLAY_NAME, displayName)
+                put(MediaStore.Audio.Media.MIME_TYPE, mimeType)
+                put(MediaStore.Audio.Media.RELATIVE_PATH, relPath)
+                put(MediaStore.Audio.Media.IS_MUSIC, 1)
+                put(MediaStore.Audio.Media.IS_PENDING, 1)
+            }
+            val uri = resolver.insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, cv)
+                ?: throw IOException("无法在 Music/Cairn 创建音频文件")
+            try {
+                resolver.openOutputStream(uri)?.use { out ->
+                    sourceFile.inputStream().use { input -> input.copyTo(out) }
+                } ?: throw IOException("无法写入目标音频文件")
+                val done = ContentValues().apply { put(MediaStore.Audio.Media.IS_PENDING, 0) }
+                resolver.update(uri, done, null, null)
+                val resolvedPath = resolver.query(
+                    uri,
+                    arrayOf(MediaStore.Audio.Media.DATA),
+                    null,
+                    null,
+                    null
+                )?.use { c -> if (c.moveToFirst()) c.getString(0) else null } ?: displayName
+                return DownloadTrackResult(
+                    filePath = resolvedPath,
+                    contentUri = uri.toString(),
+                    quality = quality,
+                    alreadyExists = false
+                )
+            } catch (t: Throwable) {
+                runCatching { resolver.delete(uri, null, null) }
+                throw t
+            }
+        } else {
+            @Suppress("DEPRECATION")
+            val publicMusic = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC)
+            val targetDir = File(publicMusic, "Cairn")
+            val dirReady = (targetDir.exists() || targetDir.mkdirs()) && targetDir.canWrite()
+            val finalDir = if (dirReady) {
+                targetDir
+            } else {
+                File(appContext.getExternalFilesDir(Environment.DIRECTORY_MUSIC), "Cairn").apply { mkdirs() }
+            }
+            val destFile = File(finalDir, displayName)
+            if (destFile.exists() && destFile.length() > 1024L) {
+                return DownloadTrackResult(
+                    filePath = destFile.absolutePath,
+                    contentUri = null,
+                    quality = quality,
+                    alreadyExists = true
+                )
+            }
+            sourceFile.inputStream().use { input ->
+                destFile.outputStream().use { out -> input.copyTo(out) }
+            }
+            MediaScannerConnection.scanFile(
+                appContext,
+                arrayOf(destFile.absolutePath),
+                arrayOf(mimeType),
+                null
+            )
+            return DownloadTrackResult(
+                filePath = destFile.absolutePath,
+                contentUri = null,
+                quality = quality,
+                alreadyExists = false
+            )
+        }
     }
 
     override fun invalidateStreamCache(trackId: String, quality: String?) {

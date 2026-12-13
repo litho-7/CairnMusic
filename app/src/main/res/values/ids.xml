@@ -2,4 +2,5 @@
 <resources>
     <item name="tag_artwork_job" type="id" />
     <item name="tag_artwork_key" type="id" />
+    <item name="tag_toolbar_title_state" type="id" />
 </resources>

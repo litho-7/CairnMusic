@@ -1,11 +1,11 @@
 package com.litho.cairn.ui.player
 
-import android.graphics.Typeface
 import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import androidx.core.content.ContextCompat
+import androidx.core.graphics.ColorUtils
 import androidx.recyclerview.widget.RecyclerView
 import com.litho.cairn.R
 import com.litho.cairn.databinding.ItemLyricLineBinding
@@ -21,6 +21,7 @@ class LyricsAdapter(
     private var lines: List<LyricLine> = emptyList()
     private var activeIndex: Int = -1
     private var previewIndex: Int = -1
+    private var currentPositionMs: Long = 0L
     private var fontSize: LyricFontSize = LyricFontSize.MEDIUM
     private var alignment: LyricAlignment = LyricAlignment.LEFT
     private var showTranslation: Boolean = true
@@ -51,6 +52,13 @@ class LyricsAdapter(
         if (previewIndex in lines.indices) notifyItemChanged(previewIndex, PAYLOAD_STATE)
     }
 
+    fun updateVerbatimPosition(positionMs: Long) {
+        currentPositionMs = positionMs
+        if (activeIndex in lines.indices) {
+            notifyItemChanged(activeIndex, PAYLOAD_VERBATIM_PROGRESS)
+        }
+    }
+
     fun updateDisplayOptions(
         fontSize: LyricFontSize,
         alignment: LyricAlignment,
@@ -74,11 +82,26 @@ class LyricsAdapter(
     }
 
     override fun onBindViewHolder(holder: LyricViewHolder, position: Int) {
-        holder.bind(lines[position], position == activeIndex, position == previewIndex)
+        holder.bind(
+            line = lines[position],
+            isActive = position == activeIndex,
+            isPreview = position == previewIndex,
+            animateTransition = false
+        )
     }
 
     override fun onBindViewHolder(holder: LyricViewHolder, position: Int, payloads: MutableList<Any>) {
-        holder.bind(lines[position], position == activeIndex, position == previewIndex)
+        if (payloads.isNotEmpty() && payloads.all { it == PAYLOAD_VERBATIM_PROGRESS }) {
+            holder.updateProgressOnly(currentPositionMs)
+            return
+        }
+        val animate = payloads.any { it == PAYLOAD_STATE }
+        holder.bind(
+            line = lines[position],
+            isActive = position == activeIndex,
+            isPreview = position == previewIndex,
+            animateTransition = animate
+        )
     }
 
     override fun getItemCount(): Int = lines.size
@@ -87,7 +110,16 @@ class LyricsAdapter(
         private val binding: ItemLyricLineBinding
     ) : RecyclerView.ViewHolder(binding.root) {
 
-        fun bind(line: LyricLine, isActive: Boolean, isPreview: Boolean) {
+        fun updateProgressOnly(positionMs: Long) {
+            binding.lyricText.updateVerbatimPosition(positionMs)
+        }
+
+        fun bind(
+            line: LyricLine,
+            isActive: Boolean,
+            isPreview: Boolean,
+            animateTransition: Boolean
+        ) {
             val ctx = binding.root.context
             val textGravity = if (alignment == LyricAlignment.CENTER) {
                 Gravity.CENTER_HORIZONTAL
@@ -95,24 +127,27 @@ class LyricsAdapter(
                 Gravity.START
             }
 
-            binding.lyricText.gravity = textGravity
-            binding.lyricText.text = line.text
-            binding.lyricText.textSize = if (isActive) fontSize.activeSp else fontSize.inactiveSp
-            binding.lyricText.typeface = if (isActive || isPreview) {
-                Typeface.create("sans-serif-medium", Typeface.NORMAL)
-            } else {
-                Typeface.SANS_SERIF
-            }
+            val activeColor = ContextCompat.getColor(ctx, R.color.cairn_text_primary)
+            val baseSecondary = ContextCompat.getColor(ctx, R.color.cairn_text_secondary)
+            val inactiveColor = ColorUtils.setAlphaComponent(baseSecondary, (255 * 0.72f).toInt())
+            val previewColor = ContextCompat.getColor(ctx, R.color.cairn_secondary_text)
+            val inactiveScaleRatio = (fontSize.inactiveSp / fontSize.activeSp).coerceIn(0.68f, 0.92f)
 
-            val mainColorRes = when {
-                isActive -> R.color.cairn_text_primary
-                isPreview -> R.color.cairn_secondary_text
-                else -> R.color.cairn_text_secondary
-            }
-            binding.lyricText.setTextColor(ContextCompat.getColor(ctx, mainColorRes))
-            binding.lyricText.alpha = when {
-                isActive || isPreview -> 1.0f
-                else -> 0.78f
+            binding.lyricText.bindStyle(
+                lineText = line.text,
+                lineWords = line.words,
+                isActive = isActive,
+                isPreview = isPreview,
+                animateTransition = animateTransition,
+                targetActiveColor = activeColor,
+                targetInactiveColor = inactiveColor,
+                targetPreviewColor = previewColor,
+                layoutTextSizeSp = fontSize.activeSp,
+                inactiveScaleRatio = inactiveScaleRatio,
+                textGravity = textGravity
+            )
+            if (isActive) {
+                binding.lyricText.updateVerbatimPosition(currentPositionMs)
             }
 
             val translation = line.translation?.takeIf { it.isNotBlank() }
@@ -122,10 +157,11 @@ class LyricsAdapter(
                 binding.lyricTranslation.text = translation
                 binding.lyricTranslation.textSize = fontSize.translationSp
                 binding.lyricTranslation.setTextColor(
-                    ContextCompat.getColor(
-                        ctx,
-                        if (isActive) R.color.cairn_secondary_text else R.color.cairn_text_secondary
-                    )
+                    if (isActive) {
+                        ColorUtils.setAlphaComponent(activeColor, (255 * 0.86f).toInt())
+                    } else {
+                        baseSecondary
+                    }
                 )
                 binding.lyricTranslation.alpha = if (isActive || isPreview) 0.96f else 0.72f
             } else {
@@ -142,5 +178,6 @@ class LyricsAdapter(
 
     companion object {
         private const val PAYLOAD_STATE = "lyric_state"
+        private const val PAYLOAD_VERBATIM_PROGRESS = "lyric_verbatim_progress"
     }
 }

@@ -84,7 +84,15 @@ data class ResolvedStream(
 
 data class PluginLyricResult(
     val lrc: String? = null,
-    val tlyric: String? = null
+    val tlyric: String? = null,
+    val verbatim: String? = null
+)
+
+data class DownloadTrackResult(
+    val filePath: String,
+    val contentUri: String? = null,
+    val quality: String,
+    val alreadyExists: Boolean = false
 )
 
 data class PluginPlaylist(

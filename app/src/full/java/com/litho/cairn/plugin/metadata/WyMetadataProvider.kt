@@ -60,7 +60,7 @@ class WyMetadataProvider(
         if (songId.isEmpty()) return@withContext null
 
         val primaryReq = Request.Builder()
-            .url("https://music.163.com/api/song/lyric?os=pc&id=$songId&lv=-1&kv=-1&tv=-1&rv=-1")
+            .url("https://music.163.com/api/song/lyric?os=pc&id=$songId&lv=-1&kv=-1&tv=-1&rv=-1&yv=-1")
             .header("Referer", REFERER)
             .header("User-Agent", USER_AGENT)
             .header("Cookie", "os=pc; appver=2.9.7")
@@ -70,7 +70,7 @@ class WyMetadataProvider(
         if (primary != null) return@withContext primary
 
         val fallbackReq = Request.Builder()
-            .url("https://interface.music.163.com/api/song/lyric?os=pc&id=$songId&lv=-1&kv=-1&tv=-1")
+            .url("https://interface.music.163.com/api/song/lyric?os=pc&id=$songId&lv=-1&kv=-1&tv=-1&yv=-1")
             .header("Referer", REFERER)
             .header("User-Agent", USER_AGENT)
             .header("Cookie", "os=pc; appver=2.9.7")
@@ -224,8 +224,9 @@ class WyMetadataProvider(
             val root = MiniJson.parseObject(rawJson) ?: return null
             val lrc = root.obj("lrc")?.str("lyric")?.takeIf { it.isNotBlank() }
             val tlyric = root.obj("tlyric")?.str("lyric")?.takeIf { it.isNotBlank() }
-            if (lrc == null && tlyric == null) return null
-            return PluginLyricResult(lrc = lrc, tlyric = tlyric)
+            val verbatim = root.obj("yrc")?.str("lyric")?.takeIf { it.isNotBlank() }
+            if (lrc == null && tlyric == null && verbatim == null) return null
+            return PluginLyricResult(lrc = lrc, tlyric = tlyric, verbatim = verbatim)
         }
 
         fun parseToplistResponse(rawJson: String, maxCharts: Int = 6): List<PluginChart> {

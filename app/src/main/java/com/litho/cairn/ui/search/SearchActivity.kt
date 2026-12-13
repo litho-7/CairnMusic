@@ -9,12 +9,15 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsAnimationCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.updatePadding
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.SimpleItemAnimator
 import com.google.android.material.chip.Chip
 import com.google.android.material.chip.ChipDrawable
 import com.litho.cairn.R
@@ -48,11 +51,19 @@ class SearchActivity : AppCompatActivity() {
     private var currentResults: List<Track> = emptyList()
     private var selectedPlatform: String? = null
     private var isShowingResults = false
+    private var isImeAnimating = false
+    private var navBarBottom = 0
+
+    override fun onResume() {
+        super.onResume()
+        // A keyboard animation interrupted while stopped never reports its end.
+        isImeAnimating = false
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableSeamlessEdgeToEdge()
-        CairnMotion.configureSearchClose(this)
+        CairnMotion.configureSlidePageTarget(this)
         binding = ActivitySearchBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
@@ -61,26 +72,49 @@ class SearchActivity : AppCompatActivity() {
         ViewCompat.setOnApplyWindowInsetsListener(binding.rootSearch) { _, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
             val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
+            navBarBottom = bars.bottom
             val miniVisible = binding.miniPlayer.miniPlayerCard.visibility == View.VISIBLE
             val imeVisible = ime.bottom > bars.bottom
 
             binding.appBarLayout.updatePadding(top = bars.top)
-            if (imeVisible) {
-                binding.rootSearch.updatePadding(bottom = ime.bottom)
-                binding.miniPlayer.miniPlayerContent.updatePadding(bottom = 0)
-                binding.recyclerResults.updatePadding(bottom = 0)
-            } else {
-                binding.rootSearch.updatePadding(bottom = 0)
-                if (miniVisible) {
-                    binding.miniPlayer.miniPlayerContent.updatePadding(bottom = bars.bottom)
-                    binding.recyclerResults.updatePadding(bottom = 0)
-                } else {
-                    binding.miniPlayer.miniPlayerContent.updatePadding(bottom = 0)
-                    binding.recyclerResults.updatePadding(bottom = bars.bottom)
-                }
+            // During a keyboard animation the final inset is already reported here; the frames of
+            // [onProgress] below apply it instead, so the content stays glued to the moving keyboard.
+            if (!isImeAnimating) {
+                applyKeyboardPadding(if (imeVisible) ime.bottom else 0, miniVisible)
             }
             insets
         }
+        ViewCompat.setWindowInsetsAnimationCallback(
+            binding.rootSearch,
+            object : WindowInsetsAnimationCompat.Callback(DISPATCH_MODE_STOP) {
+                override fun onPrepare(animation: WindowInsetsAnimationCompat) {
+                    isImeAnimating = true
+                }
+
+                override fun onStart(
+                    animation: WindowInsetsAnimationCompat,
+                    bounds: WindowInsetsAnimationCompat.BoundsCompat
+                ): WindowInsetsAnimationCompat.BoundsCompat {
+                    val max = bounds.upperBound
+                    return WindowInsetsAnimationCompat.BoundsCompat(max, max)
+                }
+
+                override fun onProgress(
+                    insets: WindowInsetsCompat,
+                    runningAnimations: MutableList<WindowInsetsAnimationCompat>
+                ): WindowInsetsCompat {
+                    val imeBottom = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom
+                    val miniVisible = binding.miniPlayer.miniPlayerCard.visibility == View.VISIBLE
+                    applyKeyboardPadding(imeBottom, miniVisible)
+                    return insets
+                }
+
+                override fun onEnd(animation: WindowInsetsAnimationCompat) {
+                    isImeAnimating = false
+                    ViewCompat.requestApplyInsets(binding.rootSearch)
+                }
+            }
+        )
 
         adapter = TrackAdapter(
             artworkLoader = locator.artworkLoader,
@@ -107,6 +141,7 @@ class SearchActivity : AppCompatActivity() {
         )
 
         binding.recyclerResults.layoutManager = LinearLayoutManager(this)
+        (binding.recyclerResults.itemAnimator as? SimpleItemAnimator)?.supportsChangeAnimations = false
         binding.recyclerResults.adapter = adapter
 
         binding.btnBack.setOnClickListener { finish() }
@@ -166,13 +201,30 @@ class SearchActivity : AppCompatActivity() {
         focusSearchInput()
     }
 
+    private fun applyKeyboardPadding(imeBottom: Int, miniVisible: Boolean) {
+        if (imeBottom > 0) {
+            binding.rootSearch.updatePadding(bottom = imeBottom)
+            binding.miniPlayer.miniPlayerContent.updatePadding(bottom = 0)
+            binding.recyclerResults.updatePadding(bottom = 0)
+        } else {
+            binding.rootSearch.updatePadding(bottom = 0)
+            if (miniVisible) {
+                binding.miniPlayer.miniPlayerContent.updatePadding(bottom = navBarBottom)
+                binding.recyclerResults.updatePadding(bottom = 0)
+            } else {
+                binding.miniPlayer.miniPlayerContent.updatePadding(bottom = 0)
+                binding.recyclerResults.updatePadding(bottom = navBarBottom)
+            }
+        }
+    }
+
     private fun onQueryChanged(query: String, immediateOnline: Boolean) {
         searchJob?.cancel()
         if (query.isEmpty()) {
             CairnMotion.setAlphaVisible(binding.searchProgress, visible = false, animate = true)
             if (isShowingResults) {
                 isShowingResults = false
-                CairnMotion.beginFadeThrough(binding.contentContainer, durationMs = 180L)
+                CairnMotion.beginFadeThrough(binding.contentContainer)
             }
             binding.resultsContainer.visibility = View.GONE
             binding.historyContainer.visibility = View.VISIBLE
@@ -184,7 +236,7 @@ class SearchActivity : AppCompatActivity() {
 
         if (!isShowingResults) {
             isShowingResults = true
-            CairnMotion.beginFadeThrough(binding.contentContainer, durationMs = 180L)
+            CairnMotion.beginFadeThrough(binding.contentContainer)
         }
         binding.historyContainer.visibility = View.GONE
         binding.resultsContainer.visibility = View.VISIBLE
@@ -321,10 +373,12 @@ class SearchActivity : AppCompatActivity() {
 
     private fun focusSearchInput() {
         binding.editSearch.requestFocus()
-        binding.editSearch.postDelayed({
-            val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
-            imm.showSoftInput(binding.editSearch, InputMethodManager.SHOW_IMPLICIT)
-        }, 120)
+        binding.editSearch.post {
+            if (!isDestroyed && !isFinishing) {
+                WindowCompat.getInsetsController(window, binding.editSearch)
+                    .show(WindowInsetsCompat.Type.ime())
+            }
+        }
     }
 
     private fun hideKeyboard() {
@@ -334,7 +388,7 @@ class SearchActivity : AppCompatActivity() {
 
     override fun finish() {
         super.finish()
-        CairnMotion.finishSearchClose(this)
+        CairnMotion.finishSlidePage(this)
     }
 
     override fun onDestroy() {

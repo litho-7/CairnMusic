@@ -10,6 +10,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.SimpleItemAnimator
 import com.litho.cairn.R
 import com.litho.cairn.core.CairnServiceLocator
 import com.litho.cairn.databinding.FragmentSimpleListBinding
@@ -43,6 +44,7 @@ class LibraryTabFragment : Fragment() {
         super.onViewCreated(view, savedInstanceState)
         val locator = CairnServiceLocator.get(requireContext())
         binding.recyclerView.layoutManager = LinearLayoutManager(requireContext())
+        (binding.recyclerView.itemAnimator as? SimpleItemAnimator)?.supportsChangeAnimations = false
         binding.recyclerView.setHasFixedSize(true)
 
         when (tabType) {

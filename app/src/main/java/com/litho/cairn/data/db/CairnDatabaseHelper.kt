@@ -127,6 +127,7 @@ class CairnDatabaseHelper(context: Context) : SQLiteOpenHelper(
                 track_id TEXT PRIMARY KEY NOT NULL,
                 lrc TEXT,
                 tlyric TEXT,
+                verbatim TEXT,
                 updated_at INTEGER NOT NULL
             )
             """.trimIndent()
@@ -182,6 +183,11 @@ class CairnDatabaseHelper(context: Context) : SQLiteOpenHelper(
             }
             runCatching {
                 db.execSQL("ALTER TABLE plugins ADD COLUMN source_url TEXT")
+            }
+        }
+        if (oldVersion < 5) {
+            runCatching {
+                db.execSQL("ALTER TABLE lyric_cache ADD COLUMN verbatim TEXT")
             }
         }
     }
@@ -527,23 +533,24 @@ class CairnDatabaseHelper(context: Context) : SQLiteOpenHelper(
     fun getCachedLyric(trackId: String, maxAgeMs: Long): PluginLyricResult? {
         val now = System.currentTimeMillis()
         readableDatabase.rawQuery(
-            "SELECT lrc, tlyric, updated_at FROM lyric_cache WHERE track_id = ? LIMIT 1",
+            "SELECT lrc, tlyric, verbatim, updated_at FROM lyric_cache WHERE track_id = ? LIMIT 1",
             arrayOf(trackId)
         ).use { cursor ->
             if (!cursor.moveToFirst()) return null
-            val updatedAt = cursor.getLong(2)
+            val updatedAt = cursor.getLong(3)
             if (maxAgeMs > 0L && now - updatedAt > maxAgeMs) {
                 return null
             }
             val lrc = if (cursor.isNull(0)) null else cursor.getString(0)
             val tlyric = if (cursor.isNull(1)) null else cursor.getString(1)
-            if (lrc.isNullOrBlank() && tlyric.isNullOrBlank()) return null
-            return PluginLyricResult(lrc = lrc, tlyric = tlyric)
+            val verbatim = if (cursor.isNull(2)) null else cursor.getString(2)
+            if (lrc.isNullOrBlank() && tlyric.isNullOrBlank() && verbatim.isNullOrBlank()) return null
+            return PluginLyricResult(lrc = lrc, tlyric = tlyric, verbatim = verbatim)
         }
     }
 
     fun putCachedLyric(trackId: String, result: PluginLyricResult) {
-        if (result.lrc.isNullOrBlank() && result.tlyric.isNullOrBlank()) return
+        if (result.lrc.isNullOrBlank() && result.tlyric.isNullOrBlank() && result.verbatim.isNullOrBlank()) return
         val db = writableDatabase
         db.beginTransaction()
         try {
@@ -551,6 +558,7 @@ class CairnDatabaseHelper(context: Context) : SQLiteOpenHelper(
                 put("track_id", trackId)
                 put("lrc", result.lrc)
                 put("tlyric", result.tlyric)
+                put("verbatim", result.verbatim)
                 put("updated_at", System.currentTimeMillis())
             }
             db.insertWithOnConflict("lyric_cache", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
@@ -689,7 +697,7 @@ class CairnDatabaseHelper(context: Context) : SQLiteOpenHelper(
 
     companion object {
         private const val DB_NAME = "cairn_music.db"
-        private const val DB_VERSION = 4
+        private const val DB_VERSION = 5
         private const val MAX_LYRIC_CACHE_ROWS = 500
     }
 }

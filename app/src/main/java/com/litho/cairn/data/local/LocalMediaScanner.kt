@@ -99,6 +99,16 @@ class LocalMediaScanner(private val context: Context) {
                     null
                 }
 
+                // Fast header-only check for Cairn downloaded tracks so local songs stay paired with online IDs
+                val pairingExtra = if (!filePath.isNullOrBlank() &&
+                    (filePath.contains("/Cairn/", ignoreCase = true) ||
+                        filePath.contains("\\Cairn\\", ignoreCase = true))
+                ) {
+                    CairnTrackMetadataTag.readCairnMarker(File(filePath))?.toExtraJsonWrapper()
+                } else {
+                    null
+                }
+
                 tracks.add(
                     Track(
                         id = Track.localId(mediaId),
@@ -116,7 +126,7 @@ class LocalMediaScanner(private val context: Context) {
                         artworkUri = artworkUri,
                         bitrateKbps = bitrateKbps,
                         mimeType = mimeType,
-                        extraJson = null,
+                        extraJson = pairingExtra,
                         dateAddedSec = dateAddedSec
                     )
                 )

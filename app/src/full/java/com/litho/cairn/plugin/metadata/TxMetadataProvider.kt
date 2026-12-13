@@ -162,10 +162,12 @@ class TxMetadataProvider(
             val root = MiniJson.parseObject(cleaned) ?: return null
             val rawLrc = root.str("lyric")?.takeIf { it.isNotBlank() }
             val rawTrans = root.str("trans")?.takeIf { it.isNotBlank() }
+            val rawQrc = (root.str("qrc") ?: root.str("yrc") ?: root.str("verbatim"))?.takeIf { it.isNotBlank() }
             val lrc = rawLrc?.let { decodeIfBase64(it) }?.takeIf { it.isNotBlank() }
             val tlyric = rawTrans?.let { decodeIfBase64(it) }?.takeIf { it.isNotBlank() }
-            if (lrc == null && tlyric == null) return null
-            return PluginLyricResult(lrc = lrc, tlyric = tlyric)
+            val verbatim = rawQrc?.let { decodeIfBase64(it) }?.takeIf { it.isNotBlank() }
+            if (lrc == null && tlyric == null && verbatim == null) return null
+            return PluginLyricResult(lrc = lrc, tlyric = tlyric, verbatim = verbatim)
         }
 
         fun parsePlaylistResponse(rawJson: String): PluginPlaylist? {

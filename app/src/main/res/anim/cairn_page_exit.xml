@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<set xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shareInterpolator="false"
+    android:zAdjustment="bottom">
+    <translate
+        android:duration="400"
+        android:fromXDelta="0"
+        android:interpolator="@interpolator/cairn_page_open_interpolator"
+        android:toXDelta="-25%p" />
+    <alpha
+        android:duration="400"
+        android:fromAlpha="1.0"
+        android:interpolator="@interpolator/cairn_page_open_interpolator"
+        android:toAlpha="0.72" />
+</set>
