@@ -1,5 +1,7 @@
 package com.litho.cairn.ui.player
 
+import com.litho.cairn.theme.CairnAlertDialogBuilder
+
 import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.content.ClipData
@@ -33,6 +35,7 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.shape.ShapeAppearanceModel
 import com.google.android.material.slider.Slider
 import com.litho.cairn.R
+import com.litho.cairn.theme.CairnTheme
 import com.litho.cairn.artwork.CoverColorExtractor
 import com.litho.cairn.core.CairnServiceLocator
 import com.litho.cairn.data.model.MusicPlatform
@@ -127,10 +130,16 @@ class PlayerActivity : AppCompatActivity() {
         }
     }
 
+    private val themeListener = CairnTheme.Listener {
+        updateAmbientBackground()
+        if (::lyricsAdapter.isInitialized) lyricsAdapter.notifyDataSetChanged()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableSeamlessEdgeToEdge()
         CairnMotion.configureNoSystemPlayerTransitions(this)
+        CairnTheme.addListener(themeListener)
 
         touchSlop = ViewConfiguration.get(this).scaledTouchSlop
         originRect = IntentCompat.getParcelableExtra(intent, CairnMotion.EXTRA_ORIGIN_RECT, Rect::class.java)
@@ -612,7 +621,7 @@ class PlayerActivity : AppCompatActivity() {
             getString(R.string.action_copy_lyric),
             getString(R.string.action_share_lyric)
         )
-        MaterialAlertDialogBuilder(this)
+        CairnAlertDialogBuilder(this)
             .setTitle(line.text)
             .setItems(options) { _, which ->
                 when (which) {
@@ -643,7 +652,7 @@ class PlayerActivity : AppCompatActivity() {
         val iconRes = if (compact) R.drawable.ic_unfold_more else R.drawable.ic_unfold_less
         binding.btnToggleLyricsExpand.setImageResource(iconRes)
         val tintRes = if (compact) R.color.cairn_secondary else R.color.cairn_text_secondary
-        binding.btnToggleLyricsExpand.imageTintList = ContextCompat.getColorStateList(this, tintRes)
+        binding.btnToggleLyricsExpand.imageTintList = CairnTheme.colorStateList(this, tintRes)
 
         val targetFraction = if (compact) 1f else 0f
         if (!animate || !CairnMotion.areAnimatorsEnabled(this)) {
@@ -760,7 +769,7 @@ class PlayerActivity : AppCompatActivity() {
         clearManualLyricScroll()
 
         val tintRes = if (showingLyrics) R.color.cairn_secondary else R.color.cairn_text_secondary
-        binding.btnToggleLyrics.imageTintList = ContextCompat.getColorStateList(this, tintRes)
+        binding.btnToggleLyrics.imageTintList = CairnTheme.colorStateList(this, tintRes)
         syncWaveformVisibilityAndObserver()
         syncVerbatimFrameLoop()
         applyBottomCompactState(
@@ -1239,7 +1248,7 @@ class PlayerActivity : AppCompatActivity() {
         val current = locator.flavorCapabilities.onlineSourceEngine.getPreferredQuality()
         val checkedIndex = qualities.indexOf(current).coerceAtLeast(1)
 
-        MaterialAlertDialogBuilder(this)
+        CairnAlertDialogBuilder(this)
             .setTitle(R.string.title_select_quality)
             .setSingleChoiceItems(labels, checkedIndex) { dialog, which ->
                 val chosen = qualities[which]
@@ -1361,7 +1370,7 @@ class PlayerActivity : AppCompatActivity() {
         val modes = WaveformDisplayMode.entries
         val labels = modes.map { it.label }.toTypedArray()
         val currentIdx = modes.indexOf(prefs.waveformDisplayMode.value).coerceAtLeast(0)
-        MaterialAlertDialogBuilder(this)
+        CairnAlertDialogBuilder(this)
             .setTitle(R.string.player_waveform_title)
             .setSingleChoiceItems(labels, currentIdx) { dialog, which ->
                 prefs.setWaveformDisplayMode(modes[which])
@@ -1527,14 +1536,14 @@ class PlayerActivity : AppCompatActivity() {
             binding.btnTimerOrDownload.setImageResource(R.drawable.ic_download)
             binding.btnTimerOrDownload.contentDescription = getString(R.string.cd_download_track)
             val matched = locator.repository.findMatchedLocalTrack(track) != null
-            binding.btnTimerOrDownload.imageTintList = ContextCompat.getColorStateList(
+            binding.btnTimerOrDownload.imageTintList = CairnTheme.colorStateList(
                 this,
                 if (matched) R.color.cairn_secondary else R.color.cairn_text_secondary
             )
         } else {
             binding.btnTimerOrDownload.setImageResource(R.drawable.ic_timer)
             binding.btnTimerOrDownload.contentDescription = getString(R.string.action_timer)
-            binding.btnTimerOrDownload.imageTintList = ContextCompat.getColorStateList(
+            binding.btnTimerOrDownload.imageTintList = CairnTheme.colorStateList(
                 this,
                 if (sleepMinutes > 0) R.color.cairn_secondary else R.color.cairn_text_secondary
             )
@@ -1549,7 +1558,7 @@ class PlayerActivity : AppCompatActivity() {
             else -> R.drawable.ic_repeat to R.color.cairn_text_secondary
         }
         binding.btnPlayMode.setImageResource(iconRes)
-        binding.btnPlayMode.imageTintList = ContextCompat.getColorStateList(this, tintRes)
+        binding.btnPlayMode.imageTintList = CairnTheme.colorStateList(this, tintRes)
     }
 
     private fun syncLyricHighlight(lyrics: ParsedLyrics, effectivePositionMs: Long, isPlaying: Boolean) {
@@ -1588,13 +1597,14 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun extractColorForCover(trackId: String?, bitmap: android.graphics.Bitmap?) {
+        CairnTheme.onCoverBitmap(bitmap)
         colorExtractionJob?.cancel()
         if (bitmap == null || bitmap.isRecycled) {
             extractedAccentColor = null
             updateAmbientBackground()
             return
         }
-        val fallback = ContextCompat.getColor(this, R.color.cairn_primary)
+        val fallback = CairnTheme.color(this, R.color.cairn_primary)
         colorExtractionJob = lifecycleScope.launch {
             val color = withContext(Dispatchers.Default) {
                 CoverColorExtractor.extractAccentColor(bitmap, fallback)
@@ -1609,7 +1619,7 @@ class PlayerActivity : AppCompatActivity() {
     private fun updateAmbientBackground() {
         val enabled = locator.playerPreferences.dynamicBackground.value
         val accent = extractedAccentColor
-        val themePrimary = ContextCompat.getColor(this, R.color.cairn_primary)
+        val themePrimary = CairnTheme.color(this, R.color.cairn_primary)
 
         if (!enabled || accent == null) {
             binding.waveformView.setBarColor(themePrimary)
@@ -1618,7 +1628,7 @@ class PlayerActivity : AppCompatActivity() {
             return
         }
         binding.waveformView.setBarColor(accent)
-        val baseBg = ContextCompat.getColor(this, R.color.cairn_background)
+        val baseBg = CairnTheme.color(this, R.color.cairn_background)
         val isNight = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
             Configuration.UI_MODE_NIGHT_YES
         binding.dynamicBackgroundView.background = CoverColorExtractor.createAmbientBackground(
@@ -1661,7 +1671,7 @@ class PlayerActivity : AppCompatActivity() {
     private fun updateFavoriteButton(trackId: String?, favIds: Set<String>) {
         val isFav = trackId != null && favIds.contains(trackId)
         binding.btnFavorite.setImageResource(if (isFav) R.drawable.ic_favorite else R.drawable.ic_favorite_border)
-        binding.btnFavorite.imageTintList = ContextCompat.getColorStateList(
+        binding.btnFavorite.imageTintList = CairnTheme.colorStateList(
             this,
             if (isFav) R.color.cairn_favorite_active else R.color.cairn_text_secondary
         )
@@ -1973,6 +1983,7 @@ class PlayerActivity : AppCompatActivity() {
         start + (end - start) * fraction
 
     override fun onDestroy() {
+        CairnTheme.removeListener(themeListener)
         CairnMotion.revealHeroOrigin()
         CairnMotion.revealHeroReturnTarget()
         stopVerbatimFrameLoop()

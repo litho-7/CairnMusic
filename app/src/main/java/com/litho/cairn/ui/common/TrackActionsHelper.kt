@@ -1,5 +1,8 @@
 package com.litho.cairn.ui.common
 
+import com.litho.cairn.theme.CairnAlertDialogBuilder
+import com.litho.cairn.theme.cairnThemed
+
 import android.content.Context
 import android.content.Intent
 import android.graphics.Rect
@@ -170,7 +173,7 @@ object TrackActionsHelper {
         val playlists = locator.repository.playlists.value
         val names = playlists.map { it.name }.toTypedArray()
 
-        MaterialAlertDialogBuilder(context)
+        CairnAlertDialogBuilder(context)
             .setTitle(R.string.action_add_to_playlist)
             .setItems(names) { _, which ->
                 val target = playlists[which]
@@ -198,7 +201,7 @@ object TrackActionsHelper {
     ) {
         val locator = CairnServiceLocator.get(context)
         val (container, input) = createOutlinedInputView(context, "输入歌单名称")
-        MaterialAlertDialogBuilder(context)
+        CairnAlertDialogBuilder(context)
             .setTitle(R.string.action_create_playlist)
             .setView(container)
             .setPositiveButton(R.string.action_confirm) { _, _ ->
@@ -224,7 +227,7 @@ object TrackActionsHelper {
         onPlayAll: ((List<Track>, Int) -> Unit)? = null
     ) {
         val locator = CairnServiceLocator.get(context)
-        val dialog = BottomSheetDialog(context)
+        val dialog = BottomSheetDialog(context).cairnThemed()
         val binding = SheetTrackListBinding.inflate(LayoutInflater.from(context))
         dialog.setContentView(binding.root)
 
@@ -352,7 +355,7 @@ object TrackActionsHelper {
             hint = "输入本地歌单名称",
             initialText = defaultName
         )
-        MaterialAlertDialogBuilder(context)
+        CairnAlertDialogBuilder(context)
             .setTitle("存为本地歌单")
             .setView(container)
             .setPositiveButton(R.string.action_confirm) { _, _ ->

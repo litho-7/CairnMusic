@@ -1,5 +1,8 @@
 package com.litho.cairn.ui.settings
 
+import com.litho.cairn.theme.CairnAlertDialogBuilder
+import com.litho.cairn.theme.CairnTheme
+
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
@@ -39,6 +42,7 @@ class SettingsActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivitySettingsBinding
     private lateinit var locator: CairnServiceLocator
+    private var themeBinder: ThemeSettingsBinder? = null
 
     private val audioPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -57,6 +61,7 @@ class SettingsActivity : AppCompatActivity() {
         CairnMotion.configureSlidePageTarget(this)
         binding = ActivitySettingsBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        CairnTheme.markAmbientHost(binding.rootSettings)
 
         locator = CairnServiceLocator.get(this)
 
@@ -135,6 +140,7 @@ class SettingsActivity : AppCompatActivity() {
 
         updateThemeSummary()
         binding.settingTheme.setOnClickListener { showThemeDialog() }
+        themeBinder = ThemeSettingsBinder(this, binding).also { it.bind() }
 
         binding.settingClearCache.setOnClickListener {
             locator.artworkLoader.clearMemoryCache()
@@ -154,7 +160,7 @@ class SettingsActivity : AppCompatActivity() {
 
         binding.textVersion.text = "版本 ${BuildConfig.VERSION_NAME}"
         binding.settingAbout.setOnClickListener {
-            MaterialAlertDialogBuilder(this)
+            CairnAlertDialogBuilder(this)
                 .setTitle(R.string.app_name)
                 .setMessage("Cairn 轻量级音乐播放器\n版本：${BuildConfig.VERSION_NAME}")
                 .setPositiveButton(R.string.action_confirm, null)
@@ -232,7 +238,7 @@ class SettingsActivity : AppCompatActivity() {
         val labels = arrayOf("跟随系统", "浅色模式", "深色模式")
         val checkedIndex = modes.indexOf(current).coerceAtLeast(0)
 
-        MaterialAlertDialogBuilder(this)
+        CairnAlertDialogBuilder(this)
             .setTitle("外观主题")
             .setSingleChoiceItems(labels, checkedIndex) { dialog, which ->
                 val selected = modes[which]
@@ -255,6 +261,12 @@ class SettingsActivity : AppCompatActivity() {
         }
     }
 
+    override fun onDestroy() {
+        themeBinder?.release()
+        themeBinder = null
+        super.onDestroy()
+    }
+
     override fun finish() {
         super.finish()
         CairnMotion.finishSlidePage(this)
@@ -266,7 +278,7 @@ class SettingsActivity : AppCompatActivity() {
         val labels = modes.map { it.label }.toTypedArray()
         val checkedIndex = modes.indexOf(playerPrefs.waveformDisplayMode.value).coerceAtLeast(0)
 
-        MaterialAlertDialogBuilder(this)
+        CairnAlertDialogBuilder(this)
             .setTitle(R.string.player_waveform_title)
             .setSingleChoiceItems(labels, checkedIndex) { dialog, which ->
                 playerPrefs.setWaveformDisplayMode(modes[which])

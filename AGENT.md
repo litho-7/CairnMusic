@@ -11,6 +11,12 @@ This document outlines the architecture, conventions, and verification commands 
   - **Standard MD2 Components**: Use `48dp` Tabs with `2dp` indicator matching active tab text color, `colorSecondary` FABs, `TextInputLayout` inside dialogs (`24dp` horizontal padding), `Widget.MaterialComponents.Chip.Choice`/`Filter` for checkable chips, `androidx.appcompat.widget.PopupMenu`, and MD2 `Slider` / `LinearProgressIndicator` / `CircularProgressIndicator`.
   - **Seamless System Bars**: **Every** Activity (including `PlayerActivity`) must call `enableSeamlessEdgeToEdge()` (`SystemBarStyle.auto(TRANSPARENT, TRANSPARENT)` + `isStatusBarContrastEnforced = false`), handle both top and bottom system bar insets, and keep `MaterialToolbar` background `@android:color/transparent` inside `AppBarLayout` so status bar and toolbar share the exact same elevation surface.
   - **Bounded Ripples & Selection States**: Never use unbounded `?attr/selectableItemBackgroundBorderless` on icon buttons, `TabLayout`, or `BottomNavigationView` items. Match ripple masks strictly to control bounds (`ripple_circle_bounded.xml`, `ripple_tab_bounded.xml`), ensure every clickable card/container has visible ripple feedback, and use `ColorStateList` (`selector_bottom_nav.xml`) for bottom navigation tinting.
+- **Runtime Dynamic Theming (`CairnTheme`)**: Cairn recolors every window in place without recreating Activities (`ViewRetinter` + circular reveal). All new UI must stay compatible:
+  - Never hardcode `#hex` colors in XML layouts or drawables; always reference `@color/cairn_*` tokens so `ViewRetinter` can remap them.
+  - In Kotlin code, always resolve `cairn_*` tokens via `CairnTheme.color(ctx, R.color.cairn_*)` / `CairnTheme.colorStateList(...)` instead of raw `ContextCompat.getColor` / `getColorStateList`.
+  - Always create dialogs with `CairnAlertDialogBuilder(ctx)` and bottom sheets with `BottomSheetDialog(ctx).cairnThemed()` so dialog windows attach to `CairnTheme`.
+  - New non-player Activities must call `CairnTheme.markAmbientHost(rootView)` after `setContentView(...)` to receive the subtle top ambient wash when dynamic theming is active; popup surfaces should use `CairnTheme.elevatedSurfaceColor(ctx, elevationPx)` when non-brand palettes are active.
+  - Custom-drawn Views using palette colors must implement `CairnThemeAware` (or register/unregister `CairnTheme.addListener` / `removeListener`), and fixed-color preview/swatch Views that must not be remapped should call `setTag(R.id.cairn_theme_skip, true)`.
 
 ## 2. Core Principles
 - **Fast Cold Start**: Keep `CairnApplication.onCreate()` minimal (only lightweight theme preference application). All services in `CairnServiceLocator` must remain strictly lazy (`by lazy`).
@@ -34,6 +40,7 @@ This document outlines the architecture, conventions, and verification commands 
 - `app/src/main/java/com/litho/cairn/core/` — `CairnServiceLocator`
 - `app/src/main/java/com/litho/cairn/data/` — SQLite WAL DB (`CairnDatabaseHelper`), `LocalMediaScanner`, `MusicRepository`, models
 - `app/src/main/java/com/litho/cairn/flavor/` — `FlavorCapabilities` & `OnlineSourceEngine` interfaces
+- `app/src/main/java/com/litho/cairn/theme/` — Runtime dynamic theme engine (`CairnTheme`, `CairnPalette`, `PaletteGenerator`, `CairnColorMath`, `ViewRetinter`, `CairnDialogs`)
 - `app/src/main/java/com/litho/cairn/ui/` — `home/`, `library/`, `me/`, `playlists/`, `search/`, `settings/`, `player/`, `common/`
 - `app/src/full/` & `app/src/store/` — Flavor-specific providers and plugin runtime
 

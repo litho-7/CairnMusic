@@ -5,6 +5,7 @@ import android.content.ComponentCallbacks2
 import android.content.Context
 import androidx.appcompat.app.AppCompatDelegate
 import com.litho.cairn.core.CairnServiceLocator
+import com.litho.cairn.theme.CairnTheme
 import com.litho.cairn.ui.me.MeFragment
 
 /**
@@ -17,6 +18,7 @@ class CairnApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        CairnTheme.init(this)
         val mode = getSharedPreferences(MeFragment.PREFS_NAME, Context.MODE_PRIVATE)
             .getInt(MeFragment.KEY_THEME_MODE, AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM)
         AppCompatDelegate.setDefaultNightMode(mode)

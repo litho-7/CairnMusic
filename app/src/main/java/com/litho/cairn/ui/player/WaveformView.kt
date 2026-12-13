@@ -16,6 +16,7 @@ import androidx.annotation.ColorInt
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.ColorUtils
 import com.litho.cairn.R
+import com.litho.cairn.theme.CairnTheme
 import com.litho.cairn.player.AudioWaveformBus
 import kotlin.math.exp
 
@@ -39,7 +40,7 @@ class WaveformView @JvmOverloads constructor(
     private var isPlaying = false
     private var isAnimatingFrame = false
     private var lastFrameTimeMs = 0L
-    private var baseColor: Int = ContextCompat.getColor(context, R.color.cairn_primary)
+    private var baseColor: Int = CairnTheme.color(context, R.color.cairn_primary)
     private var energyEnvelope = 0f
 
     private val density = resources.displayMetrics.density

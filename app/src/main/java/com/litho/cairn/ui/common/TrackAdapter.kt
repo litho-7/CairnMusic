@@ -8,6 +8,7 @@ import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
 import com.litho.cairn.R
+import com.litho.cairn.theme.CairnTheme
 import com.litho.cairn.artwork.ArtworkLoader
 import com.litho.cairn.data.model.MusicPlatform
 import com.litho.cairn.data.model.Track
@@ -65,7 +66,7 @@ class TrackAdapter(
 
             binding.trackTitle.text = track.title
             binding.trackTitle.setTextColor(
-                ContextCompat.getColor(
+                CairnTheme.color(
                     ctx,
                     if (isActive || isResolving) R.color.cairn_secondary_text else R.color.cairn_text_primary
                 )

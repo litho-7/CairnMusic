@@ -1,5 +1,8 @@
 package com.litho.cairn.plugin
 
+import com.litho.cairn.theme.CairnAlertDialogBuilder
+import com.litho.cairn.theme.cairnThemed
+
 import android.net.Uri
 import android.os.Bundle
 import android.provider.OpenableColumns
@@ -26,6 +29,7 @@ import com.google.android.material.chip.Chip
 import com.google.android.material.chip.ChipDrawable
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.litho.cairn.R
+import com.litho.cairn.theme.CairnTheme
 import com.litho.cairn.core.CairnServiceLocator
 import com.litho.cairn.data.model.InstalledPlugin
 import com.litho.cairn.data.model.MusicPlatform
@@ -67,6 +71,7 @@ class PluginManagerActivity : AppCompatActivity() {
         CairnMotion.configureSlidePageTarget(this)
         binding = ActivityPluginManagerBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        CairnTheme.markAmbientHost(binding.pluginRoot)
 
         ViewCompat.setOnApplyWindowInsetsListener(binding.pluginRoot) { _, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
@@ -102,7 +107,7 @@ class PluginManagerActivity : AppCompatActivity() {
                 }
             },
             onDelete = { plugin ->
-                MaterialAlertDialogBuilder(this)
+                CairnAlertDialogBuilder(this)
                     .setTitle("删除音源")
                     .setMessage("确认删除 LX 音源「${plugin.name}」吗？")
                     .setPositiveButton(R.string.action_delete) { _, _ ->
@@ -147,7 +152,7 @@ class PluginManagerActivity : AppCompatActivity() {
     private fun showSourceHubSheet(engine: OnlineSourceEngine) {
         val fullEngine = engine as? FullOnlineSourceEngine ?: return
         val hubRepo = fullEngine.createSourceHubRepository()
-        val sheet = BottomSheetDialog(this)
+        val sheet = BottomSheetDialog(this).cairnThemed()
         val sheetBinding = SheetSourceHubBinding.inflate(layoutInflater)
         sheet.setContentView(sheetBinding.root)
 
@@ -257,7 +262,7 @@ class PluginManagerActivity : AppCompatActivity() {
         }
         sheetBinding.btnDeleteRepo.setOnClickListener {
             val target = currentRepo ?: return@setOnClickListener
-            MaterialAlertDialogBuilder(this)
+            CairnAlertDialogBuilder(this)
                 .setTitle("删除仓库")
                 .setMessage("确认移除汇总仓库「${target.name}」吗？")
                 .setPositiveButton(R.string.action_delete) { _, _ ->
@@ -306,7 +311,7 @@ class PluginManagerActivity : AppCompatActivity() {
             ).apply { topMargin = gap }
         )
 
-        MaterialAlertDialogBuilder(this)
+        CairnAlertDialogBuilder(this)
             .setTitle("添加音乐源汇总仓库")
             .setView(container)
             .setPositiveButton(R.string.action_confirm) { _, _ ->
@@ -347,7 +352,7 @@ class PluginManagerActivity : AppCompatActivity() {
             context = this,
             hint = "输入 LX 2.0 音源 .js 直链（http/https）"
         )
-        MaterialAlertDialogBuilder(this)
+        CairnAlertDialogBuilder(this)
             .setTitle("从直链导入 .js 音源")
             .setView(container)
             .setPositiveButton("导入") { _, _ ->
@@ -383,7 +388,7 @@ class PluginManagerActivity : AppCompatActivity() {
         val current = engine.getPreferredQuality()
         val checkedIndex = keys.indexOf(current).coerceAtLeast(1)
 
-        MaterialAlertDialogBuilder(this)
+        CairnAlertDialogBuilder(this)
             .setTitle("默认在线音质")
             .setSingleChoiceItems(labels, checkedIndex) { dialog, which ->
                 val selected = keys[which]
@@ -478,7 +483,7 @@ private class PluginAdapter(
                 val badge = TextView(ctx).apply {
                     text = MusicPlatform.displayName(platformCode)
                     textSize = 12f
-                    setTextColor(ContextCompat.getColor(ctx, R.color.cairn_badge_online_text))
+                    setTextColor(CairnTheme.color(ctx, R.color.cairn_badge_online_text))
                     setBackgroundResource(R.drawable.bg_badge_online)
                     setPadding(hPad, vPad, hPad, vPad)
                     val lp = LinearLayout.LayoutParams(

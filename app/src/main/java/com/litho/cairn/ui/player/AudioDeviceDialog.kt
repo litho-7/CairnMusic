@@ -1,5 +1,7 @@
 package com.litho.cairn.ui.player
 
+import com.litho.cairn.theme.CairnAlertDialogBuilder
+
 import android.content.Context
 import android.content.Intent
 import android.media.AudioDeviceInfo
@@ -40,7 +42,7 @@ object AudioDeviceDialog {
 
         binding.textAudioDevices.text = buildDeviceSummary(context, audioManager)
 
-        val dialog = MaterialAlertDialogBuilder(context)
+        val dialog = CairnAlertDialogBuilder(context)
             .setTitle(R.string.title_audio_device)
             .setView(binding.root)
             .setPositiveButton(R.string.action_confirm, null)

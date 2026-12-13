@@ -8,6 +8,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.graphics.ColorUtils
 import androidx.recyclerview.widget.RecyclerView
 import com.litho.cairn.R
+import com.litho.cairn.theme.CairnTheme
 import com.litho.cairn.databinding.ItemLyricLineBinding
 import com.litho.cairn.lyrics.LyricLine
 import com.litho.cairn.player.LyricAlignment
@@ -127,10 +128,10 @@ class LyricsAdapter(
                 Gravity.START
             }
 
-            val activeColor = ContextCompat.getColor(ctx, R.color.cairn_text_primary)
-            val baseSecondary = ContextCompat.getColor(ctx, R.color.cairn_text_secondary)
+            val activeColor = CairnTheme.color(ctx, R.color.cairn_text_primary)
+            val baseSecondary = CairnTheme.color(ctx, R.color.cairn_text_secondary)
             val inactiveColor = ColorUtils.setAlphaComponent(baseSecondary, (255 * 0.72f).toInt())
-            val previewColor = ContextCompat.getColor(ctx, R.color.cairn_secondary_text)
+            val previewColor = CairnTheme.color(ctx, R.color.cairn_secondary_text)
             val inactiveScaleRatio = (fontSize.inactiveSp / fontSize.activeSp).coerceIn(0.68f, 0.92f)
 
             binding.lyricText.bindStyle(

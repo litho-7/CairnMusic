@@ -1,5 +1,7 @@
 package com.litho.cairn.ui.player
 
+import com.litho.cairn.theme.CairnAlertDialogBuilder
+
 import android.content.Context
 import android.view.LayoutInflater
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
@@ -50,7 +52,7 @@ object LyricStyleDialog {
             onUpdated?.invoke()
         }
 
-        MaterialAlertDialogBuilder(context)
+        CairnAlertDialogBuilder(context)
             .setTitle(R.string.player_lyric_style_title)
             .setView(binding.root)
             .setPositiveButton(R.string.action_confirm, null)

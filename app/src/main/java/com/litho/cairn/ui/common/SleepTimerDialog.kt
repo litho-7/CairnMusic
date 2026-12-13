@@ -1,5 +1,7 @@
 package com.litho.cairn.ui.common
 
+import com.litho.cairn.theme.CairnAlertDialogBuilder
+
 import android.content.Context
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.litho.cairn.R
@@ -20,7 +22,7 @@ object SleepTimerDialog {
             minutes.indexOf(controller.sleepTimerSelectedMinutes).coerceAtLeast(0)
         }
 
-        MaterialAlertDialogBuilder(context)
+        CairnAlertDialogBuilder(context)
             .setTitle(R.string.action_timer)
             .setSingleChoiceItems(options, checkedIndex) { dialog, which ->
                 val selected = minutes[which]

@@ -9,6 +9,7 @@ import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
 import com.litho.cairn.R
+import com.litho.cairn.theme.CairnTheme
 import com.litho.cairn.artwork.ArtworkLoader
 import com.litho.cairn.databinding.ItemGroupBinding
 
@@ -54,7 +55,7 @@ class GroupAdapter(
                 binding.groupIcon.setPadding(pad, pad, pad, pad)
                 binding.groupIcon.setImageResource(row.iconRes)
                 binding.groupIcon.imageTintList = if (row.tintIcon) {
-                    ContextCompat.getColorStateList(binding.root.context, R.color.cairn_primary)
+                    CairnTheme.colorStateList(binding.root.context, R.color.cairn_primary)
                 } else null
             }
 

@@ -4,6 +4,7 @@ import android.content.Context
 import android.view.View
 import androidx.core.content.ContextCompat
 import com.litho.cairn.R
+import com.litho.cairn.theme.CairnTheme
 import com.litho.cairn.core.CairnServiceLocator
 import com.litho.cairn.data.model.MusicPlatform
 import com.litho.cairn.databinding.ViewMiniPlayerBinding
@@ -72,7 +73,7 @@ class MiniPlayerBinder(
             updateBarVisibility(visible = true)
             binding.miniTitle.text = resolving.title
             binding.miniSubtitle.text = "正在解析链接 · ${resolving.artist}"
-            binding.miniSubtitle.setTextColor(ContextCompat.getColor(context, R.color.cairn_secondary_text))
+            binding.miniSubtitle.setTextColor(CairnTheme.color(context, R.color.cairn_secondary_text))
             binding.miniResolvingProgress.visibility = View.VISIBLE
             binding.btnMiniPlayPause.visibility = View.GONE
             binding.btnMiniNext.visibility = View.GONE
@@ -82,7 +83,10 @@ class MiniPlayerBinder(
             if (resolving.id != lastCoverTrackId) {
                 val animateSwap = lastCoverTrackId != null
                 lastCoverTrackId = resolving.id
-                locator.artworkLoader.loadInto(binding.miniCover, resolving, sizePx = 128)
+                locator.artworkLoader.loadInto(
+                    binding.miniCover, resolving, sizePx = 128,
+                    onBitmapLoaded = { CairnTheme.onCoverBitmap(it) }
+                )
                 if (animateSwap) CairnMotion.pulseContentCrossfade(binding.miniCover)
             }
             hasRenderedOnce = true
@@ -109,7 +113,7 @@ class MiniPlayerBinder(
         if (state.isBuffering) {
             binding.miniResolvingProgress.visibility = View.VISIBLE
             binding.miniSubtitle.text = "正在缓冲 · ${track.artist}"
-            binding.miniSubtitle.setTextColor(ContextCompat.getColor(context, R.color.cairn_secondary_text))
+            binding.miniSubtitle.setTextColor(CairnTheme.color(context, R.color.cairn_secondary_text))
             binding.btnMiniPlayPause.setImageResource(R.drawable.ic_pause)
             setProgressIndeterminate(true)
         } else {
@@ -119,7 +123,7 @@ class MiniPlayerBinder(
             } else {
                 "${track.artist} · ${track.album}"
             }
-            binding.miniSubtitle.setTextColor(ContextCompat.getColor(context, R.color.cairn_text_secondary))
+            binding.miniSubtitle.setTextColor(CairnTheme.color(context, R.color.cairn_text_secondary))
             binding.btnMiniPlayPause.setImageResource(
                 if (state.isPlaying) R.drawable.ic_pause else R.drawable.ic_play
             )
@@ -136,7 +140,10 @@ class MiniPlayerBinder(
         if (track.id != lastCoverTrackId) {
             val animateSwap = lastCoverTrackId != null
             lastCoverTrackId = track.id
-            locator.artworkLoader.loadInto(binding.miniCover, track, sizePx = 128)
+            locator.artworkLoader.loadInto(
+                binding.miniCover, track, sizePx = 128,
+                onBitmapLoaded = { CairnTheme.onCoverBitmap(it) }
+            )
             if (animateSwap) CairnMotion.pulseContentCrossfade(binding.miniCover)
         }
         hasRenderedOnce = true

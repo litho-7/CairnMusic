@@ -1,6 +1,7 @@
 package com.litho.cairn.ui.common
 
 import android.content.Context
+import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Rect
 import android.graphics.drawable.ColorDrawable
@@ -17,6 +18,7 @@ import com.google.android.material.shape.CornerFamily
 import com.google.android.material.shape.MaterialShapeDrawable
 import com.google.android.material.shape.ShapeAppearanceModel
 import com.litho.cairn.R
+import com.litho.cairn.theme.CairnTheme
 
 /**
  * Deterministic MD2 overflow menu built on [ListPopupWindow] that ALWAYS covers its
@@ -60,7 +62,7 @@ class CairnOverflowMenu(
         val vPadPx = (8f * density).toInt()
         val hPadPx = (16f * density).toInt()
 
-        val textPrimary = ContextCompat.getColor(context, R.color.cairn_text_primary)
+        val textPrimary = CairnTheme.color(context, R.color.cairn_text_primary)
         val adapter = object : ArrayAdapter<MenuEntry>(context, 0, entries) {
             override fun isEnabled(position: Int): Boolean = entries[position].enabled
 
@@ -113,6 +115,9 @@ class CairnOverflowMenu(
             .build()
         val surfaceBg = MaterialShapeDrawable.createWithElevationOverlay(context, 8f * density).apply {
             shapeAppearanceModel = shapeModel
+            if (CairnTheme.palette(context) !== CairnTheme.base(context)) {
+                fillColor = ColorStateList.valueOf(CairnTheme.elevatedSurfaceColor(context, 8f * density))
+            }
         }
 
         val popup = ListPopupWindow(

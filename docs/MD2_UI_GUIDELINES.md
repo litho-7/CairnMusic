@@ -19,6 +19,16 @@
   - 正文与小字（`< 18sp`）对比度必须 **≥ 4.5:1**；大字（`≥ 18sp` 或 `14sp Bold`）与图标 **≥ 3:1**。
   - 禁止把浅色模式下对比度不足 4.5:1 的高明度辅色（如 `#2A9D8F`）直接用于小号文字；文字强调色需选用深色变体（如 `cairn_secondary_text` / `cairn_secondary_variant`）确保 ≥ 4.5:1。
 
+### 1.1 运行时动态主题约束（`CairnTheme`）
+
+项目采用**不重建 Activity 的原地换色引擎**（支持默认品牌色、Android 12+ 系统取色、自定义颜色与全局封面取色，配合圆形扩散/淡入过渡）。后续所有界面与组件开发必须遵守以下约定：
+
+- **XML 严禁硬编码 `#hex` 色值**：布局与 Drawable 必须引用 `@color/cairn_*` 语义色标（或主题属性），确保 `ViewRetinter` 可在运行时原地重着色。
+- **Kotlin 代码统一走 `CairnTheme`**：获取 `cairn_*` 颜色一律使用 `CairnTheme.color(ctx, R.color.cairn_*)` 与 `CairnTheme.colorStateList(...)`，禁止直接使用 `ContextCompat.getColor` / `getColorStateList` 读取 `cairn_*` 颜色。
+- **弹窗与 Sheet 必须接入主题窗口同步**：对话框统一使用 `CairnAlertDialogBuilder(ctx)`，底部抽屉统一使用 `BottomSheetDialog(ctx).cairnThemed()`；自建浮层表面在非品牌主题下需使用 `CairnTheme.elevatedSurfaceColor(ctx, elevationPx)` 保留 MD2 深色海拔提亮。
+- **非播放页氛围背景挂载**：新建非播放页 Activity 应在 `setContentView` 后对根容器调用 `CairnTheme.markAmbientHost(rootView)`，使页面在动态主题下获得克制的顶部微染过渡；同时保持中性底色低彩度、正文/次要文本对比度 **≥ 4.5:1**，且深色模式下 `0dp` `SURFACE == BACKGROUND`。
+- **自定义 View 与固定色块声明**：依赖主题色的自绘 View 需实现 `CairnThemeAware`（或在生命周期内成对调用 `CairnTheme.addListener` / `removeListener`）；色板预览圆点等不应被重映射的固定色控件必须设置 `setTag(R.id.cairn_theme_skip, true)`。
+
 ---
 
 ## 2. 海拔层级、阴影与深色海拔提亮（Elevation & Dark Theme Overlays）
@@ -180,3 +190,4 @@
 4. 所有三点 `...` 溢出菜单是否通过 `PopupMenu` + `Widget.MaterialComponents.PopupMenu.Overflow`（`overlapAnchor=true`）在点击时遮住 `...` 按钮？
 5. 所有切页动画是否严格使用了标准 MD2 转场（`MaterialContainerTransform`、`MaterialSharedAxis`、`MaterialFadeThrough`、`MaterialFade`）及标准时长/缓动，且无全屏滥用缩放飞入飞出？
 6. 是否同时编译并测试验证了 `store` 和 `full` 两个 Flavor？
+7. 新增/修改的 UI 是否兼容运行时换色（XML 无硬编码 `#hex`、Kotlin 用 `CairnTheme.color`/`colorStateList`、弹窗用 `CairnAlertDialogBuilder`/`cairnThemed()`、非播放页根容器调用 `CairnTheme.markAmbientHost(...)`、自绘 View 实现 `CairnThemeAware`）？

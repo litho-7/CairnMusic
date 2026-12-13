@@ -1,0 +1,153 @@
+package com.litho.cairn.theme
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class PaletteGeneratorTest {
+
+    private val lightBase = CairnPalette.fromArray(
+        intArrayOf(
+            0xFF1C1F22.toInt(), // TEXT_PRIMARY
+            0xFF616A72.toInt(), // TEXT_SECONDARY
+            0xFFFFFFFF.toInt(), // ON_PRIMARY
+            0xFFFFFFFF.toInt(), // ON_SECONDARY
+            0xFFFFFFFF.toInt(), // ON_ERROR
+            0xFFFAFAFA.toInt(), // BACKGROUND
+            0xFFFFFFFF.toInt(), // SURFACE
+            0xFFB00020.toInt(), // ERROR
+            0xFFD84315.toInt(), // FAVORITE_ACTIVE
+            0xFF264653.toInt(), // PRIMARY
+            0xFF1A333D.toInt(), // PRIMARY_VARIANT
+            0xFF2A9D8F.toInt(), // SECONDARY
+            0xFF1F7A6F.toInt(), // SECONDARY_VARIANT
+            0xFF1F7A6F.toInt(), // SECONDARY_TEXT
+            0xFFF2F4F6.toInt(), // SURFACE_ELEVATED
+            0xFFE3E7EB.toInt(), // DIVIDER
+            0xFFE0F2F1.toInt(), // BADGE_ONLINE_BG
+            0xFF00695C.toInt()  // BADGE_ONLINE_TEXT
+        )
+    )
+
+    private val darkBase = CairnPalette.fromArray(
+        intArrayOf(
+            0xFFEEF1F4.toInt(), // TEXT_PRIMARY
+            0xFF9AA3AC.toInt(), // TEXT_SECONDARY
+            0xFF0E1D21.toInt(), // ON_PRIMARY
+            0xFF0E1D21.toInt(), // ON_SECONDARY
+            0xFF000000.toInt(), // ON_ERROR
+            0xFF121416.toInt(), // BACKGROUND
+            0xFF121416.toInt(), // SURFACE
+            0xFFCF6679.toInt(), // ERROR
+            0xFFFF7043.toInt(), // FAVORITE_ACTIVE
+            0xFF8FB6C4.toInt(), // PRIMARY
+            0xFF608694.toInt(), // PRIMARY_VARIANT
+            0xFF80CBC4.toInt(), // SECONDARY
+            0xFF4F9A94.toInt(), // SECONDARY_VARIANT
+            0xFF80CBC4.toInt(), // SECONDARY_TEXT
+            0xFF1E2226.toInt(), // SURFACE_ELEVATED
+            0xFF2C3238.toInt(), // DIVIDER
+            0xFF1D3634.toInt(), // BADGE_ONLINE_BG
+            0xFF80CBC4.toInt()  // BADGE_ONLINE_TEXT
+        )
+    )
+
+    private val chromaticSeeds = listOf(
+        0xFF2A9D8F.toInt(),
+        0xFF1E88E5.toInt(),
+        0xFF5C6BC0.toInt(),
+        0xFF8E24AA.toInt(),
+        0xFFD81B60.toInt(),
+        0xFFE53935.toInt(),
+        0xFFFB8C00.toInt(),
+        0xFFFFB300.toInt(),
+        0xFF43A047.toInt(),
+        0xFF9E9D24.toInt(),
+        0xFF6D4C41.toInt(),
+        0xFF546E7A.toInt(),
+        0xFFFF0000.toInt(),
+        0xFFFFFF00.toInt(),
+        0xFF00FF00.toInt(),
+        0xFF0000FF.toInt()
+    )
+
+    private val neutralSeeds = listOf(
+        0xFFFFFFFF.toInt(),
+        0xFF000000.toInt(),
+        0xFF808080.toInt()
+    )
+
+    @Test
+    fun allSeedsMeetWcagContrastInLightAndDark() {
+        val allSeeds = chromaticSeeds + neutralSeeds
+        for (seed in allSeeds) {
+            verifyPalette(PaletteGenerator.generate(lightBase, seed, night = false), night = false, seed = seed)
+            verifyPalette(PaletteGenerator.generate(darkBase, seed, night = true), night = true, seed = seed)
+        }
+    }
+
+    @Test
+    fun chromaticSeedsTintBackgroundAndAmbientInLightAndDark() {
+        for (seed in chromaticSeeds) {
+            val light = PaletteGenerator.generate(lightBase, seed, night = false)
+            assertNotEquals("Light background should tint for ${hex(seed)}", lightBase[Role.BACKGROUND], light[Role.BACKGROUND])
+            assertNotEquals("Light ambientTop should differ from background for ${hex(seed)}", light[Role.BACKGROUND], light.ambientTop)
+            assertTrue("Light palette should be marked tinted for ${hex(seed)}", light.isTinted)
+
+            val dark = PaletteGenerator.generate(darkBase, seed, night = true)
+            assertNotEquals("Dark background should tint for ${hex(seed)}", darkBase[Role.BACKGROUND], dark[Role.BACKGROUND])
+            assertEquals("Dark 0dp surface must match background for ${hex(seed)}", dark[Role.BACKGROUND], dark[Role.SURFACE])
+            assertNotEquals("Dark ambientTop should differ from background for ${hex(seed)}", dark[Role.BACKGROUND], dark.ambientTop)
+            assertTrue("Dark palette should be marked tinted for ${hex(seed)}", dark.isTinted)
+        }
+    }
+
+    private fun verifyPalette(p: CairnPalette, night: Boolean, seed: Int) {
+        val label = "${if (night) "dark" else "light"} seed=${hex(seed)}"
+        val surfaces = intArrayOf(p[Role.BACKGROUND], p[Role.SURFACE], p[Role.SURFACE_ELEVATED])
+        val allSurfaces = surfaces + intArrayOf(p.ambientTop, p.miniSurface)
+
+        if (night) {
+            assertEquals("Dark surface must equal background ($label)", p[Role.BACKGROUND], p[Role.SURFACE])
+        }
+
+        for (bg in surfaces) {
+            val primaryMin = if (night) 4.5 else 7.0
+            assertTrue(
+                "PRIMARY contrast >= $primaryMin ($label)",
+                CairnColorMath.contrast(p[Role.PRIMARY], bg) >= primaryMin
+            )
+            assertTrue(
+                "SECONDARY_TEXT contrast >= 4.5 ($label)",
+                CairnColorMath.contrast(p[Role.SECONDARY_TEXT], bg) >= 4.5
+            )
+        }
+
+        for (bg in allSurfaces) {
+            assertTrue(
+                "TEXT_PRIMARY contrast >= 7.0 ($label)",
+                CairnColorMath.contrast(p[Role.TEXT_PRIMARY], bg) >= 7.0
+            )
+            assertTrue(
+                "TEXT_SECONDARY contrast >= 4.5 ($label)",
+                CairnColorMath.contrast(p[Role.TEXT_SECONDARY], bg) >= 4.5
+            )
+        }
+
+        assertTrue(
+            "BADGE contrast >= 4.5 ($label)",
+            CairnColorMath.contrast(p[Role.BADGE_ONLINE_TEXT], p[Role.BADGE_ONLINE_BG]) >= 4.5
+        )
+        assertTrue(
+            "ON_PRIMARY contrast >= 3.0 ($label)",
+            CairnColorMath.contrast(p[Role.ON_PRIMARY], p[Role.PRIMARY]) >= 3.0
+        )
+        assertTrue(
+            "ON_SECONDARY contrast >= 3.0 ($label)",
+            CairnColorMath.contrast(p[Role.ON_SECONDARY], p[Role.SECONDARY]) >= 3.0
+        )
+    }
+
+    private fun hex(color: Int): String = "0x%08X".format(color)
+}

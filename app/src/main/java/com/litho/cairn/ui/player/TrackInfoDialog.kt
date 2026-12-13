@@ -1,5 +1,7 @@
 package com.litho.cairn.ui.player
 
+import com.litho.cairn.theme.CairnAlertDialogBuilder
+
 import android.content.Context
 import android.text.format.Formatter
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
@@ -72,7 +74,7 @@ object TrackInfoDialog {
                 }
             }
 
-            MaterialAlertDialogBuilder(context)
+            CairnAlertDialogBuilder(context)
                 .setTitle(R.string.title_track_info)
                 .setMessage(lines.joinToString("\n"))
                 .setPositiveButton(R.string.action_confirm, null)

@@ -25,6 +25,7 @@ import com.litho.cairn.core.CairnServiceLocator
 import com.litho.cairn.data.model.MusicPlatform
 import com.litho.cairn.data.model.Track
 import com.litho.cairn.databinding.ActivitySearchBinding
+import com.litho.cairn.theme.CairnTheme
 import com.litho.cairn.ui.common.CairnFeedback
 import com.litho.cairn.ui.common.CairnMotion
 import com.litho.cairn.ui.common.MiniPlayerBinder
@@ -66,6 +67,7 @@ class SearchActivity : AppCompatActivity() {
         CairnMotion.configureSlidePageTarget(this)
         binding = ActivitySearchBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        CairnTheme.markAmbientHost(binding.snackbarHost)
 
         locator = CairnServiceLocator.get(this)
 

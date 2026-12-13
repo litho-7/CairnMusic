@@ -1,5 +1,7 @@
 package com.litho.cairn.ui.me
 
+import com.litho.cairn.theme.CairnAlertDialogBuilder
+
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
@@ -159,7 +161,7 @@ class MeFragment : Fragment() {
             context = requireContext(),
             hint = "粘贴网易云 / QQ音乐 / 酷我歌单链接（或 wy:ID）"
         )
-        MaterialAlertDialogBuilder(requireContext())
+        CairnAlertDialogBuilder(requireContext())
             .setTitle("导入平台歌单")
             .setView(container)
             .setPositiveButton(R.string.action_confirm) { _, _ ->
@@ -211,7 +213,7 @@ class MeFragment : Fragment() {
                     hint = "输入歌单名称",
                     initialText = playlist.name
                 )
-                MaterialAlertDialogBuilder(requireContext())
+                CairnAlertDialogBuilder(requireContext())
                     .setTitle("重命名歌单")
                     .setView(container)
                     .setPositiveButton(R.string.action_confirm) { _, _ ->
@@ -226,7 +228,7 @@ class MeFragment : Fragment() {
                     .show()
             }
             .addItem(R.string.action_delete) {
-                MaterialAlertDialogBuilder(requireContext())
+                CairnAlertDialogBuilder(requireContext())
                     .setTitle("删除歌单")
                     .setMessage("确定删除「${playlist.name}」吗？")
                     .setPositiveButton(R.string.action_delete) { _, _ ->

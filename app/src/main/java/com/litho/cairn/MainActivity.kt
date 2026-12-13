@@ -1,5 +1,8 @@
 package com.litho.cairn
 
+import com.litho.cairn.theme.CairnAlertDialogBuilder
+import com.litho.cairn.theme.CairnTheme
+
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -56,6 +59,7 @@ class MainActivity : AppCompatActivity() {
         enableSeamlessEdgeToEdge()
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        CairnTheme.markAmbientHost(binding.snackbarHost)
 
         locator = CairnServiceLocator.get(this)
 
@@ -163,7 +167,7 @@ class MainActivity : AppCompatActivity() {
         val labels = arrayOf("按歌名 (A-Z)", "按添加时间 (最新)", "按艺术家 (A-Z)", "按时长 (最长)")
         val checked = orders.indexOf(locator.repository.sortOrder.value).coerceAtLeast(0)
 
-        MaterialAlertDialogBuilder(this)
+        CairnAlertDialogBuilder(this)
             .setTitle("曲库排序")
             .setSingleChoiceItems(labels, checked) { dialog, which ->
                 locator.repository.setSortOrder(orders[which])

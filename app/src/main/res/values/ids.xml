@@ -3,4 +3,9 @@
     <item name="tag_artwork_job" type="id" />
     <item name="tag_artwork_key" type="id" />
     <item name="tag_toolbar_title_state" type="id" />
+    <item name="cairn_theme_palette" type="id" />
+    <item name="cairn_theme_skip" type="id" />
+    <item name="cairn_theme_window" type="id" />
+    <item name="cairn_theme_surface_overlay" type="id" />
+    <item name="cairn_theme_ambient_host" type="id" />
 </resources>
