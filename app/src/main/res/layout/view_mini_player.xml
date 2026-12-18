@@ -16,6 +16,17 @@
     app:strokeWidth="0dp">
 
     <View
+        android:id="@+id/miniPlayerTopShadow"
+        android:layout_width="match_parent"
+        android:layout_height="12dp"
+        android:layout_gravity="top"
+        android:background="@drawable/bg_mini_player_top_shadow"
+        android:clickable="false"
+        android:focusable="false"
+        android:importantForAccessibility="no"
+        android:translationY="-12dp" />
+
+    <View
         android:id="@+id/miniPlayerSurfaceExtension"
         android:layout_width="match_parent"
         android:layout_height="1dp"

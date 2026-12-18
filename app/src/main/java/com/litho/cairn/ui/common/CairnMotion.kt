@@ -260,6 +260,7 @@ object CairnMotion {
 
     private fun applyMiniPlayerLift(miniCard: View, liftPx: Float) {
         val lift = liftPx.coerceAtLeast(0f)
+        val topShadow = miniCard.findViewById<View?>(R.id.miniPlayerTopShadow)
         val surfaceExt = miniCard.findViewById<View?>(R.id.miniPlayerSurfaceExtension)
         val headerRow = miniCard.findViewById<View?>(R.id.miniPlayerHeaderRow)
         val miniH = miniCard.height.toFloat()
@@ -273,6 +274,7 @@ object CairnMotion {
                 miniCard.outlineProvider = miniLiftOutlineProvider
             }
             miniCard.invalidateOutline()
+            topShadow?.alpha = 0f
 
             if (surfaceExt != null && surfaceExt.height > 0) {
                 surfaceExt.setBackgroundColor(resolveMiniPlayerSurfaceColor(miniCard))
@@ -284,6 +286,7 @@ object CairnMotion {
             headerRow?.translationY = -lift
         } else {
             restoreMiniPlayerOutline(miniCard)
+            topShadow?.alpha = 1f
             if (surfaceExt != null) {
                 surfaceExt.alpha = 0f
                 surfaceExt.scaleY = 1f
