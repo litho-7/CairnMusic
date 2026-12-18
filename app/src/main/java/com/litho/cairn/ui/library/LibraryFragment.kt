@@ -47,19 +47,23 @@ class LibraryFragment : Fragment() {
         }
         binding.viewPager.offscreenPageLimit = 1
 
-        tabMediator = TabLayoutMediator(binding.tabLayout, binding.viewPager) { tab, pos ->
-            tab.text = titles[pos]
-        }.also { it.attach() }
+        val mainActivity = activity as? MainActivity
+        val tabLayout = mainActivity?.libraryTabLayout()
+        if (tabLayout != null) {
+            tabMediator = TabLayoutMediator(tabLayout, binding.viewPager) { tab, pos ->
+                tab.text = titles[pos]
+            }.also { it.attach() }
 
-        tabSelectedListener = object : TabLayout.OnTabSelectedListener {
-            override fun onTabSelected(tab: TabLayout.Tab) = Unit
+            tabSelectedListener = object : TabLayout.OnTabSelectedListener {
+                override fun onTabSelected(tab: TabLayout.Tab) = Unit
 
-            override fun onTabUnselected(tab: TabLayout.Tab) {
-                tab.view.jumpDrawablesToCurrentState()
-            }
+                override fun onTabUnselected(tab: TabLayout.Tab) {
+                    tab.view.jumpDrawablesToCurrentState()
+                }
 
-            override fun onTabReselected(tab: TabLayout.Tab) = Unit
-        }.also { binding.tabLayout.addOnTabSelectedListener(it) }
+                override fun onTabReselected(tab: TabLayout.Tab) = Unit
+            }.also { tabLayout.addOnTabSelectedListener(it) }
+        }
 
         binding.btnGrantPermission.setOnClickListener {
             (activity as? MainActivity)?.requestAudioPermissionAndScan()
@@ -85,7 +89,8 @@ class LibraryFragment : Fragment() {
 
     override fun onDestroyView() {
         binding.permissionBanner.animate().cancel()
-        tabSelectedListener?.let { binding.tabLayout.removeOnTabSelectedListener(it) }
+        val tabLayout = (activity as? MainActivity)?.libraryTabLayout()
+        tabSelectedListener?.let { tabLayout?.removeOnTabSelectedListener(it) }
         tabSelectedListener = null
         tabMediator?.detach()
         tabMediator = null

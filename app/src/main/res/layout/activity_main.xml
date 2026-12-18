@@ -31,11 +31,38 @@
                 app:titleTextColor="@color/cairn_text_primary" />
         </com.google.android.material.appbar.AppBarLayout>
 
-        <androidx.fragment.app.FragmentContainerView
-            android:id="@+id/fragmentContainer"
+        <FrameLayout
+            android:id="@+id/contentStack"
             android:layout_width="match_parent"
             android:layout_height="0dp"
-            android:layout_weight="1" />
+            android:layout_weight="1"
+            android:clipChildren="true"
+            android:clipToPadding="true">
+
+            <androidx.fragment.app.FragmentContainerView
+                android:id="@+id/fragmentContainer"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent" />
+
+            <com.google.android.material.tabs.TabLayout
+                android:id="@+id/libraryTabLayout"
+                style="@style/Widget.MaterialComponents.TabLayout"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:layout_gravity="top"
+                android:background="@color/cairn_surface"
+                android:elevation="2dp"
+                android:visibility="gone"
+                app:tabBackground="@drawable/ripple_tab_bounded"
+                app:tabGravity="fill"
+                app:tabIndicatorColor="@color/cairn_primary"
+                app:tabIndicatorHeight="2dp"
+                app:tabMode="fixed"
+                app:tabRippleColor="@android:color/transparent"
+                app:tabSelectedTextColor="@color/cairn_primary"
+                app:tabTextColor="@color/cairn_text_secondary"
+                app:tabUnboundedRipple="false" />
+        </FrameLayout>
 
         <include
             android:id="@+id/miniPlayer"

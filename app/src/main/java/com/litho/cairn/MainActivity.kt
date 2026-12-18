@@ -8,7 +8,9 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.view.View
 import androidx.activity.result.contract.ActivityResultContracts
+import com.google.android.material.tabs.TabLayout
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
@@ -138,6 +140,55 @@ class MainActivity : AppCompatActivity() {
             }
             updateToolbarTitle(binding.bottomNav.selectedItemId)
             updateToolbarMenu(binding.bottomNav.selectedItemId, animate = false)
+            updateLibraryTabBar(visible = currentTabTag == TAG_LIBRARY, animate = false)
+        }
+    }
+
+    fun libraryTabLayout(): TabLayout = binding.libraryTabLayout
+
+    private fun updateLibraryTabBar(visible: Boolean, animate: Boolean) {
+        val tabBar = binding.libraryTabLayout
+        tabBar.animate().cancel()
+        if (!animate || !CairnMotion.areAnimatorsEnabled(this)) {
+            tabBar.translationY = 0f
+            tabBar.visibility = if (visible) View.VISIBLE else View.GONE
+            return
+        }
+        val travel = tabBar.height.takeIf { it > 0 }?.toFloat()
+            ?: (48f * resources.displayMetrics.density)
+        if (visible) {
+            val wasHidden = tabBar.visibility != View.VISIBLE
+            if (wasHidden) {
+                tabBar.translationY = -travel
+                tabBar.visibility = View.VISIBLE
+            }
+            val fraction = (kotlin.math.abs(tabBar.translationY) / travel).coerceIn(0f, 1f)
+            val duration = (280L * fraction).toLong().coerceAtLeast(120L)
+            tabBar.animate()
+                .translationY(0f)
+                .setStartDelay(if (wasHidden) 35L else 0L)
+                .setDuration(duration)
+                .setInterpolator(CairnMotion.standardInterpolator)
+                .start()
+        } else {
+            if (tabBar.visibility != View.VISIBLE) {
+                tabBar.translationY = 0f
+                return
+            }
+            val remaining = ((travel + tabBar.translationY) / travel).coerceIn(0f, 1f)
+            val duration = (220L * remaining).toLong().coerceAtLeast(100L)
+            tabBar.animate()
+                .translationY(-travel)
+                .setStartDelay(0L)
+                .setDuration(duration)
+                .setInterpolator(CairnMotion.standardInterpolator)
+                .withEndAction {
+                    if (currentTabTag != TAG_LIBRARY) {
+                        tabBar.visibility = View.GONE
+                        tabBar.translationY = 0f
+                    }
+                }
+                .start()
         }
     }
 
@@ -207,9 +258,11 @@ class MainActivity : AppCompatActivity() {
             CairnMotion.beginFadeThrough(binding.fragmentContainer)
             CairnMotion.crossfadeToolbarTitle(binding.toolbar) { updateToolbarTitle(tabId) }
             updateToolbarMenu(tabId, animate = true)
+            updateLibraryTabBar(visible = tag == TAG_LIBRARY, animate = true)
         } else {
             updateToolbarTitle(tabId)
             updateToolbarMenu(tabId, animate = false)
+            updateLibraryTabBar(visible = tag == TAG_LIBRARY, animate = false)
         }
 
         val tx = supportFragmentManager.beginTransaction()
@@ -297,6 +350,7 @@ class MainActivity : AppCompatActivity() {
     override fun onDestroy() {
         if (::miniPlayerBinder.isInitialized) miniPlayerBinder.release()
         if (::binding.isInitialized) {
+            binding.libraryTabLayout.animate().cancel()
             CairnMotion.cancelToolbarTransitions(binding.toolbar)
             TransitionManager.endTransitions(binding.fragmentContainer)
         }
