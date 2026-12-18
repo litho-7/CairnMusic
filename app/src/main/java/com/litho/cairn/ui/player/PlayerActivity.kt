@@ -3054,7 +3054,7 @@ class PlayerActivity : AppCompatActivity() {
             val l = lerp(startSheetRect.left, endSheetRect.left, p)
             val top = lerp(startSheetRect.top, endSheetRect.top, p)
             val r = lerp(startSheetRect.right, endSheetRect.right, p)
-            val navDockFrac = HeroCoverTransitionMath.smoothstep(dockFadeOpenP, 0.44f, p)
+            val navDockFrac = computeNavDockFraction(p, dockFadeOpenP)
             val bottom = lerp(startSheetRect.bottom, endSheetRect.bottom, navDockFrac)
             val miniLiftPx = if (canLiftMiniPlayer) {
                 (startSheetRect.top - top).coerceIn(0f, maxMiniLiftPx)
@@ -3262,7 +3262,7 @@ class PlayerActivity : AppCompatActivity() {
         val l = lerp(session.endSheetRect.left, session.startSheetRect.left, openP)
         val top = lerp(session.endSheetRect.top, session.startSheetRect.top, openP)
         val r = lerp(session.endSheetRect.right, session.startSheetRect.right, openP)
-        val navDockFrac = HeroCoverTransitionMath.smoothstep(dockFadeOpenP, 0.44f, openP)
+        val navDockFrac = computeNavDockFraction(openP, dockFadeOpenP)
         val bottom = lerp(session.endSheetRect.bottom, session.startSheetRect.bottom, navDockFrac)
         val miniLiftPx = (session.endSheetRect.top - top).coerceIn(0f, maxMiniLiftPx)
         CairnMotion.updateHostChromeForPlayerProgress(navDockFrac, miniLiftPx)
@@ -3555,6 +3555,11 @@ class PlayerActivity : AppCompatActivity() {
         ambientColorAnimator = null
         finishCoverSwipeImmediately()
         cancelLyricsToggleAnimator(resetState = resetLyricsState)
+    }
+
+    private fun computeNavDockFraction(openP: Float, dockFadeOpenP: Float): Float {
+        val span = (1f - dockFadeOpenP).coerceAtLeast(0.01f)
+        return ((openP - dockFadeOpenP) / span).coerceIn(0f, 1f)
     }
 
     private fun lerp(start: Float, end: Float, fraction: Float): Float =
