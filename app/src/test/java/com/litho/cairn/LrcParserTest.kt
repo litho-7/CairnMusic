@@ -330,11 +330,14 @@ class LrcParserTest {
         val trans = "[00:01.00]Hello World"
         val yrcParsed = LrcParser.parse(rawLrc = null, rawTranslation = trans, rawVerbatim = yrc)
         assertTrue(yrcParsed.isVerbatim)
-        assertEquals(1, yrcParsed.lines.size)
-        assertEquals("你好世界", yrcParsed.lines[0].text)
-        assertEquals("Hello World", yrcParsed.lines[0].translation)
-        assertEquals(3, yrcParsed.lines[0].words.size)
-        assertEquals(1500L, yrcParsed.lines[0].words[1].startMs)
+        assertEquals(2, yrcParsed.lines.size)
+        assertEquals(0L, yrcParsed.lines[0].timestampMs)
+        assertEquals("作词: Test", yrcParsed.lines[0].text)
+        assertFalse(yrcParsed.lines[0].hasWords)
+        assertEquals("你好世界", yrcParsed.lines[1].text)
+        assertEquals("Hello World", yrcParsed.lines[1].translation)
+        assertEquals(3, yrcParsed.lines[1].words.size)
+        assertEquals(1500L, yrcParsed.lines[1].words[1].startMs)
 
         val qrc = "[2000,1500]星(2000,400)河(2400,600)长明(3000,500)"
         val qrcParsed = LrcParser.parse(qrc)
@@ -468,6 +471,95 @@ class LrcParserTest {
         assertTrue(parsed.isVerbatim)
         assertEquals("Hello world", parsed.lines[0].text)
         assertEquals("你好世界", parsed.lines[0].translation)
+    }
+
+    @Test
+    fun netEaseYrcAndLrcPreserveJsonCreditsWithoutSwallowingLyrics() {
+        val yrc = """
+            {"t":0,"c":[{"tx":"作词: "},{"tx":"James Napier"},{"tx":"/"},{"tx":"Jack Patterson"}]}
+            {"t":1000,"c":[{"tx":"作曲: "},{"tx":"James Napier"},{"tx":"/"},{"tx":"Jack Patterson"}]}
+            {"t":2000,"c":[{"tx":"制作人: "},{"tx":"Jack Patterson"},{"tx":"/"},{"tx":"Grace Chatto"}]}
+            [16160,3930](16160,420,0)We're (16580,120,0)a (16700,900,0)thousand (17600,630,0)miles (18230,240,0)from (18470,1320,0)comfort(19790,300,0),
+        """.trimIndent()
+        val trans = """
+            [00:00.00]作词: James Napier/Jack Patterson
+            [00:16.16]我们远离安逸 千山万水
+        """.trimIndent()
+
+        val parsed = LrcParser.parse(rawLrc = null, rawTranslation = trans, rawVerbatim = yrc)
+        assertTrue(parsed.isVerbatim)
+        assertEquals(4, parsed.lines.size)
+        assertEquals(0L, parsed.lines[0].timestampMs)
+        assertEquals("作词: James Napier/Jack Patterson", parsed.lines[0].text)
+        assertNull(parsed.lines[0].translation)
+        assertEquals(1000L, parsed.lines[1].timestampMs)
+        assertEquals("作曲: James Napier/Jack Patterson", parsed.lines[1].text)
+        assertEquals(2000L, parsed.lines[2].timestampMs)
+        assertEquals("制作人: Jack Patterson/Grace Chatto", parsed.lines[2].text)
+        assertEquals(16160L, parsed.lines[3].timestampMs)
+        assertEquals("We're a thousand miles from comfort,", parsed.lines[3].text)
+        assertEquals("我们远离安逸 千山万水", parsed.lines[3].translation)
+        assertNull(parsed.lines[3].speaker)
+    }
+
+    @Test
+    fun pairedLrcCreditsArePreservedWhenVerbatimOmitsThemAndSpeakerLabelsDoNotSwallowCredits() {
+        val lrcWithCredits = """
+            [00:00.00]作词 : A
+            [00:00.30]作曲 : B
+            [00:00.50]OP/SP : Studio C
+            [00:00.80](作词/作曲: D)
+            [00:10.00]Hello world
+        """.trimIndent()
+        val yrcWithoutCredits = "[10000,2000](10000,1000,0)Hello (11000,1000,0)world"
+
+        val parsed = LrcParser.parse(rawLrc = lrcWithCredits, rawVerbatim = yrcWithoutCredits)
+        assertTrue(parsed.isVerbatim)
+        assertEquals(5, parsed.lines.size)
+        assertEquals("作词 : A", parsed.lines[0].text)
+        assertEquals("作曲 : B", parsed.lines[1].text)
+        assertEquals("OP/SP : Studio C", parsed.lines[2].text)
+        assertEquals("(作词/作曲: D)", parsed.lines[3].text)
+        assertNull(parsed.lines[4].speaker)
+        assertEquals("Hello world", parsed.lines[4].text)
+    }
+
+    @Test
+    fun inlineMixedScriptSingerLabelDoesNotBecomeMainLyricOverActualLine() {
+        val inlineLrc = """
+            [00:23.10](周杰伦)
+            [00:23.10]Baby you light up my world
+            [00:28.00](Jess Glynne)
+            [00:28.80]We're a thousand miles
+        """.trimIndent()
+        val parsed = LrcParser.parse(inlineLrc)
+        assertEquals(2, parsed.lines.size)
+
+        assertEquals("(周杰伦)", parsed.lines[0].speaker)
+        assertEquals("Baby you light up my world", parsed.lines[0].text)
+        assertNull(parsed.lines[0].translation)
+
+        assertEquals("(Jess Glynne)", parsed.lines[1].speaker)
+        assertEquals("We're a thousand miles", parsed.lines[1].text)
+        assertNull(parsed.lines[1].translation)
+    }
+
+    @Test
+    fun nearTimestampRepeatedSpeakerInTranslationDoesNotOverrideRealTranslation() {
+        val mainLrc = """
+            [00:16.00](Jess Glynne)
+            [00:16.16]We're a thousand miles
+        """.trimIndent()
+        val transLrc = """
+            [00:00.20]作词: Test
+            [00:16.00](Jess Glynne)
+            [00:16.00]我们相隔千里
+        """.trimIndent()
+        val parsed = LrcParser.parse(mainLrc, transLrc)
+        assertEquals(1, parsed.lines.size)
+        assertEquals("(Jess Glynne)", parsed.lines[0].speaker)
+        assertEquals("We're a thousand miles", parsed.lines[0].text)
+        assertEquals("我们相隔千里", parsed.lines[0].translation)
     }
 
     private fun encodeMockKrc(text: String): ByteArray {

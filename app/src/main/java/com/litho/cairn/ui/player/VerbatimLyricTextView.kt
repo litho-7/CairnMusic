@@ -93,7 +93,7 @@ class VerbatimLyricTextView @JvmOverloads constructor(
             else -> inactiveScaleRatio
         }
 
-        paint.isFakeBoldText = isActive
+        paint.isFakeBoldText = isActive && lineWords.isEmpty()
         val activeChanged = isLineActive != isActive
         isLineActive = isActive
 

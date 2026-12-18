@@ -53,10 +53,15 @@ class LyricsAdapter(
         if (previewIndex in lines.indices) notifyItemChanged(previewIndex, PAYLOAD_STATE)
     }
 
-    fun updateVerbatimPosition(positionMs: Long) {
+    fun updateVerbatimPosition(positionMs: Long, recyclerView: RecyclerView? = null) {
         currentPositionMs = positionMs
-        if (activeIndex in lines.indices) {
-            notifyItemChanged(activeIndex, PAYLOAD_VERBATIM_PROGRESS)
+        val targetIndex = activeIndex
+        if (targetIndex !in lines.indices) return
+        if (recyclerView != null) {
+            val holder = recyclerView.findViewHolderForAdapterPosition(targetIndex) as? LyricViewHolder
+            holder?.updateProgressOnly(positionMs)
+        } else {
+            notifyItemChanged(targetIndex, PAYLOAD_VERBATIM_PROGRESS)
         }
     }
 

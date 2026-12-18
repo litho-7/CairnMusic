@@ -85,17 +85,22 @@ data class ParsedLyrics(
 object LrcParser {
 
     private const val TRANSLATION_MATCH_TOLERANCE_MS = 600L
-    private const val SPEAKER_FOLD_WINDOW_MS = 600L
+    private const val SPEAKER_FOLD_WINDOW_MS = 1200L
 
     private val TIME_TAG_REGEX = Regex("""\[(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?]""")
     private val ENHANCED_WORD_TAG_REGEX = Regex("""<(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?>""")
     private val OFFSET_TAG_REGEX = Regex("""\[offset:([+-]?\d+)]""", RegexOption.IGNORE_CASE)
     private val WHITESPACE_REGEX = Regex("""\s+""")
 
+    private const val CREDIT_ROLE_TOKEN =
+        """作词|作曲|编曲|制作人?|配唱制作人?|联合制作|词曲编|词曲|词|曲|演唱|歌手|混音师?|混音室|混音|缩混|母带师?|母带室|母带|录音师?|录音室|录音|和声编写|和声|和音|弦乐编写|弦乐|吉他|贝斯|贝司|鼓|打击乐|键盘|钢琴|提琴|小提琴|大提琴|萨克斯|小号|长笛|唢呐|古筝|二胡|琵琶|合成器|采样|编程|声乐指导|人声编辑|音频编辑|后期|监制|出品人?|出品方|联合出品|统筹|发行方?|版权|企划|策划|文案|封面|海报|视觉|特别鸣谢|鸣谢|原唱|翻唱|翻译|校对|时间轴|OP|SP|Lyricist|Composer|Arranger|Executive\s+Producer|Producer|Vocals?|Backing\s+Vocals?|Background\s+Vocals?|Artist|Singer|Lyrics?|Music|Guitar|Bass|Drums|Keyboards?|Piano|Strings?|Programming|Mix(?:ing)?|Master(?:ing)?|Publisher|Copyright"""
     private val CREDIT_LINE_REGEX = Regex(
-        """^(?:作词|作曲|编曲|制作人?|演唱|歌手|词|曲|词曲|混音|母带|录音|和声|吉他|贝斯|鼓|键盘|监制|出品|统筹|发行|原唱|翻唱|翻译|校对|时间轴|Lyricist|Composer|Arranger|Producer|Vocals?|Artist|Singer|Mixed\s+by|Mastered\s+by)\s*[:：]\s*.+$""",
+        """^(?:(?:$CREDIT_ROLE_TOKEN)(?:\s*[/&、,，]\s*(?:$CREDIT_ROLE_TOKEN))*\s*[:：]\s*.+|(?:Written|Composed|Arranged|Lyrics|Music|Produced|Co-?produced|Recorded|Mixed|Mastered|Engineered)\s+by(?:\s*[:：])?\s+.+)$""",
         RegexOption.IGNORE_CASE
     )
+    private val NETEASE_JSON_T_REGEX = Regex(""""t"\s*:\s*(-?\d+)""")
+    private val NETEASE_JSON_C_REGEX = Regex(""""c"\s*:\s*\[""")
+    private val NETEASE_JSON_TX_KEY_REGEX = Regex(""""tx"\s*:\s*"""")
     private val STRICT_ROLE_OR_SECTION_REGEX = Regex(
         """^(?:男|女|合|合唱|齐唱|众|独唱|领唱|伴唱|和声|男声|女声|男合|女合|男女|男女合|男[/&+、]女|女[/&+、]男|前奏|间奏|尾奏|主歌\s*\d*|副歌\s*\d*|桥段|独白|纯音乐|Intro|Outro|Verse(?:\s*\d+)?|Pre-?Chorus(?:\s*\d+)?|Post-?Chorus(?:\s*\d+)?|Chorus(?:\s*\d+)?|Bridge(?:\s*\d+)?|Hook(?:\s*\d+)?|Interlude|Instrumental|Solo|Refrain|Breakdown|All|Both|Duet|Male|Female|Choir)$""",
         RegexOption.IGNORE_CASE
@@ -157,8 +162,9 @@ object LrcParser {
         if (!effectiveVerbatim.isNullOrBlank()) {
             val verbatimLines = parseVerbatimLines(effectiveVerbatim)
             if (verbatimLines.isNotEmpty()) {
+                val withCredits = mergeLeadingCreditsFromLrc(verbatimLines, effectiveLrc)
                 return ParsedLyrics(
-                    lines = foldSpeakerLabels(mergeTranslations(verbatimLines, transEntries)),
+                    lines = foldSpeakerLabels(mergeTranslations(withCredits, transEntries)),
                     isSynced = true
                 )
             }
@@ -373,7 +379,7 @@ object LrcParser {
             if (body.size < 2) continue
             for (k in 1 until body.size) {
                 val trans = stripEnhancedTags(body[k]).trim()
-                if (trans.isNotEmpty() && trans != "//") {
+                if (trans.isNotEmpty() && trans != "//" && !isStrictNonLyricLabel(trans)) {
                     out.append(formatLrcTimestamp(ts)).append(trans).append('\n')
                 }
             }
@@ -450,7 +456,13 @@ object LrcParser {
 
         for (line in raw.lineSequence()) {
             val trimmed = stripBom(line).trim()
-            if (trimmed.isEmpty() || trimmed.startsWith("{")) continue
+            if (trimmed.isEmpty()) continue
+            if (trimmed.startsWith("{")) {
+                parseNetEaseJsonCreditLine(trimmed, 0L)?.let { (creditTs, creditText) ->
+                    fallbackPlainLines.add(creditTs to (0L to creditText))
+                }
+                continue
+            }
             if (LRC_METADATA_TAG_REGEX.matches(trimmed)) continue
 
             val headerMatch = YRC_LINE_REGEX.matchEntire(trimmed)
@@ -560,9 +572,16 @@ object LrcParser {
         OFFSET_TAG_REGEX.find(raw)?.let { offsetMs = it.groupValues[1].toLongOrNull() ?: 0L }
 
         val out = ArrayList<LyricLine>()
+        val creditLines = ArrayList<LyricLine>()
         for (line in raw.lineSequence()) {
             val trimmed = stripBom(line).trim()
-            if (trimmed.isEmpty() || trimmed.startsWith("{")) continue
+            if (trimmed.isEmpty()) continue
+            if (trimmed.startsWith("{")) {
+                parseNetEaseJsonCreditLine(trimmed, offsetMs)?.let { (creditTs, creditText) ->
+                    creditLines.add(LyricLine(timestampMs = creditTs, text = creditText))
+                }
+                continue
+            }
             val m = YRC_LINE_REGEX.matchEntire(trimmed) ?: continue
             val body = m.groupValues[3]
             val bodyTrimmed = body.trimStart()
@@ -595,6 +614,10 @@ object LrcParser {
                     endTimestampMs = (lineStart + lineDur).coerceAtLeast(words.last().endMs)
                 )
             )
+        }
+        if (out.isEmpty()) return emptyList()
+        if (creditLines.isNotEmpty()) {
+            out.addAll(creditLines)
         }
         out.sortBy { it.timestampMs }
         return out
@@ -776,7 +799,12 @@ object LrcParser {
     private fun extractJsonStringField(json: String, key: String): String? {
         val keyRegex = Regex(""""${Regex.escape(key)}"\s*:\s*"""")
         val match = keyRegex.find(json) ?: return null
-        var i = match.range.last + 1
+        val parsed = readJsonStringValue(json, match.range.last + 1) ?: return null
+        return parsed.first.takeIf { it.isNotBlank() }
+    }
+
+    private fun readJsonStringValue(json: String, contentStart: Int): Pair<String, Int>? {
+        var i = contentStart
         val sb = StringBuilder()
         var escaped = false
         while (i < json.length) {
@@ -804,13 +832,96 @@ object LrcParser {
             } else {
                 when (ch) {
                     '\\' -> escaped = true
-                    '"' -> return sb.toString().takeIf { it.isNotBlank() }
+                    '"' -> return sb.toString() to i
                     else -> sb.append(ch)
                 }
             }
             i++
         }
         return null
+    }
+
+    private fun parseNetEaseJsonCreditLine(trimmedLine: String, offsetMs: Long): Pair<Long, String>? {
+        if (!trimmedLine.startsWith("{") || !trimmedLine.endsWith("}")) return null
+        if (trimmedLine.contains("\"yrc\"") ||
+            trimmedLine.contains("\"qrc\"") ||
+            trimmedLine.contains("\"krc\"") ||
+            trimmedLine.contains("\"lrc\"") ||
+            trimmedLine.contains("\"lyric\"") ||
+            trimmedLine.contains("\"verbatim\"")
+        ) {
+            return null
+        }
+        val tMatch = NETEASE_JSON_T_REGEX.find(trimmedLine) ?: return null
+        val rawT = tMatch.groupValues[1].toLongOrNull() ?: return null
+        val cMatch = NETEASE_JSON_C_REGEX.find(trimmedLine) ?: return null
+        val arrStart = cMatch.range.last
+        var depth = 0
+        var inString = false
+        var escaped = false
+        var arrEnd = -1
+        for (i in arrStart until trimmedLine.length) {
+            val ch = trimmedLine[i]
+            if (inString) {
+                if (escaped) {
+                    escaped = false
+                } else if (ch == '\\') {
+                    escaped = true
+                } else if (ch == '"') {
+                    inString = false
+                }
+            } else {
+                when (ch) {
+                    '"' -> inString = true
+                    '[' -> depth++
+                    ']' -> {
+                        depth--
+                        if (depth == 0) {
+                            arrEnd = i
+                            break
+                        }
+                    }
+                }
+            }
+        }
+        if (arrEnd <= arrStart) return null
+        val arrContent = trimmedLine.substring(arrStart, arrEnd + 1)
+        val sb = StringBuilder()
+        var searchFrom = 0
+        while (searchFrom < arrContent.length) {
+            val txMatch = NETEASE_JSON_TX_KEY_REGEX.find(arrContent, searchFrom) ?: break
+            val parsed = readJsonStringValue(arrContent, txMatch.range.last + 1) ?: break
+            sb.append(parsed.first)
+            searchFrom = parsed.second + 1
+        }
+        val text = sb.toString().trim()
+        if (text.isEmpty()) return null
+        val timestamp = (rawT.coerceAtLeast(0L) - offsetMs).coerceAtLeast(0L)
+        return timestamp to text
+    }
+
+    private fun mergeLeadingCreditsFromLrc(
+        verbatimLines: List<LyricLine>,
+        rawLrc: String?
+    ): List<LyricLine> {
+        if (rawLrc.isNullOrBlank()) return verbatimLines
+        if (verbatimLines.any { isCreditLine(it.text) }) return verbatimLines
+        val lrcEntries = parseEntries(rawLrc)
+        if (lrcEntries.isEmpty()) return verbatimLines
+        val existingTexts = verbatimLines.mapTo(HashSet()) { normalizeLabelComparison(it.text) }
+        val extraCredits = ArrayList<LyricLine>()
+        for ((ts, text) in lrcEntries) {
+            val clean = stripEnhancedTags(text).trim()
+            if (clean.isNotEmpty() && isCreditLine(clean) && existingTexts.add(normalizeLabelComparison(clean))) {
+                extraCredits.add(LyricLine(timestampMs = ts, text = clean))
+            }
+        }
+        if (extraCredits.isEmpty()) return verbatimLines
+        val merged = ArrayList<LyricLine>(extraCredits.size + verbatimLines.size)
+        merged.addAll(extraCredits)
+        merged.addAll(verbatimLines)
+        merged.sortBy { it.timestampMs }
+        return merged
     }
 
     private fun parseKrc(raw: String): List<LyricLine> {
@@ -977,7 +1088,7 @@ object LrcParser {
         if (transEntries.isEmpty() || lines.isEmpty()) return lines
         val validTrans = transEntries
             .map { (ts, text) -> ts to text.trim() }
-            .filter { (_, text) -> text.isNotEmpty() && text != "//" }
+            .filter { (_, text) -> text.isNotEmpty() && text != "//" && !isStrictNonLyricLabel(text) }
         if (validTrans.isEmpty()) return lines
 
         val strictLabels = BooleanArray(lines.size) { isStrictNonLyricLabel(lines[it].text) }
@@ -1001,9 +1112,6 @@ object LrcParser {
         // Pass 1: Exact timestamp match onto non-label lines only
         for ((ts, lineIndices) in linesByTs) {
             val tIndices = transByTs[ts] ?: continue
-            val primaryIndices = lineIndices.filter { !anyLabels[it] }
-            if (primaryIndices.isEmpty()) continue
-
             for (tIdx in tIndices) {
                 val repeatsLabel = lineIndices.any { lIdx ->
                     anyLabels[lIdx] && normalizedTrans[tIdx] == normalizedLines[lIdx]
@@ -1012,6 +1120,9 @@ object LrcParser {
                     usedTrans[tIdx] = true
                 }
             }
+
+            val primaryIndices = lineIndices.filter { !anyLabels[it] }
+            if (primaryIndices.isEmpty()) continue
 
             val remainingT = tIndices.filter { !usedTrans[it] }
             if (remainingT.isEmpty()) continue
@@ -1139,10 +1250,18 @@ object LrcParser {
         return tokenCount in 1..6
     }
 
-    private fun isStrictNonLyricLabel(text: String): Boolean {
+    private fun isCreditLine(text: String): Boolean {
         val trimmed = text.trim()
         if (trimmed.isEmpty()) return false
         if (CREDIT_LINE_REGEX.matches(trimmed)) return true
+        val inner = extractSingleBracketedContent(trimmed) ?: return false
+        return CREDIT_LINE_REGEX.matches(inner)
+    }
+
+    private fun isStrictNonLyricLabel(text: String): Boolean {
+        val trimmed = text.trim()
+        if (trimmed.isEmpty()) return false
+        if (isCreditLine(trimmed)) return true
         if (isTrailingColonSpeakerLabel(trimmed)) return true
         val inner = extractSingleBracketedContent(trimmed)?.trimEnd(':', '：')?.trim()
         return inner != null && STRICT_ROLE_OR_SECTION_REGEX.matches(inner)
@@ -1150,6 +1269,7 @@ object LrcParser {
 
     private fun isBracketedSpeakerCandidate(text: String): Boolean {
         val inner = extractSingleBracketedContent(text) ?: return false
+        if (isCreditLine(inner)) return false
         if (inner.length > 60) return false
         if (inner.any { it == '?' || it == '？' || it == '。' || it == ';' || it == '；' }) return false
         val tokenCount = inner.split(WHITESPACE_REGEX).count { it.isNotEmpty() }
@@ -1165,25 +1285,14 @@ object LrcParser {
             .lowercase()
     }
 
-    private fun containsCjkScript(text: String): Boolean {
-        return text.any { ch ->
-            ch in '\u4E00'..'\u9FFF' ||
-                ch in '\u3400'..'\u4DBF' ||
-                ch in '\u3040'..'\u30FF' ||
-                ch in '\uAC00'..'\uD7AF' ||
-                ch in '\u1100'..'\u11FF'
-        }
-    }
-
     private fun isLikelyInlineTranslationPair(first: String, second: String): Boolean {
-        if (extractSingleBracketedContent(second) != null) return true
-        return containsCjkScript(first) != containsCjkScript(second)
+        return extractSingleBracketedContent(second) != null
     }
 
     private fun isFoldableSpeakerLabel(text: String): Boolean {
         val trimmed = text.trim()
         if (trimmed.isEmpty()) return false
-        if (CREDIT_LINE_REGEX.matches(trimmed)) return false
+        if (isCreditLine(trimmed)) return false
         return isTrailingColonSpeakerLabel(trimmed) ||
             isStrictNonLyricLabel(trimmed) ||
             isBracketedSpeakerCandidate(trimmed)
@@ -1259,7 +1368,12 @@ object LrcParser {
             if (trimmed.isEmpty()) continue
 
             val matches = TIME_TAG_REGEX.findAll(trimmed).toList()
-            if (matches.isEmpty()) continue
+            if (matches.isEmpty()) {
+                if (trimmed.startsWith("{")) {
+                    parseNetEaseJsonCreditLine(trimmed, offsetMs)?.let { entries.add(it) }
+                }
+                continue
+            }
 
             val text = trimmed.substring(matches.last().range.last + 1).trim()
             if (text.isEmpty()) continue

@@ -82,6 +82,9 @@ class PlaybackController(
     private var loadingLyricsTrackId: String? = null
     private var cachedQueueTimeline: Timeline? = null
     private var cachedQueue: List<Track> = emptyList()
+    private var monotonicFloorTrackId: String? = null
+    private var monotonicFloorIndex: Int = -1
+    private var monotonicFloorPositionMs: Long = 0L
 
     private val _sleepTimerMinutesRemaining = MutableStateFlow(0)
     val sleepTimerMinutesRemaining: StateFlow<Int> = _sleepTimerMinutesRemaining.asStateFlow()
@@ -94,6 +97,18 @@ class PlaybackController(
             if (events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION)) {
                 loadLyricsIfNeeded(_state.value.currentTrack)
             }
+        }
+
+        override fun onPositionDiscontinuity(
+            oldPosition: Player.PositionInfo,
+            newPosition: Player.PositionInfo,
+            reason: Int
+        ) {
+            resetMonotonicPosition(
+                trackId = newPosition.mediaItem?.mediaId,
+                mediaItemIndex = newPosition.mediaItemIndex,
+                positionMs = newPosition.positionMs
+            )
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -276,6 +291,7 @@ class PlaybackController(
         }
         withController { controller ->
             val items = tracks.map(CairnMediaItemMapper::toMediaItem)
+            resetMonotonicPosition(target.id, safeIndex, 0L)
             controller.setMediaItems(items, safeIndex, 0L)
             controller.playWhenReady = true
             controller.prepare()
@@ -311,6 +327,7 @@ class PlaybackController(
     fun playQueueIndex(index: Int) {
         withController { controller ->
             if (index in 0 until controller.mediaItemCount) {
+                resetMonotonicPosition(controller.getMediaItemAt(index).mediaId, index, 0L)
                 controller.seekToDefaultPosition(index)
                 controller.prepare()
                 controller.play()
@@ -334,6 +351,9 @@ class PlaybackController(
     fun skipToNext() {
         withController { controller ->
             if (controller.hasNextMediaItem()) {
+                val nextIdx = controller.nextMediaItemIndex
+                val nextId = if (nextIdx in 0 until controller.mediaItemCount) controller.getMediaItemAt(nextIdx).mediaId else null
+                resetMonotonicPosition(nextId, nextIdx, 0L)
                 controller.seekToNextMediaItem()
                 controller.play()
                 syncStateFromPlayer(controller)
@@ -344,12 +364,17 @@ class PlaybackController(
     fun skipToPrevious() {
         withController { controller ->
             if (controller.currentPosition > 3_500L) {
+                resetMonotonicPosition(controller.currentMediaItem?.mediaId, controller.currentMediaItemIndex, 0L)
                 controller.seekTo(0L)
             } else if (controller.hasPreviousMediaItem()) {
+                val prevIdx = controller.previousMediaItemIndex
+                val prevId = if (prevIdx in 0 until controller.mediaItemCount) controller.getMediaItemAt(prevIdx).mediaId else null
+                resetMonotonicPosition(prevId, prevIdx, 0L)
                 controller.seekToPreviousMediaItem()
                 controller.play()
                 syncStateFromPlayer(controller)
             } else {
+                resetMonotonicPosition(controller.currentMediaItem?.mediaId, controller.currentMediaItemIndex, 0L)
                 controller.seekTo(0L)
             }
         }
@@ -358,10 +383,14 @@ class PlaybackController(
     fun skipToPreviousTrack() {
         withController { controller ->
             if (controller.hasPreviousMediaItem()) {
+                val prevIdx = controller.previousMediaItemIndex
+                val prevId = if (prevIdx in 0 until controller.mediaItemCount) controller.getMediaItemAt(prevIdx).mediaId else null
+                resetMonotonicPosition(prevId, prevIdx, 0L)
                 controller.seekToPreviousMediaItem()
                 controller.play()
                 syncStateFromPlayer(controller)
             } else {
+                resetMonotonicPosition(controller.currentMediaItem?.mediaId, controller.currentMediaItemIndex, 0L)
                 controller.seekTo(0L)
             }
         }
@@ -370,6 +399,7 @@ class PlaybackController(
     fun seekTo(positionMs: Long) {
         withController { controller ->
             val clamped = positionMs.coerceAtLeast(0L)
+            resetMonotonicPosition(controller.currentMediaItem?.mediaId, controller.currentMediaItemIndex, clamped)
             controller.seekTo(clamped)
             _state.update { it.copy(positionMs = clamped) }
         }
@@ -419,10 +449,38 @@ class PlaybackController(
     fun currentPositionExactMs(): Long {
         val controller = mediaController
         return if (controller != null && controller.isConnected) {
-            controller.currentPosition.coerceAtLeast(0L)
+            resolveMonotonicPosition(controller)
         } else {
             _state.value.positionMs
         }
+    }
+
+    private fun resetMonotonicPosition(trackId: String?, mediaItemIndex: Int, positionMs: Long) {
+        monotonicFloorTrackId = trackId
+        monotonicFloorIndex = mediaItemIndex
+        monotonicFloorPositionMs = positionMs.coerceAtLeast(0L)
+    }
+
+    private fun resolveMonotonicPosition(player: Player): Long {
+        val rawPos = player.currentPosition.coerceAtLeast(0L)
+        val trackId = player.currentMediaItem?.mediaId
+        val itemIndex = player.currentMediaItemIndex
+        if (trackId != monotonicFloorTrackId || itemIndex != monotonicFloorIndex) {
+            monotonicFloorTrackId = trackId
+            monotonicFloorIndex = itemIndex
+            monotonicFloorPositionMs = rawPos
+            return rawPos
+        }
+        // Reset on large backward jumps (e.g. external seek or single-track repeat loop) while
+        // clamping small MediaController IPC position resync jitter during continuous playback.
+        if (!player.isPlaying || rawPos + 600L < monotonicFloorPositionMs) {
+            monotonicFloorPositionMs = rawPos
+            return rawPos
+        }
+        if (rawPos > monotonicFloorPositionMs) {
+            monotonicFloorPositionMs = rawPos
+        }
+        return monotonicFloorPositionMs
     }
 
     fun switchOnlineQuality(newQuality: String, onFinished: ((Boolean) -> Unit)? = null) {
@@ -519,6 +577,7 @@ class PlaybackController(
         val playWhenReady = player.playWhenReady
         val isBuffering = player.playbackState == Player.STATE_BUFFERING && playWhenReady
 
+        val syncedPos = resolveMonotonicPosition(player)
         _state.update { prev ->
             if (player.mediaItemCount == 0 && prev.isBuffering && prev.currentTrack != null) {
                 return@update prev
@@ -533,7 +592,7 @@ class PlaybackController(
                 isPlaying = player.isPlaying,
                 isBuffering = isBuffering,
                 playWhenReady = playWhenReady,
-                positionMs = player.currentPosition.coerceAtLeast(0L),
+                positionMs = syncedPos,
                 durationMs = rawDuration,
                 repeatMode = player.repeatMode,
                 shuffleEnabled = player.shuffleModeEnabled,
@@ -602,7 +661,7 @@ class PlaybackController(
             while (isActive) {
                 val controller = mediaController
                 if (controller != null && controller.isPlaying) {
-                    val pos = controller.currentPosition.coerceAtLeast(0L)
+                    val pos = resolveMonotonicPosition(controller)
                     val dur = controller.duration.takeIf { it > 0L } ?: _state.value.durationMs
                     _state.update { it.copy(positionMs = pos, durationMs = dur) }
                 }

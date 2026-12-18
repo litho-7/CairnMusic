@@ -247,7 +247,7 @@ class PlayerActivity : AppCompatActivity() {
             val effectivePos = (locator.playbackController.currentPositionExactMs() + offsetMs).coerceAtLeast(0L)
             syncLyricHighlight(state.lyrics, effectivePos, state.isPlaying)
             if (state.isPlaying && state.lyrics.isVerbatim) {
-                lyricsAdapter.updateVerbatimPosition(effectivePos)
+                lyricsAdapter.updateVerbatimPosition(effectivePos, binding.lyricsRecyclerView)
             }
             if (state.isPlaying) {
                 binding.lyricsRecyclerView.postOnAnimation(this)
@@ -1936,8 +1936,16 @@ class PlayerActivity : AppCompatActivity() {
                 launch {
                     prefs.lyricOffsetMs.collect {
                         val state = locator.playbackController.state.value
-                        val effectivePos = (state.positionMs + it).coerceAtLeast(0L)
+                        val rawPos = if (state.isPlaying) {
+                            locator.playbackController.currentPositionExactMs()
+                        } else {
+                            state.positionMs
+                        }
+                        val effectivePos = (rawPos + it).coerceAtLeast(0L)
                         syncLyricHighlight(state.lyrics, effectivePos, state.isPlaying)
+                        if (state.lyrics.isVerbatim && showingLyrics) {
+                            lyricsAdapter.updateVerbatimPosition(effectivePos, binding.lyricsRecyclerView)
+                        }
                     }
                 }
             }
@@ -2059,10 +2067,15 @@ class PlayerActivity : AppCompatActivity() {
             updateEmptyLyricsPrompt(state)
         }
 
-        val effectivePos = (state.positionMs + locator.playerPreferences.lyricOffsetMs.value).coerceAtLeast(0L)
+        val rawPos = if (state.isPlaying) {
+            locator.playbackController.currentPositionExactMs()
+        } else {
+            state.positionMs
+        }
+        val effectivePos = (rawPos + locator.playerPreferences.lyricOffsetMs.value).coerceAtLeast(0L)
         syncLyricHighlight(state.lyrics, effectivePos, state.isPlaying)
-        if (state.lyrics.isVerbatim && showingLyrics) {
-            lyricsAdapter.updateVerbatimPosition(effectivePos)
+        if (state.lyrics.isVerbatim && showingLyrics && !isVerbatimFrameLoopRunning) {
+            lyricsAdapter.updateVerbatimPosition(effectivePos, binding.lyricsRecyclerView)
         }
         syncVerbatimFrameLoop()
 
@@ -2186,7 +2199,7 @@ class PlayerActivity : AppCompatActivity() {
             }
         }
         if (activeIndex >= 0 && lyrics.isVerbatim && showingLyrics && !isPlaying) {
-            lyricsAdapter.updateVerbatimPosition(effectivePositionMs)
+            lyricsAdapter.updateVerbatimPosition(effectivePositionMs, binding.lyricsRecyclerView)
         }
     }
 
