@@ -3049,14 +3049,16 @@ class PlayerActivity : AppCompatActivity() {
             val endRadiusPx = 8f * density * currentTargetScale
             val targetElevationPx = currentRestCoverElevationPx()
 
-            val frame = HeroCoverTransitionMath.evaluateFrame(
+            val frame = HeroCoverTransitionMath.evaluateArcFrame(
                 from = fromRect,
                 to = toRect,
                 baseWidth = baseW,
                 baseHeight = baseH,
                 fromRadiusPx = startRadiusPx,
                 toRadiusPx = endRadiusPx,
-                t = p
+                t = p,
+                ctrlBiasX = HeroCoverTransitionMath.PLAYER_SHEET_ARC_CTRL_BIAS_X,
+                ctrlBiasY = HeroCoverTransitionMath.PLAYER_SHEET_ARC_CTRL_BIAS_Y
             )
 
             val l = lerp(startSheetRect.left, endSheetRect.left, p)
@@ -3151,7 +3153,7 @@ class PlayerActivity : AppCompatActivity() {
             var cancelled = false
             heroAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
                 duration = CairnMotion.DURATION_PLAYER_EXIT
-                interpolator = CairnMotion.pageInterpolator
+                interpolator = CairnMotion.playerExitInterpolator
                 addUpdateListener { anim ->
                     binding.playerSheet.translationY = lerp(startY, endY, anim.animatedValue as Float)
                 }
@@ -3257,14 +3259,16 @@ class PlayerActivity : AppCompatActivity() {
         val travelToTopPx = (session.endSheetRect.top - session.startSheetRect.top).coerceAtLeast(1f)
         val dockFadeOpenP = (maxMiniLiftPx / travelToTopPx).coerceIn(0.028f, 0.055f)
 
-        val frame = HeroCoverTransitionMath.evaluateFrame(
+        val frame = HeroCoverTransitionMath.evaluateArcFrame(
             from = session.toCoverRect,
             to = session.fromCoverRect,
             baseWidth = session.baseW,
             baseHeight = session.baseH,
             fromRadiusPx = session.toRadiusPx,
             toRadiusPx = session.fromRadiusPx,
-            t = openP
+            t = openP,
+            ctrlBiasX = HeroCoverTransitionMath.PLAYER_SHEET_ARC_CTRL_BIAS_X,
+            ctrlBiasY = HeroCoverTransitionMath.PLAYER_SHEET_ARC_CTRL_BIAS_Y
         )
 
         val l = lerp(session.endSheetRect.left, session.startSheetRect.left, openP)
@@ -3318,7 +3322,7 @@ class PlayerActivity : AppCompatActivity() {
         var cancelled = false
         heroAnimator = ValueAnimator.ofFloat(startP, 1f).apply {
             duration = animDuration
-            interpolator = if (startP > 0.05f) CairnMotion.decelerateInterpolator else CairnMotion.pageInterpolator
+            interpolator = if (startP > 0.05f) CairnMotion.decelerateInterpolator else CairnMotion.playerExitInterpolator
             addUpdateListener { anim ->
                 applyCollapseFrame(session, anim.animatedValue as Float)
             }

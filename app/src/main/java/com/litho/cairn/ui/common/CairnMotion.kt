@@ -95,6 +95,7 @@ object CairnMotion {
     val decelerateInterpolator: Interpolator = LinearOutSlowInInterpolator()
     val accelerateInterpolator: Interpolator = FastOutLinearInInterpolator()
     val pageInterpolator: Interpolator = PathInterpolator(0.32f, 0.72f, 0.0f, 1.0f)
+    val playerExitInterpolator: Interpolator = PathInterpolator(0.28f, 0.80f, 0.0f, 1.0f)
 
     fun areAnimatorsEnabled(context: Context): Boolean {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {

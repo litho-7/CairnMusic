@@ -6,6 +6,15 @@ package com.litho.cairn.ui.common
  */
 object HeroCoverTransitionMath {
 
+    /**
+     * Control-point biases for player <-> mini-player cover flights. Keeping ctrlBiasY at 0.50
+     * keeps vertical travel aligned with the sheet while ctrlBiasX < 0.50 bows the path slightly
+     * toward the mini-player's left side; both directions share these biases so enter traces the
+     * exact reverse of collapse.
+     */
+    const val PLAYER_SHEET_ARC_CTRL_BIAS_X: Float = 0.30f
+    const val PLAYER_SHEET_ARC_CTRL_BIAS_Y: Float = 0.50f
+
     data class HeroRect(
         val left: Float,
         val top: Float,

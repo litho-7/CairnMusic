@@ -207,6 +207,84 @@ class HeroCoverTransitionMathTest {
         )
     }
 
+    @Test
+    fun `player sheet arc bows left keeps y aligned stays on screen and reverses identically`() {
+        val baseW = playerCoverRect.width
+        val baseH = playerCoverRect.height
+        val miniRadius = 12f
+        val playerRadius = 24f
+
+        val startFrame = HeroCoverTransitionMath.evaluateArcFrame(
+            from = miniCoverRect,
+            to = playerCoverRect,
+            baseWidth = baseW,
+            baseHeight = baseH,
+            fromRadiusPx = miniRadius,
+            toRadiusPx = playerRadius,
+            t = 0f,
+            ctrlBiasX = HeroCoverTransitionMath.PLAYER_SHEET_ARC_CTRL_BIAS_X,
+            ctrlBiasY = HeroCoverTransitionMath.PLAYER_SHEET_ARC_CTRL_BIAS_Y
+        )
+        assertEquals(miniCoverRect.left, startFrame.rect.left, 0.01f)
+        assertEquals(miniCoverRect.top, startFrame.rect.top, 0.01f)
+        assertEquals(miniCoverRect.right, startFrame.rect.right, 0.01f)
+        assertEquals(miniCoverRect.bottom, startFrame.rect.bottom, 0.01f)
+
+        val endFrame = HeroCoverTransitionMath.evaluateArcFrame(
+            from = miniCoverRect,
+            to = playerCoverRect,
+            baseWidth = baseW,
+            baseHeight = baseH,
+            fromRadiusPx = miniRadius,
+            toRadiusPx = playerRadius,
+            t = 1f,
+            ctrlBiasX = HeroCoverTransitionMath.PLAYER_SHEET_ARC_CTRL_BIAS_X,
+            ctrlBiasY = HeroCoverTransitionMath.PLAYER_SHEET_ARC_CTRL_BIAS_Y
+        )
+        assertEquals(playerCoverRect.left, endFrame.rect.left, 0.01f)
+        assertEquals(playerCoverRect.top, endFrame.rect.top, 0.01f)
+        assertEquals(playerCoverRect.right, endFrame.rect.right, 0.01f)
+        assertEquals(playerCoverRect.bottom, endFrame.rect.bottom, 0.01f)
+
+        for (step in 0..20) {
+            val openP = step / 20f
+            val collapseP = 1f - openP
+            val enterFrame = HeroCoverTransitionMath.evaluateArcFrame(
+                from = miniCoverRect,
+                to = playerCoverRect,
+                baseWidth = baseW,
+                baseHeight = baseH,
+                fromRadiusPx = miniRadius,
+                toRadiusPx = playerRadius,
+                t = openP,
+                ctrlBiasX = HeroCoverTransitionMath.PLAYER_SHEET_ARC_CTRL_BIAS_X,
+                ctrlBiasY = HeroCoverTransitionMath.PLAYER_SHEET_ARC_CTRL_BIAS_Y
+            )
+            val exitFrame = HeroCoverTransitionMath.evaluateArcFrame(
+                from = miniCoverRect,
+                to = playerCoverRect,
+                baseWidth = baseW,
+                baseHeight = baseH,
+                fromRadiusPx = miniRadius,
+                toRadiusPx = playerRadius,
+                t = 1f - collapseP,
+                ctrlBiasX = HeroCoverTransitionMath.PLAYER_SHEET_ARC_CTRL_BIAS_X,
+                ctrlBiasY = HeroCoverTransitionMath.PLAYER_SHEET_ARC_CTRL_BIAS_Y
+            )
+            assertEquals(enterFrame.rect.centerX, exitFrame.rect.centerX, 0.001f)
+            assertEquals(enterFrame.rect.centerY, exitFrame.rect.centerY, 0.001f)
+
+            val linearY = HeroCoverTransitionMath.lerp(miniCoverRect.centerY, playerCoverRect.centerY, openP)
+            assertEquals(linearY, enterFrame.rect.centerY, 0.01f)
+
+            val linearX = HeroCoverTransitionMath.lerp(miniCoverRect.centerX, playerCoverRect.centerX, openP)
+            if (step in 1..19) {
+                assertTrue("Expected arc centerX < linearX at openP=$openP", enterFrame.rect.centerX < linearX)
+            }
+            assertTrue("Expected cover left edge >= 0 at openP=$openP (was ${enterFrame.rect.left})", enterFrame.rect.left >= 0f)
+        }
+    }
+
     private fun assertMonotonicBetween(start: Float, end: Float, prev: Float, curr: Float) {
         if (end >= start) {
             assertTrue("Expected $curr >= $prev", curr >= prev - 0.01f)
