@@ -4,6 +4,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.os.Looper
 import android.os.SystemClock
+import androidx.annotation.OptIn
 import androidx.core.content.ContextCompat
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -11,6 +12,9 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
 import androidx.media3.common.Tracks
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.ShuffleOrder
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
@@ -58,7 +62,7 @@ data class PlaybackUiState(
     val playWhenReady: Boolean = false,
     val positionMs: Long = 0L,
     val durationMs: Long = 0L,
-    val repeatMode: Int = Player.REPEAT_MODE_OFF,
+    val repeatMode: Int = Player.REPEAT_MODE_ALL,
     val shuffleEnabled: Boolean = false,
     val lyrics: ParsedLyrics = ParsedLyrics(),
     val audioFormat: PlaybackAudioFormat? = null,
@@ -76,12 +80,17 @@ class PlaybackController(
     private val repository: MusicRepository,
     private val lyricsLoader: LyricsLoader,
     private val onlineSourceEngine: OnlineSourceEngine,
-    private val audioDiskCache: AudioDiskCache? = null
+    private val audioDiskCache: AudioDiskCache? = null,
+    private val playerPreferences: PlayerPreferences
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
-    private val _state = MutableStateFlow(PlaybackUiState())
+    private val _state = MutableStateFlow(
+        initialUiStateFromPreferences(playerPreferences.playMode.value)
+    )
     val state: StateFlow<PlaybackUiState> = _state.asStateFlow()
+
+    private var shuffleOrderJob: Job? = null
 
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private var mediaController: MediaController? = null
@@ -319,6 +328,9 @@ class PlaybackController(
             controller.prepare()
             controller.play()
             syncStateFromPlayer(controller)
+            if (controller.shuffleModeEnabled) {
+                refreshPersonalizedShuffleOrder(tracks, safeIndex)
+            }
             if (target.isOnline &&
                 (controller.playbackState == Player.STATE_IDLE || controller.playbackState == Player.STATE_BUFFERING)
             ) {
@@ -372,6 +384,20 @@ class PlaybackController(
 
     fun skipToNext() {
         withController { controller ->
+            val currentItem = controller.currentMediaItem
+            if (currentItem != null) {
+                val pos = controller.currentPosition.coerceAtLeast(0L)
+                val dur = controller.duration.takeIf { it > 0L } ?: 0L
+                val isEarlySkip = if (dur > 0L) {
+                    pos < (dur * 0.30).toLong()
+                } else {
+                    pos < 20_000L
+                }
+                if (isEarlySkip && pos >= 1_000L) {
+                    val skippedId = currentItem.mediaId
+                    scope.launch { repository.recordTrackSkip(skippedId) }
+                }
+            }
             if (controller.hasNextMediaItem()) {
                 val nextIdx = controller.nextMediaItemIndex
                 val nextId = if (nextIdx in 0 until controller.mediaItemCount) controller.getMediaItemAt(nextIdx).mediaId else null
@@ -434,6 +460,7 @@ class PlaybackController(
                 Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
                 else -> Player.REPEAT_MODE_OFF
             }
+            persistPlayMode(controller.repeatMode, controller.shuffleModeEnabled)
             syncStateFromPlayer(controller)
         }
     }
@@ -443,29 +470,99 @@ class PlaybackController(
      */
     fun cyclePlayMode() {
         withController { controller ->
-            when {
+            val enteringShuffle = when {
                 controller.shuffleModeEnabled -> {
                     controller.shuffleModeEnabled = false
                     controller.repeatMode = Player.REPEAT_MODE_ALL
+                    playerPreferences.setPlayMode(PlayMode.LIST_REPEAT)
+                    false
                 }
                 controller.repeatMode == Player.REPEAT_MODE_ONE -> {
                     controller.shuffleModeEnabled = true
                     controller.repeatMode = Player.REPEAT_MODE_ALL
+                    playerPreferences.setPlayMode(PlayMode.SHUFFLE)
+                    true
                 }
                 else -> {
                     controller.shuffleModeEnabled = false
                     controller.repeatMode = Player.REPEAT_MODE_ONE
+                    playerPreferences.setPlayMode(PlayMode.SINGLE_REPEAT)
+                    false
                 }
             }
             syncStateFromPlayer(controller)
+            if (enteringShuffle) {
+                refreshPersonalizedShuffleOrder(_state.value.queue, controller.currentMediaItemIndex)
+            }
         }
     }
 
     fun toggleShuffle() {
         withController { controller ->
-            controller.shuffleModeEnabled = !controller.shuffleModeEnabled
+            val enabled = !controller.shuffleModeEnabled
+            controller.shuffleModeEnabled = enabled
+            if (enabled) {
+                controller.repeatMode = Player.REPEAT_MODE_ALL
+            }
+            persistPlayMode(controller.repeatMode, enabled)
             syncStateFromPlayer(controller)
+            if (enabled) {
+                refreshPersonalizedShuffleOrder(_state.value.queue, controller.currentMediaItemIndex)
+            }
         }
+    }
+
+    fun updateShufflePreference(preference: ShufflePreference, reshuffle: Boolean = true) {
+        playerPreferences.setShufflePreference(preference)
+        if (reshuffle && _state.value.shuffleEnabled) {
+            val currentQueue = _state.value.queue
+            val anchorIdx = _state.value.currentIndex
+            refreshPersonalizedShuffleOrder(currentQueue, anchorIdx, preference)
+        }
+    }
+
+    @OptIn(UnstableApi::class)
+    internal fun refreshPersonalizedShuffleOrder(
+        queueSnapshot: List<Track>,
+        anchorIndex: Int,
+        preference: ShufflePreference = playerPreferences.shufflePreference.value
+    ) {
+        if (queueSnapshot.size <= 1) return
+        shuffleOrderJob?.cancel()
+        val trackIds = queueSnapshot.map { it.id }
+        shuffleOrderJob = scope.launch {
+            val statsMap = repository.getTrackPlayStats(trackIds)
+            val favoriteIds = repository.favoriteIds.value
+            val order = withContext(Dispatchers.Default) {
+                PersonalizedShuffleEngine.generateOrder(
+                    queue = queueSnapshot,
+                    anchorIndex = anchorIndex,
+                    preference = preference,
+                    favoriteIds = favoriteIds,
+                    statsMap = statsMap
+                )
+            }
+            val exo = servicePlayer as? ExoPlayer ?: return@launch
+            if (exo.mediaItemCount != queueSnapshot.size || !exo.shuffleModeEnabled) return@launch
+            exo.setShuffleOrder(ShuffleOrder.DefaultShuffleOrder(order, System.nanoTime()))
+            mediaController?.takeIf { it.isConnected }?.let(::syncStateFromPlayer)
+                ?: syncStateFromPlayer(exo)
+        }
+    }
+
+    private fun persistPlayMode(repeatMode: Int, shuffleEnabled: Boolean) {
+        val mode = when {
+            shuffleEnabled -> PlayMode.SHUFFLE
+            repeatMode == Player.REPEAT_MODE_ONE -> PlayMode.SINGLE_REPEAT
+            else -> PlayMode.LIST_REPEAT
+        }
+        playerPreferences.setPlayMode(mode)
+    }
+
+    private fun initialUiStateFromPreferences(mode: PlayMode): PlaybackUiState = when (mode) {
+        PlayMode.LIST_REPEAT -> PlaybackUiState(repeatMode = Player.REPEAT_MODE_ALL, shuffleEnabled = false)
+        PlayMode.SINGLE_REPEAT -> PlaybackUiState(repeatMode = Player.REPEAT_MODE_ONE, shuffleEnabled = false)
+        PlayMode.SHUFFLE -> PlaybackUiState(repeatMode = Player.REPEAT_MODE_ALL, shuffleEnabled = true)
     }
 
     internal fun attachServicePlayer(player: Player) {

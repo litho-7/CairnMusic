@@ -11,6 +11,7 @@ import com.litho.cairn.data.model.LxPlatformSupport
 import com.litho.cairn.data.model.Playlist
 import com.litho.cairn.data.model.PluginLyricResult
 import com.litho.cairn.data.model.Track
+import com.litho.cairn.data.model.TrackPlayStats
 import com.litho.cairn.data.model.TrackSourceType
 import com.litho.cairn.diagnostics.CairnLogger
 import org.json.JSONArray
@@ -137,6 +138,18 @@ class CairnDatabaseHelper(context: Context) : SQLiteOpenHelper(
         )
         db.execSQL("CREATE INDEX idx_lyric_cache_updated ON lyric_cache(updated_at)")
 
+        db.execSQL(
+            """
+            CREATE TABLE track_play_stats (
+                track_id TEXT PRIMARY KEY NOT NULL,
+                complete_count INTEGER NOT NULL DEFAULT 0,
+                skip_count INTEGER NOT NULL DEFAULT 0,
+                last_played_at INTEGER NOT NULL DEFAULT 0
+            )
+            """.trimIndent()
+        )
+        db.execSQL("CREATE INDEX idx_track_play_stats_last_played ON track_play_stats(last_played_at)")
+
         // Seed built-in Favorites playlist (id = 1)
         val favValues = ContentValues().apply {
             put("id", Playlist.FAVORITES_ID)
@@ -193,6 +206,19 @@ class CairnDatabaseHelper(context: Context) : SQLiteOpenHelper(
             runCatching {
                 db.execSQL("ALTER TABLE lyric_cache ADD COLUMN verbatim TEXT")
             }
+        }
+        if (oldVersion < 6) {
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS track_play_stats (
+                    track_id TEXT PRIMARY KEY NOT NULL,
+                    complete_count INTEGER NOT NULL DEFAULT 0,
+                    skip_count INTEGER NOT NULL DEFAULT 0,
+                    last_played_at INTEGER NOT NULL DEFAULT 0
+                )
+                """.trimIndent()
+            )
+            db.execSQL("CREATE INDEX IF NOT EXISTS idx_track_play_stats_last_played ON track_play_stats(last_played_at)")
         }
     }
 
@@ -447,6 +473,76 @@ class CairnDatabaseHelper(context: Context) : SQLiteOpenHelper(
             }
         }
         return ids
+    }
+
+    // --- Track play statistics for personalized shuffle ---
+
+    fun getTrackPlayStats(trackIds: Collection<String>): Map<String, TrackPlayStats> {
+        if (trackIds.isEmpty()) return emptyMap()
+        val result = HashMap<String, TrackPlayStats>(trackIds.size)
+        val idList = trackIds.toList()
+        var offset = 0
+        while (offset < idList.size) {
+            val end = minOf(offset + DELETE_CHUNK_SIZE, idList.size)
+            val chunk = idList.subList(offset, end)
+            val placeholders = chunk.joinToString(",") { "?" }
+            readableDatabase.rawQuery(
+                "SELECT track_id, complete_count, skip_count, last_played_at FROM track_play_stats WHERE track_id IN ($placeholders)",
+                chunk.toTypedArray()
+            ).use { cursor ->
+                while (cursor.moveToNext()) {
+                    val id = cursor.getString(0)
+                    result[id] = TrackPlayStats(
+                        trackId = id,
+                        completeCount = cursor.getInt(1),
+                        skipCount = cursor.getInt(2),
+                        lastPlayedAtMs = cursor.getLong(3)
+                    )
+                }
+            }
+            offset = end
+        }
+        return result
+    }
+
+    fun recordTrackPlayed(trackId: String, playedAtMs: Long = System.currentTimeMillis()) {
+        if (trackId.isBlank()) return
+        writableDatabase.execSQL(
+            """
+            INSERT INTO track_play_stats (track_id, complete_count, skip_count, last_played_at)
+            VALUES (?, 0, 0, ?)
+            ON CONFLICT(track_id) DO UPDATE SET last_played_at = MAX(last_played_at, excluded.last_played_at)
+            """.trimIndent(),
+            arrayOf<Any>(trackId, playedAtMs)
+        )
+    }
+
+    fun incrementTrackComplete(trackId: String, playedAtMs: Long = System.currentTimeMillis()) {
+        if (trackId.isBlank()) return
+        writableDatabase.execSQL(
+            """
+            INSERT INTO track_play_stats (track_id, complete_count, skip_count, last_played_at)
+            VALUES (?, 1, 0, ?)
+            ON CONFLICT(track_id) DO UPDATE SET
+                complete_count = complete_count + 1,
+                last_played_at = MAX(last_played_at, excluded.last_played_at)
+            """.trimIndent(),
+            arrayOf<Any>(trackId, playedAtMs)
+        )
+    }
+
+    fun incrementTrackSkip(trackId: String, playedAtMs: Long = System.currentTimeMillis()) {
+        if (trackId.isBlank()) return
+        writableDatabase.execSQL(
+            """
+            INSERT INTO track_play_stats (track_id, complete_count, skip_count, last_played_at)
+            VALUES (?, 0, 1, ?)
+            ON CONFLICT(track_id) DO UPDATE SET
+                skip_count = skip_count + 1,
+                last_played_at = MAX(last_played_at, excluded.last_played_at)
+            """.trimIndent(),
+            arrayOf<Any>(trackId, playedAtMs)
+        )
     }
 
     // --- Plugin metadata CRUD (used only by `full` flavor) ---
@@ -779,7 +875,7 @@ class CairnDatabaseHelper(context: Context) : SQLiteOpenHelper(
 
     companion object {
         private const val DB_NAME = "cairn_music.db"
-        private const val DB_VERSION = 5
+        private const val DB_VERSION = 6
         private const val MAX_LYRIC_CACHE_ROWS = 500
         private const val DELETE_CHUNK_SIZE = 500
         private const val UPSERT_TRACK_SQL =

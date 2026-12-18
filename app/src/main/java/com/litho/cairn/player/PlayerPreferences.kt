@@ -47,6 +47,29 @@ enum class WaveformDisplayMode(val label: String) {
     }
 }
 
+enum class PlayMode(val label: String) {
+    LIST_REPEAT("列表循环"),
+    SINGLE_REPEAT("单曲循环"),
+    SHUFFLE("随机播放");
+
+    companion object {
+        fun fromName(name: String?): PlayMode =
+            entries.firstOrNull { it.name == name } ?: LIST_REPEAT
+    }
+}
+
+data class ShufflePreference(
+    /** Horizontal axis: -1f (rarely played) to +1f (frequently played). */
+    val familiarity: Float = 0f,
+    /** Vertical axis: -1f (style jump) to +1f (style similar). */
+    val similarity: Float = 0f
+) {
+    fun clamped(): ShufflePreference = ShufflePreference(
+        familiarity = familiarity.coerceIn(-1f, 1f),
+        similarity = similarity.coerceIn(-1f, 1f)
+    )
+}
+
 /**
  * Lightweight SharedPreferences-backed configuration for the Player & Lyrics UI.
  */
@@ -84,6 +107,19 @@ class PlayerPreferences(context: Context) {
 
     private val _lyricOffsetMs = MutableStateFlow(prefs.getLong(KEY_LYRIC_OFFSET_MS, 0L))
     val lyricOffsetMs: StateFlow<Long> = _lyricOffsetMs.asStateFlow()
+
+    private val _playMode = MutableStateFlow(
+        PlayMode.fromName(prefs.getString(KEY_PLAY_MODE, PlayMode.LIST_REPEAT.name))
+    )
+    val playMode: StateFlow<PlayMode> = _playMode.asStateFlow()
+
+    private val _shufflePreference = MutableStateFlow(
+        ShufflePreference(
+            familiarity = prefs.getFloat(KEY_SHUFFLE_FAMILIARITY, 0f),
+            similarity = prefs.getFloat(KEY_SHUFFLE_SIMILARITY, 0f)
+        ).clamped()
+    )
+    val shufflePreference: StateFlow<ShufflePreference> = _shufflePreference.asStateFlow()
 
     private fun loadInitialWaveformMode(): WaveformDisplayMode {
         val savedName = prefs.getString(KEY_WAVEFORM_DISPLAY_MODE, null)
@@ -189,6 +225,22 @@ class PlayerPreferences(context: Context) {
         return next
     }
 
+    fun setPlayMode(mode: PlayMode) {
+        if (_playMode.value == mode) return
+        prefs.edit().putString(KEY_PLAY_MODE, mode.name).apply()
+        _playMode.value = mode
+    }
+
+    fun setShufflePreference(preference: ShufflePreference) {
+        val clamped = preference.clamped()
+        if (_shufflePreference.value == clamped) return
+        prefs.edit()
+            .putFloat(KEY_SHUFFLE_FAMILIARITY, clamped.familiarity)
+            .putFloat(KEY_SHUFFLE_SIMILARITY, clamped.similarity)
+            .apply()
+        _shufflePreference.value = clamped
+    }
+
     companion object {
         private const val PREFS_NAME = "cairn_player_prefs"
         private const val KEY_DYNAMIC_BG = "dynamic_background"
@@ -201,5 +253,8 @@ class PlayerPreferences(context: Context) {
         private const val KEY_TAP_LYRIC_TO_SEEK = "tap_lyric_to_seek"
         private const val KEY_LYRICS_COMPACT_CONTROLS = "lyrics_compact_controls"
         private const val KEY_LYRIC_OFFSET_MS = "lyric_offset_ms"
+        private const val KEY_PLAY_MODE = "play_mode"
+        private const val KEY_SHUFFLE_FAMILIARITY = "shuffle_familiarity"
+        private const val KEY_SHUFFLE_SIMILARITY = "shuffle_similarity"
     }
 }

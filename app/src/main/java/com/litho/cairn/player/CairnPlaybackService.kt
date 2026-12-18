@@ -167,8 +167,38 @@ class CairnPlaybackService : MediaSessionService() {
             .setWakeMode(C.WAKE_MODE_LOCAL)
             .build()
 
+        when (locator.playerPreferences.playMode.value) {
+            PlayMode.LIST_REPEAT -> {
+                player.repeatMode = Player.REPEAT_MODE_ALL
+                player.shuffleModeEnabled = false
+            }
+            PlayMode.SINGLE_REPEAT -> {
+                player.repeatMode = Player.REPEAT_MODE_ONE
+                player.shuffleModeEnabled = false
+            }
+            PlayMode.SHUFFLE -> {
+                player.repeatMode = Player.REPEAT_MODE_ALL
+                player.shuffleModeEnabled = true
+            }
+        }
+
         player.addListener(object : Player.Listener {
             override fun onMediaItemTransition(mediaItem: androidx.media3.common.MediaItem?, reason: Int) {
+                val previousId = currentTrackId
+                val newId = mediaItem?.mediaId
+                if (previousId != null &&
+                    (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO ||
+                        reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT)
+                ) {
+                    serviceScope.launch {
+                        locator.repository.recordTrackComplete(previousId)
+                    }
+                }
+                if (newId != null && newId != previousId) {
+                    serviceScope.launch {
+                        locator.repository.recordTrackPlayed(newId)
+                    }
+                }
                 loadLyricsForCurrentItem(player)
             }
 

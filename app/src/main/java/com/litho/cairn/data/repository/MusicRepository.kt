@@ -9,6 +9,7 @@ import com.litho.cairn.data.model.ArtistGroup
 import com.litho.cairn.data.model.FolderGroup
 import com.litho.cairn.data.model.Playlist
 import com.litho.cairn.data.model.Track
+import com.litho.cairn.data.model.TrackPlayStats
 import com.litho.cairn.diagnostics.CairnLogger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -174,6 +175,23 @@ class MusicRepository(
 
     suspend fun getTracksInPlaylist(playlistId: Long): List<Track> = withContext(Dispatchers.IO) {
         db.getTracksInPlaylist(playlistId)
+    }
+
+    suspend fun getTrackPlayStats(trackIds: Collection<String>): Map<String, TrackPlayStats> =
+        withContext(Dispatchers.IO) {
+            db.getTrackPlayStats(trackIds)
+        }
+
+    suspend fun recordTrackPlayed(trackId: String) = withContext(Dispatchers.IO) {
+        runCatching { db.recordTrackPlayed(trackId) }
+    }
+
+    suspend fun recordTrackComplete(trackId: String) = withContext(Dispatchers.IO) {
+        runCatching { db.incrementTrackComplete(trackId) }
+    }
+
+    suspend fun recordTrackSkip(trackId: String) = withContext(Dispatchers.IO) {
+        runCatching { db.incrementTrackSkip(trackId) }
     }
 
     suspend fun toggleFavorite(track: Track): Boolean = withContext(Dispatchers.IO) {

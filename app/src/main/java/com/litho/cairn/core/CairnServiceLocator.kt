@@ -60,7 +60,8 @@ class CairnServiceLocator private constructor(private val appContext: Context) {
             repository,
             lyricsLoader,
             flavorCapabilities.onlineSourceEngine,
-            flavorCapabilities.audioDiskCache
+            flavorCapabilities.audioDiskCache,
+            playerPreferences
         )
     }
 

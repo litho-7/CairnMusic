@@ -94,6 +94,15 @@
     <string name="title_track_info">歌曲信息</string>
     <string name="title_select_quality">选择播放音质</string>
 
+    <string name="shuffle_dialog_title">随机偏好</string>
+    <string name="shuffle_dialog_reset">重置</string>
+    <string name="shuffle_dialog_apply">应用</string>
+    <string name="shuffle_axis_similar">风格相似</string>
+    <string name="shuffle_axis_jump">风格跳跃</string>
+    <string name="shuffle_axis_rare">极少听</string>
+    <string name="shuffle_axis_frequent">经常听</string>
+    <string name="shuffle_long_press_hint">切换到随机播放后，可长按调整个性化偏好</string>
+
     <string name="crash_page_title">应用发生异常崩溃</string>
     <string name="crash_page_title_history">最近崩溃报告</string>
     <string name="crash_overview_heading">Cairn 意外停止运行</string>

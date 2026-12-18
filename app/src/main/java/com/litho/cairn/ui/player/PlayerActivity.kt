@@ -2022,6 +2022,18 @@ class PlayerActivity : AppCompatActivity() {
             }
         }
         binding.btnPlayMode.setOnClickListener { locator.playbackController.cyclePlayMode() }
+        binding.btnPlayMode.setOnLongClickListener {
+            if (locator.playbackController.state.value.shuffleEnabled) {
+                ShufflePreferenceDialog.show(
+                    context = this,
+                    prefs = locator.playerPreferences,
+                    playbackController = locator.playbackController
+                )
+            } else {
+                CairnFeedback.show(this, getString(R.string.shuffle_long_press_hint))
+            }
+            true
+        }
 
         binding.btnFavorite.setOnClickListener {
             val track = locator.playbackController.state.value.currentTrack ?: return@setOnClickListener
