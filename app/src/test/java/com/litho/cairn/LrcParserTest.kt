@@ -562,6 +562,83 @@ class LrcParserTest {
         assertEquals("我们相隔千里", parsed.lines[0].translation)
     }
 
+    @Test
+    fun withInterludesInsertsThreeDotCountdownForIntroCreditsAndLongGaps() {
+        val yrc = """
+            {"t":0,"c":[{"tx":"作词: Test"}]}
+            {"t":2000,"c":[{"tx":"制作人: Test"}]}
+            [16160,3930](16160,420,0)We're (16580,120,0)a (16700,900,0)thousand (17600,630,0)miles (18230,240,0)from (18470,1320,0)comfort
+            [21500,2000](21500,1000,0)Next (22500,1000,0)line
+            [35000,2000](35000,1000,0)After (36000,1000,0)solo
+        """.trimIndent()
+
+        val display = LrcParser.parse(rawLrc = null, rawVerbatim = yrc).withInterludes()
+        assertTrue(display.hasInterludes)
+        assertTrue(display.hasAnimatedContent)
+        // Lines: 作词(0), 制作人(2000), Interlude(4500..16160), We're...(16160..20090),
+        // Next line(21500..23500), Interlude(23500..35000), After solo(35000..37000)
+        assertEquals(7, display.lines.size)
+
+        // Interlude after credits (between 4500ms and 16160ms)
+        val firstInterlude = display.lines[2]
+        assertTrue(firstInterlude.isInterlude)
+        assertEquals(4500L, firstInterlude.timestampMs)
+        assertEquals(16160L, firstInterlude.endTimestampMs)
+        assertEquals(3, firstInterlude.words.size)
+        assertEquals(16160L - 4200L, firstInterlude.words[0].startMs)
+        assertEquals(16160L, firstInterlude.words[2].endMs)
+
+        // Short gap (20090 -> 21500 = 1410ms) must NOT insert an interlude
+        assertFalse(display.lines[3].isInterlude)
+        assertFalse(display.lines[4].isInterlude)
+
+        // Long instrumental solo (23500 -> 35000 = 11500ms) DOES insert an interlude
+        val soloInterlude = display.lines[5]
+        assertTrue(soloInterlude.isInterlude)
+        assertEquals(23500L, soloInterlude.timestampMs)
+        assertEquals(35000L, soloInterlude.endTimestampMs)
+        assertEquals(3, soloInterlude.words.size)
+        assertEquals(35000L - 4200L, soloInterlude.words[0].startMs)
+        assertEquals(35000L, soloInterlude.words[2].endMs)
+
+        // Active line during interlude is the interlude (previous lyric is no longer active)
+        assertEquals(5, display.findActiveIndex(28000L))
+        assertTrue(display.getActiveLine(28000L)?.isInterlude == true)
+        assertEquals(6, display.findActiveIndex(35000L))
+
+        // Idempotent when called twice
+        assertEquals(display, display.withInterludes())
+    }
+
+    @Test
+    fun withInterludesSupportsLeadingIntroAndStandardLrcGaps() {
+        val standardLrc = """
+            [00:12.00]First verse line
+            [00:15.00]Second verse line
+            [00:32.00]Third verse after interlude
+        """.trimIndent()
+
+        val display = LrcParser.parse(standardLrc).withInterludes()
+        assertEquals(5, display.lines.size)
+        assertTrue(display.lines[0].isInterlude)
+        assertEquals(0L, display.lines[0].timestampMs)
+        assertEquals(12_000L, display.lines[0].endTimestampMs)
+        assertEquals("First verse line", display.lines[1].text)
+        assertEquals("Second verse line", display.lines[2].text)
+        assertTrue(display.lines[3].isInterlude)
+        assertEquals(32_000L, display.lines[3].endTimestampMs)
+        assertEquals("Third verse after interlude", display.lines[4].text)
+
+        // Pure LRC slow ballad phrasing (10s between line timestamps) must NOT cut off singing early
+        val slowBalladLrc = """
+            [00:04.00]我怎会把死守的寂寞放任了
+            [00:14.00]说不痛苦那是假的
+        """.trimIndent()
+        val slowDisplay = LrcParser.parse(slowBalladLrc).withInterludes()
+        assertEquals(2, slowDisplay.lines.size)
+        assertFalse(slowDisplay.hasInterludes)
+    }
+
     private fun encodeMockKrc(text: String): ByteArray {
         val key = byteArrayOf(
             0x40, 0x47, 0x61, 0x77, 0x5E, 0x32, 0x74, 0x47,

@@ -4,12 +4,15 @@ import android.animation.ArgbEvaluator
 import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
 import android.graphics.Typeface
 import android.util.AttributeSet
 import android.util.TypedValue
 import android.view.Gravity
 import androidx.annotation.ColorInt
 import androidx.appcompat.widget.AppCompatTextView
+import androidx.core.graphics.ColorUtils
 import com.litho.cairn.lyrics.LyricWord
 import com.litho.cairn.ui.common.CairnMotion
 
@@ -33,11 +36,16 @@ class VerbatimLyricTextView @JvmOverloads constructor(
     private var currentScale = INACTIVE_SCALE
 
     private var isLineActive = false
+    private var isLinePreview = false
+    private var isInterludeMode = false
     private var words: List<LyricWord> = emptyList()
     private var wordCharRanges: List<IntRange> = emptyList()
     private var currentPositionMs: Long = 0L
     private var isCenteredGravity = false
 
+    private val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+    }
     private val mediumTypeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
 
     init {
@@ -55,11 +63,13 @@ class VerbatimLyricTextView @JvmOverloads constructor(
         @ColorInt targetPreviewColor: Int,
         layoutTextSizeSp: Float,
         inactiveScaleRatio: Float,
-        textGravity: Int
+        textGravity: Int,
+        isInterlude: Boolean = false
     ) {
-        val textChanged = text?.toString() != lineText
+        val effectiveText = if (isInterlude) INTERLUDE_MEASURE_TEXT else lineText
+        val textChanged = text?.toString() != effectiveText
         if (textChanged) {
-            text = lineText
+            text = effectiveText
         }
         if (gravity != textGravity) {
             gravity = textGravity
@@ -75,9 +85,14 @@ class VerbatimLyricTextView @JvmOverloads constructor(
             setTextSize(TypedValue.COMPLEX_UNIT_SP, layoutTextSizeSp)
         }
 
+        isInterludeMode = isInterlude
         words = lineWords
-        if (textChanged || wordCharRanges.size != lineWords.size) {
-            wordCharRanges = computeWordCharRanges(lineText, lineWords)
+        wordCharRanges = if (isInterlude) {
+            emptyList()
+        } else if (textChanged || wordCharRanges.size != lineWords.size) {
+            computeWordCharRanges(effectiveText, lineWords)
+        } else {
+            wordCharRanges
         }
 
         activeColor = targetActiveColor
@@ -93,9 +108,10 @@ class VerbatimLyricTextView @JvmOverloads constructor(
             else -> inactiveScaleRatio
         }
 
-        paint.isFakeBoldText = isActive && lineWords.isEmpty()
+        paint.isFakeBoldText = isActive && lineWords.isEmpty() && !isInterlude
         val activeChanged = isLineActive != isActive
         isLineActive = isActive
+        isLinePreview = isPreview
 
         updatePivot()
 
@@ -166,6 +182,10 @@ class VerbatimLyricTextView @JvmOverloads constructor(
     }
 
     override fun onDraw(canvas: Canvas) {
+        if (isInterludeMode) {
+            drawInterludeDots(canvas)
+            return
+        }
         val textLayout = layout
         if (!isLineActive || words.isEmpty() || textLayout == null || wordCharRanges.isEmpty()) {
             super.onDraw(canvas)
@@ -228,6 +248,54 @@ class VerbatimLyricTextView @JvmOverloads constructor(
         paint.isFakeBoldText = prevBold
     }
 
+    private fun drawInterludeDots(canvas: Canvas) {
+        val activeAlpha = Color.alpha(activeColor).coerceAtLeast(1)
+        val displayAlpha = Color.alpha(currentDisplayColor)
+        if (displayAlpha <= 1) return
+
+        val visibilityFactor = (displayAlpha.toFloat() / activeAlpha.toFloat()).coerceIn(0f, 1f)
+        val density = resources.displayMetrics.density
+        val dotRadius = (textSize * 0.21f).coerceIn(4f * density, 8f * density)
+        val dotSpacing = dotRadius * 3.6f
+        val firstCenterX = if (isCenteredGravity) {
+            (width - dotSpacing * 2f) * 0.5f
+        } else {
+            compoundPaddingLeft.toFloat() + dotRadius * 1.4f
+        }
+        val centerY = height * 0.5f
+
+        if (!isLineActive && isLinePreview) {
+            dotPaint.color = currentDisplayColor
+            for (i in 0 until INTERLUDE_DOT_COUNT) {
+                canvas.drawCircle(firstCenterX + i * dotSpacing, centerY, dotRadius * 0.9f, dotPaint)
+            }
+            return
+        }
+
+        val dimDotColor = ColorUtils.setAlphaComponent(
+            activeColor,
+            (activeAlpha * 0.26f * visibilityFactor).toInt().coerceIn(0, 255)
+        )
+        val litDotColor = ColorUtils.setAlphaComponent(
+            activeColor,
+            (activeAlpha * visibilityFactor).toInt().coerceIn(0, 255)
+        )
+
+        for (i in 0 until INTERLUDE_DOT_COUNT) {
+            val word = words.getOrNull(i)
+            val progress = when {
+                !isLineActive || word == null -> 0f
+                currentPositionMs <= word.startMs -> 0f
+                currentPositionMs >= word.endMs -> 1f
+                else -> ((currentPositionMs - word.startMs).toFloat() / word.durationMs.coerceAtLeast(1L).toFloat())
+                    .coerceIn(0f, 1f)
+            }
+            dotPaint.color = argbEvaluator.evaluate(progress, dimDotColor, litDotColor) as Int
+            val radius = dotRadius * (0.86f + 0.18f * progress)
+            canvas.drawCircle(firstCenterX + i * dotSpacing, centerY, radius, dotPaint)
+        }
+    }
+
     private fun computeCharProgress(positionMs: Long): Float {
         if (words.isEmpty() || wordCharRanges.isEmpty()) return 0f
         if (positionMs < words.first().startMs) return 0f
@@ -282,5 +350,7 @@ class VerbatimLyricTextView @JvmOverloads constructor(
 
     companion object {
         private const val INACTIVE_SCALE = 0.84f
+        private const val INTERLUDE_DOT_COUNT = 3
+        private const val INTERLUDE_MEASURE_TEXT = "•••"
     }
 }

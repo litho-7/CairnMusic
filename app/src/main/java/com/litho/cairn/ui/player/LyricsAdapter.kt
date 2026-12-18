@@ -1,5 +1,6 @@
 package com.litho.cairn.ui.player
 
+import android.graphics.Color
 import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
@@ -57,10 +58,10 @@ class LyricsAdapter(
         currentPositionMs = positionMs
         val targetIndex = activeIndex
         if (targetIndex !in lines.indices) return
-        if (recyclerView != null) {
-            val holder = recyclerView.findViewHolderForAdapterPosition(targetIndex) as? LyricViewHolder
-            holder?.updateProgressOnly(positionMs)
-        } else {
+        val holder = recyclerView?.findViewHolderForAdapterPosition(targetIndex) as? LyricViewHolder
+        if (holder != null) {
+            holder.updateProgressOnly(positionMs)
+        } else if (recyclerView == null || (!recyclerView.isComputingLayout && !recyclerView.hasPendingAdapterUpdates())) {
             notifyItemChanged(targetIndex, PAYLOAD_VERBATIM_PROGRESS)
         }
     }
@@ -139,7 +140,7 @@ class LyricsAdapter(
             val previewColor = CairnTheme.color(ctx, R.color.cairn_secondary_text)
             val inactiveScaleRatio = (fontSize.inactiveSp / fontSize.activeSp).coerceIn(0.68f, 0.92f)
 
-            val speaker = line.speaker?.takeIf { it.isNotBlank() }
+            val speaker = if (line.isInterlude) null else line.speaker?.takeIf { it.isNotBlank() }
             if (speaker != null) {
                 binding.lyricSpeaker.visibility = View.VISIBLE
                 binding.lyricSpeaker.gravity = textGravity
@@ -157,17 +158,18 @@ class LyricsAdapter(
                 isPreview = isPreview,
                 animateTransition = animateTransition,
                 targetActiveColor = activeColor,
-                targetInactiveColor = inactiveColor,
+                targetInactiveColor = if (line.isInterlude) Color.TRANSPARENT else inactiveColor,
                 targetPreviewColor = previewColor,
                 layoutTextSizeSp = fontSize.activeSp,
                 inactiveScaleRatio = inactiveScaleRatio,
-                textGravity = textGravity
+                textGravity = textGravity,
+                isInterlude = line.isInterlude
             )
             if (isActive) {
                 binding.lyricText.updateVerbatimPosition(currentPositionMs)
             }
 
-            val translation = line.translation?.takeIf { it.isNotBlank() }
+            val translation = if (line.isInterlude) null else line.translation?.takeIf { it.isNotBlank() }
             if (showTranslation && translation != null) {
                 binding.lyricTranslation.visibility = View.VISIBLE
                 binding.lyricTranslation.gravity = textGravity

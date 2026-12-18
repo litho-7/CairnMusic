@@ -18,7 +18,8 @@ data class LyricLine(
     val translation: String? = null,
     val words: List<LyricWord> = emptyList(),
     val endTimestampMs: Long = 0L,
-    val speaker: String? = null
+    val speaker: String? = null,
+    val isInterlude: Boolean = false
 ) {
     val hasWords: Boolean get() = words.isNotEmpty()
 }
@@ -29,6 +30,8 @@ data class ParsedLyrics(
 ) {
     val isEmpty: Boolean get() = lines.isEmpty()
     val isVerbatim: Boolean get() = lines.any { it.hasWords }
+    val hasInterludes: Boolean get() = lines.any { it.isInterlude }
+    val hasAnimatedContent: Boolean get() = isVerbatim || hasInterludes
 
     /**
      * Binary search for active line index at [positionMs].
@@ -79,6 +82,110 @@ data class ParsedLyrics(
     fun getActiveLine(positionMs: Long): LyricLine? {
         val index = findActiveIndex(positionMs)
         return lines.getOrNull(index)
+    }
+
+    /**
+     * Inserts instrumental interlude placeholders (`•••`) into long silent gaps between lyric
+     * sections so the previous lyric un-highlights during interludes and three karaoke countdown
+     * dots sweep across before the next section begins.
+     */
+    fun withInterludes(
+        minSilenceMs: Long = DEFAULT_INTERLUDE_MIN_SILENCE_MS,
+        countdownMs: Long = DEFAULT_INTERLUDE_COUNTDOWN_MS
+    ): ParsedLyrics {
+        if (!isSynced || lines.isEmpty() || hasInterludes) return this
+        val out = ArrayList<LyricLine>(lines.size + 4)
+
+        val firstLine = lines.first()
+        if (firstLine.timestampMs >= minSilenceMs && !LrcParser.isCreditLineText(firstLine.text)) {
+            out.add(createInterludeLine(0L, firstLine.timestampMs, countdownMs))
+        }
+
+        for (i in lines.indices) {
+            val current = lines[i]
+            out.add(current)
+            val next = lines.getOrNull(i + 1) ?: continue
+            val nextStart = next.timestampMs
+            if (nextStart <= current.timestampMs) continue
+
+            val explicitEnd = when {
+                current.hasWords -> maxOf(current.endTimestampMs, current.words.last().endMs)
+                current.endTimestampMs > current.timestampMs && current.endTimestampMs < nextStart -> current.endTimestampMs
+                else -> 0L
+            }
+            val hasExplicitEnd = explicitEnd > current.timestampMs
+            val isCredit = LrcParser.isCreditLineText(current.text)
+            val gapStart = if (hasExplicitEnd) {
+                explicitEnd.coerceAtMost(nextStart)
+            } else {
+                val holdMs = if (isCredit) {
+                    CREDIT_LINE_HOLD_MS
+                } else {
+                    estimateStandardLrcLineHoldMs(current.text)
+                }
+                (current.timestampMs + holdMs).coerceAtMost(nextStart)
+            }
+
+            val requiredSilenceMs = if (hasExplicitEnd || isCredit) {
+                minSilenceMs
+            } else {
+                maxOf(minSilenceMs, STANDARD_LRC_MIN_SILENCE_MS)
+            }
+            if (nextStart - gapStart >= requiredSilenceMs) {
+                out.add(createInterludeLine(gapStart, nextStart, countdownMs))
+            }
+        }
+
+        return if (out.size == lines.size) this else copy(lines = out)
+    }
+
+    companion object {
+        const val DEFAULT_INTERLUDE_MIN_SILENCE_MS = 5_000L
+        const val DEFAULT_INTERLUDE_COUNTDOWN_MS = 4_200L
+        private const val STANDARD_LRC_MIN_SILENCE_MS = 6_500L
+        private const val CREDIT_LINE_HOLD_MS = 2_500L
+        private const val EST_CJK_CHAR_DURATION_MS = 480L
+        private const val EST_LATIN_CHAR_DURATION_MS = 140L
+        private const val MIN_LINE_HOLD_MS = 5_500L
+        private const val MAX_LINE_HOLD_MS = 8_500L
+        private const val INTERLUDE_PLACEHOLDER_TEXT = "•••"
+
+        private fun estimateStandardLrcLineHoldMs(text: String): Long {
+            var estMs = 0L
+            for (ch in text) {
+                estMs += when {
+                    ch.isWhitespace() -> 80L
+                    ch.code >= 0x2E80 -> EST_CJK_CHAR_DURATION_MS
+                    else -> EST_LATIN_CHAR_DURATION_MS
+                }
+            }
+            return estMs.coerceIn(MIN_LINE_HOLD_MS, MAX_LINE_HOLD_MS)
+        }
+
+        private fun createInterludeLine(
+            startMs: Long,
+            nextLineStartMs: Long,
+            countdownMs: Long
+        ): LyricLine {
+            val duration = (nextLineStartMs - startMs).coerceAtLeast(1L)
+            val effectiveCountdown = minOf(countdownMs, duration).coerceAtLeast(1L)
+            val countdownStart = nextLineStartMs - effectiveCountdown
+            val dotDur = (effectiveCountdown / 3L).coerceAtLeast(1L)
+            val dot3Start = countdownStart + dotDur * 2L
+            val dot3Dur = (nextLineStartMs - dot3Start).coerceAtLeast(1L)
+            val words = listOf(
+                LyricWord(startMs = countdownStart, durationMs = dotDur, text = "•"),
+                LyricWord(startMs = countdownStart + dotDur, durationMs = dotDur, text = "•"),
+                LyricWord(startMs = dot3Start, durationMs = dot3Dur, text = "•")
+            )
+            return LyricLine(
+                timestampMs = startMs,
+                text = INTERLUDE_PLACEHOLDER_TEXT,
+                words = words,
+                endTimestampMs = nextLineStartMs,
+                isInterlude = true
+            )
+        }
     }
 }
 
@@ -1249,6 +1356,8 @@ object LrcParser {
         val tokenCount = prefix.split(WHITESPACE_REGEX).count { it.isNotEmpty() }
         return tokenCount in 1..6
     }
+
+    internal fun isCreditLineText(text: String): Boolean = isCreditLine(text)
 
     private fun isCreditLine(text: String): Boolean {
         val trimmed = text.trim()
