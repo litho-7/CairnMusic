@@ -137,15 +137,8 @@ class MusicRepository(
     fun getTracksByFolder(folderPath: String): List<Track> =
         _localTracks.value.filter { it.folderPath == folderPath }
 
-    fun searchLocalTracks(query: String): List<Track> {
-        val trimmed = query.trim()
-        if (trimmed.isEmpty()) return _localTracks.value
-        return _localTracks.value.filter {
-            it.title.contains(trimmed, ignoreCase = true) ||
-                it.artist.contains(trimmed, ignoreCase = true) ||
-                it.album.contains(trimmed, ignoreCase = true)
-        }
-    }
+    fun searchLocalTracks(query: String): List<Track> =
+        LocalTrackSearch.search(_localTracks.value, query)
 
     suspend fun createPlaylist(name: String): Long = withContext(Dispatchers.IO) {
         val id = db.createPlaylist(name)
@@ -298,4 +291,64 @@ class MusicRepository(
     private companion object {
         const val TAG = "MusicRepository"
     }
+}
+
+/**
+ * Pure multi-token local track search with relevance ranking.
+ * Matches across title, artist, album, file name, and folder name.
+ */
+internal object LocalTrackSearch {
+    private val WHITESPACE_REGEX = Regex("\\s+")
+
+    fun search(tracks: List<Track>, query: String): List<Track> {
+        val normalized = query.trim().lowercase().replace(WHITESPACE_REGEX, " ")
+        if (normalized.isEmpty()) return tracks
+        val tokens = normalized.split(' ').filter { it.isNotEmpty() }
+        if (tokens.isEmpty()) return tracks
+
+        return tracks.mapNotNull { track ->
+            val title = track.title.lowercase()
+            val artist = track.artist.lowercase()
+            val album = track.album.lowercase()
+            val fileName = track.filePath
+                ?.substringAfterLast('/')
+                ?.substringAfterLast('\\')
+                ?.lowercase()
+                .orEmpty()
+            val folderName = track.folderPath
+                ?.substringAfterLast('/')
+                ?.substringAfterLast('\\')
+                ?.lowercase()
+                .orEmpty()
+
+            val allTokensMatched = tokens.all { token ->
+                title.contains(token) ||
+                    artist.contains(token) ||
+                    album.contains(token) ||
+                    fileName.contains(token) ||
+                    folderName.contains(token)
+            }
+            if (!allTokensMatched) return@mapNotNull null
+
+            val score = when {
+                title == normalized -> 0
+                title.startsWith(normalized) -> 10
+                title.contains(normalized) -> 20
+                artist == normalized -> 30
+                artist.startsWith(normalized) -> 40
+                artist.contains(normalized) -> 50
+                album.contains(normalized) -> 60
+                tokens.any { title.contains(it) } -> 70
+                else -> 80
+            }
+            ScoredTrack(track = track, score = score, titleKey = title)
+        }.sortedWith(compareBy<ScoredTrack> { it.score }.thenBy { it.titleKey })
+            .map { it.track }
+    }
+
+    private data class ScoredTrack(
+        val track: Track,
+        val score: Int,
+        val titleKey: String
+    )
 }

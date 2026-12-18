@@ -38,6 +38,9 @@ import com.litho.cairn.ui.common.TrackAdapter
 import com.litho.cairn.ui.common.enableSeamlessEdgeToEdge
 import com.litho.cairn.ui.me.MeFragment
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -180,6 +183,16 @@ class SearchActivity : AppCompatActivity() {
             } else false
         }
 
+        if (locator.repository.localTracks.value.isEmpty()) {
+            lifecycleScope.launch {
+                locator.repository.loadCachedLibrary()
+                val query = binding.editSearch.text?.toString()?.trim().orEmpty()
+                if (query.isNotEmpty() && !isFinishing && !isDestroyed) {
+                    onQueryChanged(query, immediateOnline = false)
+                }
+            }
+        }
+
         if (locator.flavorCapabilities.isOnlineEnabled) {
             setupPlatformFilterButton()
             lifecycleScope.launch {
@@ -191,6 +204,7 @@ class SearchActivity : AppCompatActivity() {
                             .flatMap { it.supportedPlatforms.asSequence() }
                             .mapNotNull { MusicPlatform.normalizeCode(it) }
                             .toSet()
+                        val previous = enabledPlatforms
                         enabledPlatforms = active
                         if (selectedPlatform != null &&
                             selectedPlatform != PLATFORM_LOCAL &&
@@ -199,6 +213,10 @@ class SearchActivity : AppCompatActivity() {
                             selectedPlatform = null
                         }
                         updateFilterButtonAppearance()
+                        val query = binding.editSearch.text?.toString()?.trim().orEmpty()
+                        if (active != previous && query.isNotEmpty() && selectedPlatform != PLATFORM_LOCAL) {
+                            onQueryChanged(query, immediateOnline = false)
+                        }
                     }
                 }
             }
@@ -274,7 +292,20 @@ class SearchActivity : AppCompatActivity() {
         adapter.submitList(localMatches)
         updateEmptyResultState(query, localMatches, isSearchingOnline = false)
 
-        if (!locator.flavorCapabilities.isOnlineEnabled || selectedPlatform == PLATFORM_LOCAL) {
+        val shouldSearchOnline = locator.flavorCapabilities.isOnlineEnabled &&
+            selectedPlatform != PLATFORM_LOCAL &&
+            enabledPlatforms.isNotEmpty()
+        if (!shouldSearchOnline) {
+            CairnMotion.setAlphaVisible(binding.searchProgress, visible = false, animate = true)
+            return
+        }
+
+        val targetPlatforms = if (selectedPlatform != null) {
+            listOf(selectedPlatform!!)
+        } else {
+            MusicPlatform.BUILTIN_PLATFORMS.filter { it in enabledPlatforms }
+        }
+        if (targetPlatforms.isEmpty()) {
             CairnMotion.setAlphaVisible(binding.searchProgress, visible = false, animate = true)
             return
         }
@@ -282,16 +313,24 @@ class SearchActivity : AppCompatActivity() {
         searchJob = lifecycleScope.launch {
             if (!immediateOnline) delay(400)
             CairnMotion.setAlphaVisible(binding.searchProgress, visible = true, animate = true)
-            val report = locator.flavorCapabilities.onlineSourceEngine.searchWithReport(
-                keyword = query,
-                platform = selectedPlatform
-            )
-            val merged = (localMatches + report.tracks).distinctBy { it.id }
+            val reports = coroutineScope {
+                targetPlatforms.map { platformCode ->
+                    async {
+                        locator.flavorCapabilities.onlineSourceEngine.searchWithReport(
+                            keyword = query,
+                            platform = platformCode
+                        )
+                    }
+                }.awaitAll()
+            }
+            val onlineTracks = reports.flatMap { it.tracks }
+            val errors = reports.flatMap { it.errors }
+            val merged = (localMatches + onlineTracks).distinctBy { it.id }
             adapter.submitList(merged)
             CairnMotion.setAlphaVisible(binding.searchProgress, visible = false, animate = true)
             updateEmptyResultState(query, merged, isSearchingOnline = false)
-            if (report.errors.isNotEmpty()) {
-                val firstErr = report.errors.first()
+            if (errors.isNotEmpty()) {
+                val firstErr = errors.first()
                 CairnFeedback.show(
                     this@SearchActivity,
                     "${firstErr.sourceName}：${firstErr.message}"
