@@ -3,11 +3,14 @@ package com.litho.cairn.theme
 import android.content.Context
 import android.content.res.ColorStateList
 import android.content.res.Configuration
+import android.graphics.PorterDuff
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
+import android.graphics.drawable.DrawableWrapper
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
 import android.view.View
+import android.widget.AbsListView
 import android.widget.CheckedTextView
 import android.widget.CompoundButton
 import android.widget.ImageView
@@ -18,6 +21,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.widget.CheckedTextViewCompat
 import androidx.core.widget.CompoundButtonCompat
 import androidx.core.widget.ImageViewCompat
+import androidx.core.widget.TextViewCompat
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
 import com.google.android.material.chip.Chip
@@ -150,7 +154,7 @@ internal class ViewRetinter(
         // Components that manage their own background drawable are recolored via their own API.
         if (v is MaterialButton || v is MaterialCardView || v is Chip || v is FloatingActionButton) return
 
-        val d = v.background
+        val d = unwrapDrawable(v.background)
         if (d is MaterialShapeDrawable) {
             val isSurface = v.getTag(R.id.cairn_theme_surface_overlay) == true ||
                 (d.fillColor?.defaultColor?.and(RGB) == (from[Role.SURFACE] and RGB))
@@ -179,7 +183,12 @@ internal class ViewRetinter(
             }
         }
 
-        drawable(d)
+        drawable(v.background)
+    }
+
+    private tailrec fun unwrapDrawable(d: Drawable?): Drawable? = when (d) {
+        is DrawableWrapper -> unwrapDrawable(d.drawable)
+        else -> d
     }
 
     private fun applyGeneric(v: View) {
@@ -194,6 +203,9 @@ internal class ViewRetinter(
             val hint = v.hintTextColors
             val newHint = csl(hint, false)
             if (newHint !== hint) v.setHintTextColor(newHint)
+            val compoundTint = TextViewCompat.getCompoundDrawableTintList(v)
+            val newCompoundTint = csl(compoundTint, false)
+            if (newCompoundTint !== compoundTint) TextViewCompat.setCompoundDrawableTintList(v, newCompoundTint)
         }
         if (v is ImageView) {
             val tint = ImageViewCompat.getImageTintList(v)
@@ -228,6 +240,7 @@ internal class ViewRetinter(
                     d.color = newColor
                 }
             }
+            is DrawableWrapper -> drawable(d.drawable)
             is LayerDrawable -> for (i in 0 until d.numberOfLayers) drawable(d.getDrawable(i))
             else -> Unit
         }
@@ -383,6 +396,32 @@ internal class ViewRetinter(
         val newTint = csl(tint, false)
         if (newTint !== tint) CheckedTextViewCompat.setCheckMarkTintList(v, newTint)
         drawable(v.checkMarkDrawable)
+
+        // MaterialAlertDialog single/multi-choice rows render the radio/checkbox via start compound
+        // drawable whose theme tint is baked into the drawable rather than compoundDrawableTintList.
+        val isDialogChoiceRow = v.id == android.R.id.text1 &&
+            (v.parent as? AbsListView)?.choiceMode?.let { it != AbsListView.CHOICE_MODE_NONE } == true
+        if (isDialogChoiceRow) {
+            val choiceTint = choiceIndicatorTint()
+            if (v.compoundDrawablesRelative[0] != null || v.compoundDrawables[0] != null) {
+                TextViewCompat.setCompoundDrawableTintMode(v, PorterDuff.Mode.SRC_IN)
+                TextViewCompat.setCompoundDrawableTintList(v, choiceTint)
+            } else if (v.checkMarkDrawable != null && tint == null) {
+                CheckedTextViewCompat.setCheckMarkTintList(v, choiceTint)
+            }
+        }
+    }
+
+    private fun choiceIndicatorTint(): ColorStateList {
+        val onSurface = to[Role.TEXT_PRIMARY]
+        return ColorStateList(
+            CHOICE_INDICATOR_STATES,
+            intArrayOf(
+                to[Role.SECONDARY],
+                ColorUtils.setAlphaComponent(onSurface, 0x99),
+                ColorUtils.setAlphaComponent(onSurface, 0x61)
+            )
+        )
     }
 
     private fun switchMaterial(v: SwitchMaterial) {
@@ -432,6 +471,12 @@ internal class ViewRetinter(
             intArrayOf(android.R.attr.state_enabled, -android.R.attr.state_checked),
             intArrayOf(-android.R.attr.state_enabled, android.R.attr.state_checked),
             intArrayOf(-android.R.attr.state_enabled, -android.R.attr.state_checked)
+        )
+
+        private val CHOICE_INDICATOR_STATES = arrayOf(
+            intArrayOf(android.R.attr.state_enabled, android.R.attr.state_checked),
+            intArrayOf(android.R.attr.state_enabled, -android.R.attr.state_checked),
+            intArrayOf()
         )
 
         private val CHIP_CHOICE_STATES = arrayOf(
