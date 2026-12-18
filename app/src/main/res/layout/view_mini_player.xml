@@ -6,6 +6,8 @@
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:clickable="true"
+    android:clipChildren="false"
+    android:clipToPadding="false"
     android:focusable="true"
     android:visibility="gone"
     app:cardBackgroundColor="@color/cairn_surface"
@@ -13,13 +15,26 @@
     app:cardElevation="6dp"
     app:strokeWidth="0dp">
 
+    <View
+        android:id="@+id/miniPlayerSurfaceExtension"
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:layout_gravity="bottom"
+        android:alpha="0"
+        android:clickable="false"
+        android:focusable="false"
+        android:importantForAccessibility="no" />
+
     <LinearLayout
         android:id="@+id/miniPlayerContent"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:clipChildren="false"
+        android:clipToPadding="false"
         android:orientation="vertical">
 
         <LinearLayout
+            android:id="@+id/miniPlayerHeaderRow"
             android:layout_width="match_parent"
             android:layout_height="64dp"
             android:gravity="center_vertical"

@@ -8,6 +8,7 @@ import android.app.Dialog
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
+import android.graphics.Outline
 import android.graphics.Rect
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
@@ -16,12 +17,14 @@ import android.provider.Settings
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewOutlineProvider
 import android.view.animation.Interpolator
 import android.view.animation.PathInterpolator
 import android.widget.ImageView
 import android.widget.TextView
 import androidx.appcompat.widget.ActionMenuView
 import androidx.appcompat.widget.Toolbar
+import androidx.core.content.ContextCompat
 import androidx.core.view.ViewGroupCompat
 import androidx.core.view.children
 import androidx.interpolator.view.animation.FastOutLinearInInterpolator
@@ -30,10 +33,13 @@ import androidx.interpolator.view.animation.LinearOutSlowInInterpolator
 import androidx.recyclerview.widget.LinearSmoothScroller
 import androidx.recyclerview.widget.RecyclerView
 import androidx.transition.TransitionManager
+import com.google.android.material.card.MaterialCardView
+import com.google.android.material.elevation.ElevationOverlayProvider
 import com.google.android.material.transition.MaterialFade
 import com.google.android.material.transition.MaterialFadeThrough
 import com.litho.cairn.R
 import java.lang.ref.WeakReference
+import kotlin.math.roundToInt
 
 /**
  * Standard Material Design 2 (MD2) Motion System utilities (https://m2.material.io/design/motion).
@@ -48,22 +54,38 @@ object CairnMotion {
     const val DURATION_VISIBILITY_IN: Long = 220L
     const val DURATION_VISIBILITY_OUT: Long = 180L
 
-    const val DURATION_PLAYER_ENTER: Long = 400L
-    const val DURATION_PLAYER_EXIT: Long = 380L
+    const val DURATION_PLAYER_ENTER: Long = 380L
+    const val DURATION_PLAYER_EXIT: Long = 350L
     const val DURATION_FADE_THROUGH: Long = 300L
     private const val DURATION_TITLE_FADE_OUT: Long = 105L
     private const val DURATION_TITLE_FADE_IN: Long = 195L
 
     const val EXTRA_ORIGIN_RECT: String = "extra_origin_rect"
+    const val EXTRA_ORIGIN_CARD_RECT: String = "extra_origin_card_rect"
 
     private class HeroOrigin(val view: WeakReference<View>, var hidden: Boolean = false)
 
     private class ToolbarTitleState(var fadingOut: Boolean = false, var update: (() -> Unit)? = null)
 
+    private class MiniPlayerLiftOutlineProvider : ViewOutlineProvider() {
+        var topLiftPx: Float = 0f
+
+        override fun getOutline(view: View, outline: Outline) {
+            val w = view.width
+            val h = view.height
+            if (w <= 0 || h <= 0) return
+            val top = (-topLiftPx).roundToInt().coerceAtMost(0)
+            outline.setRect(0, top, w, h)
+            outline.alpha = 1f
+        }
+    }
+
     private var heroOrigin: HeroOrigin? = null
     private var heroReturnTarget: HeroOrigin? = null
     private var playerHostRef: WeakReference<Activity>? = null
     private var originDialogRef: WeakReference<Dialog>? = null
+    private val miniLiftOutlineProvider = MiniPlayerLiftOutlineProvider()
+    private var savedMiniOutline: Pair<WeakReference<View>, ViewOutlineProvider?>? = null
 
     @Volatile
     var isPlayerTransitionRunning: Boolean = false
@@ -71,7 +93,7 @@ object CairnMotion {
     val standardInterpolator: Interpolator = FastOutSlowInInterpolator()
     val decelerateInterpolator: Interpolator = LinearOutSlowInInterpolator()
     val accelerateInterpolator: Interpolator = FastOutLinearInInterpolator()
-    val pageInterpolator: Interpolator = PathInterpolator(0.30f, 0.45f, 0.25f, 1.0f)
+    val pageInterpolator: Interpolator = PathInterpolator(0.32f, 0.72f, 0.0f, 1.0f)
 
     fun areAnimatorsEnabled(context: Context): Boolean {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -128,6 +150,11 @@ object CairnMotion {
         if (origin != null) {
             intent.putExtra(EXTRA_ORIGIN_RECT, origin.first)
             heroOrigin = HeroOrigin(WeakReference(origin.second))
+            if (origin.second.id == R.id.miniCover) {
+                host?.let(::findMiniPlayerView)
+                    ?.let(::captureScreenRect)
+                    ?.let { cardRect -> intent.putExtra(EXTRA_ORIGIN_CARD_RECT, cardRect) }
+            }
         }
         if (host != null) {
             val options = ActivityOptions.makeCustomAnimation(host, 0, 0)
@@ -189,19 +216,125 @@ object CairnMotion {
      * regardless of whether the player was opened from a list item, sheet, or MiniPlayer.
      */
     fun captureHeroReturnRect(): Rect? {
+        resetHostChrome()
         val host = playerHostRef?.get() ?: return null
-        val miniCard = host.findViewById<View>(R.id.miniPlayerCard)
-        if (miniCard != null && miniCard.visibility == View.VISIBLE &&
-            (miniCard.translationY != 0f || miniCard.alpha < 1f)
-        ) {
-            miniCard.animate().cancel()
-            miniCard.translationY = 0f
-            miniCard.alpha = 1f
-        }
         val target = host.findViewById<View>(R.id.miniCover) ?: return null
         if (!isUsableCover(target)) return null
         heroReturnTarget = HeroOrigin(WeakReference(target))
         return captureScreenRect(target)
+    }
+
+    private fun findMiniPlayerView(host: Activity): View? =
+        host.findViewById<View?>(R.id.miniPlayer)
+            ?: host.findViewById<View?>(R.id.miniPlayerCard)
+
+    fun captureHeroReturnCardRect(): Rect? {
+        resetHostChrome()
+        val host = playerHostRef?.get() ?: return null
+        val miniCard = findMiniPlayerView(host) ?: return null
+        if (!miniCard.isAttachedToWindow || !miniCard.isShown || miniCard.width <= 0 || miniCard.height <= 0) {
+            return null
+        }
+        return captureScreenRect(miniCard)
+    }
+
+    private fun resolveMiniPlayerSurfaceColor(miniCard: View): Int {
+        val baseColor = (miniCard as? MaterialCardView)?.cardBackgroundColor?.defaultColor
+            ?: ContextCompat.getColor(miniCard.context, R.color.cairn_surface)
+        val elevation = (miniCard as? MaterialCardView)?.cardElevation ?: miniCard.elevation
+        return ElevationOverlayProvider(miniCard.context)
+            .compositeOverlayIfNeeded(baseColor, elevation)
+    }
+
+    fun hostMiniPlayerSurfaceColor(): Int? {
+        val host = playerHostRef?.get() ?: return null
+        val miniCard = findMiniPlayerView(host) ?: return null
+        return resolveMiniPlayerSurfaceColor(miniCard)
+    }
+
+    private fun applyMiniPlayerLift(miniCard: View, liftPx: Float) {
+        val lift = liftPx.coerceAtLeast(0f)
+        val surfaceExt = miniCard.findViewById<View?>(R.id.miniPlayerSurfaceExtension)
+        val headerRow = miniCard.findViewById<View?>(R.id.miniPlayerHeaderRow)
+        val miniH = miniCard.height.toFloat()
+
+        if (lift > 0.5f && miniH > 0f) {
+            if (savedMiniOutline?.first?.get() !== miniCard) {
+                savedMiniOutline = WeakReference(miniCard) to miniCard.outlineProvider
+            }
+            miniLiftOutlineProvider.topLiftPx = lift
+            if (miniCard.outlineProvider !== miniLiftOutlineProvider) {
+                miniCard.outlineProvider = miniLiftOutlineProvider
+            }
+            miniCard.invalidateOutline()
+
+            if (surfaceExt != null && surfaceExt.height > 0) {
+                surfaceExt.setBackgroundColor(resolveMiniPlayerSurfaceColor(miniCard))
+                surfaceExt.pivotX = 0f
+                surfaceExt.pivotY = surfaceExt.height.toFloat()
+                surfaceExt.scaleY = ((miniH + lift) / surfaceExt.height.toFloat()).coerceAtLeast(1f)
+                surfaceExt.alpha = 1f
+            }
+            headerRow?.translationY = -lift
+        } else {
+            restoreMiniPlayerOutline(miniCard)
+            if (surfaceExt != null) {
+                surfaceExt.alpha = 0f
+                surfaceExt.scaleY = 1f
+            }
+            headerRow?.translationY = 0f
+        }
+    }
+
+    private fun restoreMiniPlayerOutline(miniCard: View) {
+        val saved = savedMiniOutline
+        if (saved != null && saved.first.get() === miniCard) {
+            val original = saved.second
+            if (miniCard.outlineProvider === miniLiftOutlineProvider) {
+                miniCard.outlineProvider = original ?: ViewOutlineProvider.BACKGROUND
+                miniCard.invalidateOutline()
+            }
+            savedMiniOutline = null
+        } else if (miniCard.outlineProvider === miniLiftOutlineProvider) {
+            miniCard.outlineProvider = ViewOutlineProvider.BACKGROUND
+            miniCard.invalidateOutline()
+        }
+        miniLiftOutlineProvider.topLiftPx = 0f
+    }
+
+    /**
+     * Synchronizes the underlying host Activity's bottom navigation bar (docking slide) and
+     * MiniPlayer (top-rising, bottom-anchored catch/expand) with the player sheet transition.
+     */
+    fun updateHostChromeForPlayerProgress(navDockFraction: Float, miniLiftPx: Float = 0f) {
+        val host = playerHostRef?.get() ?: return
+        val bottomNav = host.findViewById<View>(R.id.bottomNav)
+        if (bottomNav != null && bottomNav.height > 0) {
+            val shiftY = bottomNav.height.toFloat() * navDockFraction.coerceIn(0f, 1f)
+            bottomNav.animate().cancel()
+            bottomNav.translationY = shiftY
+        }
+        val miniCard = findMiniPlayerView(host)
+        if (miniCard != null && miniCard.visibility == View.VISIBLE) {
+            miniCard.animate().cancel()
+            miniCard.translationY = 0f
+            miniCard.alpha = 1f
+            applyMiniPlayerLift(miniCard, miniLiftPx)
+        }
+    }
+
+    fun resetHostChrome() {
+        val host = playerHostRef?.get() ?: return
+        host.findViewById<View>(R.id.bottomNav)?.let { nav ->
+            nav.animate().cancel()
+            nav.translationY = 0f
+        }
+        findMiniPlayerView(host)?.let { miniCard ->
+            miniCard.animate().cancel()
+            miniCard.translationY = 0f
+            miniCard.alpha = 1f
+            applyMiniPlayerLift(miniCard, 0f)
+        }
     }
 
     fun hideHeroReturnTarget() {
@@ -214,6 +347,7 @@ object CairnMotion {
     }
 
     fun revealHeroReturnTarget() {
+        resetHostChrome()
         val target = heroReturnTarget ?: return
         heroReturnTarget = null
         val view = target.view.get()

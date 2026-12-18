@@ -149,6 +149,64 @@ class HeroCoverTransitionMathTest {
         assertEquals(0f, prev, 0.001f)
     }
 
+    @Test
+    fun `arc cover to header morph hits exact endpoints bows smoothly and preserves corner compensation`() {
+        val headerCoverRect = HeroRect(left = 180f, top = 80f, right = 300f, bottom = 200f)
+        val baseW = playerCoverRect.width
+        val baseH = playerCoverRect.height
+        val startRadius = 24f
+        val endRadius = 12f
+
+        val startFrame = HeroCoverTransitionMath.evaluateArcFrame(
+            from = playerCoverRect,
+            to = headerCoverRect,
+            baseWidth = baseW,
+            baseHeight = baseH,
+            fromRadiusPx = startRadius,
+            toRadiusPx = endRadius,
+            t = 0f
+        )
+        assertEquals(playerCoverRect.left, startFrame.rect.left, 0.01f)
+        assertEquals(playerCoverRect.top, startFrame.rect.top, 0.01f)
+        assertEquals(playerCoverRect.right, startFrame.rect.right, 0.01f)
+        assertEquals(playerCoverRect.bottom, startFrame.rect.bottom, 0.01f)
+        assertEquals(1f, startFrame.scaleX, 0.001f)
+
+        val endFrame = HeroCoverTransitionMath.evaluateArcFrame(
+            from = playerCoverRect,
+            to = headerCoverRect,
+            baseWidth = baseW,
+            baseHeight = baseH,
+            fromRadiusPx = startRadius,
+            toRadiusPx = endRadius,
+            t = 1f
+        )
+        assertEquals(headerCoverRect.left, endFrame.rect.left, 0.01f)
+        assertEquals(headerCoverRect.top, endFrame.rect.top, 0.01f)
+        assertEquals(headerCoverRect.right, endFrame.rect.right, 0.01f)
+        assertEquals(headerCoverRect.bottom, endFrame.rect.bottom, 0.01f)
+
+        // Midpoint should curve upward-first (not lie on the rigid straight chord)
+        val midFrame = HeroCoverTransitionMath.evaluateArcFrame(
+            from = playerCoverRect,
+            to = headerCoverRect,
+            baseWidth = baseW,
+            baseHeight = baseH,
+            fromRadiusPx = startRadius,
+            toRadiusPx = endRadius,
+            t = 0.5f
+        )
+        val linearMidX = (playerCoverRect.centerX + headerCoverRect.centerX) / 2f
+        val linearMidY = (playerCoverRect.centerY + headerCoverRect.centerY) / 2f
+        assertTrue(midFrame.rect.centerX > linearMidX)
+        assertTrue(midFrame.rect.centerY < linearMidY)
+        assertEquals(
+            midFrame.visualRadiusPx,
+            midFrame.unscaledCornerRadiusPx * minOf(midFrame.scaleX, midFrame.scaleY),
+            0.05f
+        )
+    }
+
     private fun assertMonotonicBetween(start: Float, end: Float, prev: Float, curr: Float) {
         if (end >= start) {
             assertTrue("Expected $curr >= $prev", curr >= prev - 0.01f)

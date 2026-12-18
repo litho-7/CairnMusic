@@ -10,6 +10,8 @@
         android:id="@+id/rootSearch"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
+        android:clipChildren="false"
+        android:clipToPadding="false"
         android:orientation="vertical">
 
     <!-- Top Search Bar (AppBarLayout carries Surface elevation overlay + optional platform filter strip) -->
