@@ -7,6 +7,7 @@ import com.litho.cairn.lyrics.LrcParser
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.ByteArrayOutputStream
@@ -70,6 +71,209 @@ class LrcParserTest {
         assertEquals("心昭然无须隐", parsed.lines[1].translation)
 
         assertEquals(1, parsed.findActiveIndex(30080L))
+    }
+
+    @Test
+    fun sameTimestampSingerLabelWithSeparateTranslationPreservesLabelThenLyricAndTranslation() {
+        val mainLrc = """
+            [00:23.10](The Kid LAROI)
+            [00:23.10]I get drunk, wake up, I'm wasted still
+            [00:26.50]I realize the time that I wasted here
+        """.trimIndent()
+        val transLrc = """
+            [00:23.10]我买醉 醒来依然烂醉如泥
+            [00:26.50]才意识到我在这里荒废的光阴
+        """.trimIndent()
+
+        val parsed = LrcParser.parse(mainLrc, transLrc)
+        assertTrue(parsed.isSynced)
+        assertEquals(2, parsed.lines.size)
+
+        assertEquals(23100L, parsed.lines[0].timestampMs)
+        assertEquals("(The Kid LAROI)", parsed.lines[0].speaker)
+        assertEquals("I get drunk, wake up, I'm wasted still", parsed.lines[0].text)
+        assertEquals("我买醉 醒来依然烂醉如泥", parsed.lines[0].translation)
+
+        assertEquals(26500L, parsed.lines[1].timestampMs)
+        assertNull(parsed.lines[1].speaker)
+        assertEquals("I realize the time that I wasted here", parsed.lines[1].text)
+        assertEquals("才意识到我在这里荒废的光阴", parsed.lines[1].translation)
+
+        assertEquals(0, parsed.findActiveIndex(23100L))
+        assertEquals(0, parsed.findActiveIndexWithLead(22900L, 240L))
+    }
+
+    @Test
+    fun sameTimestampSingerLabelWithRepeatedLabelOrSlashPlaceholderInTranslation() {
+        val mainLrc = """
+            [00:23.10](The Kid LAROI)
+            [00:23.10]I get drunk, wake up, I'm wasted still
+            [00:30.00]Justin Bieber:
+            [00:30.00]I do the same thing I told you that I never would
+        """.trimIndent()
+        val transLrc = """
+            [00:23.10](The Kid LAROI)
+            [00:23.10]我买醉 醒来依然烂醉如泥
+            [00:30.00]//
+            [00:30.00]我又重蹈覆辙 做着发誓不再做的事
+        """.trimIndent()
+
+        val parsed = LrcParser.parse(mainLrc, transLrc)
+        assertEquals(2, parsed.lines.size)
+
+        assertEquals("(The Kid LAROI)", parsed.lines[0].speaker)
+        assertEquals("I get drunk, wake up, I'm wasted still", parsed.lines[0].text)
+        assertEquals("我买醉 醒来依然烂醉如泥", parsed.lines[0].translation)
+
+        assertEquals("Justin Bieber:", parsed.lines[1].speaker)
+        assertEquals("I do the same thing I told you that I never would", parsed.lines[1].text)
+        assertEquals("我又重蹈覆辙 做着发誓不再做的事", parsed.lines[1].translation)
+    }
+
+    @Test
+    fun nearTimestampSingerLabelGivesPriorityToActualLyricLine() {
+        val mainLrc = """
+            [00:23.00](The Kid LAROI)
+            [00:23.25]I get drunk, wake up, I'm wasted still
+        """.trimIndent()
+        val transLrc = """
+            [00:23.00]我买醉 醒来依然烂醉如泥
+        """.trimIndent()
+
+        val parsed = LrcParser.parse(mainLrc, transLrc)
+        assertEquals(1, parsed.lines.size)
+
+        assertEquals(23250L, parsed.lines[0].timestampMs)
+        assertEquals("(The Kid LAROI)", parsed.lines[0].speaker)
+        assertEquals("I get drunk, wake up, I'm wasted still", parsed.lines[0].text)
+        assertEquals("我买醉 醒来依然烂醉如泥", parsed.lines[0].translation)
+    }
+
+    @Test
+    fun inlineSameTimestampSingerRoleAndCreditLabelsAreSeparatedCorrectly() {
+        val inlineThreeLines = """
+            [00:01.00]作词 : A
+            [00:01.00]作曲 : B
+            [00:23.10](The Kid LAROI)
+            [00:23.10]I get drunk, wake up, I'm wasted still
+            [00:23.10]我买醉 醒来依然烂醉如泥
+        """.trimIndent()
+        val parsedThree = LrcParser.parse(inlineThreeLines)
+        assertEquals(3, parsedThree.lines.size)
+        assertNull(parsedThree.lines[0].speaker)
+        assertEquals("作词 : A", parsedThree.lines[0].text)
+        assertNull(parsedThree.lines[0].translation)
+        assertNull(parsedThree.lines[1].speaker)
+        assertEquals("作曲 : B", parsedThree.lines[1].text)
+        assertNull(parsedThree.lines[1].translation)
+        assertEquals("(The Kid LAROI)", parsedThree.lines[2].speaker)
+        assertEquals("I get drunk, wake up, I'm wasted still", parsedThree.lines[2].text)
+        assertEquals("我买醉 醒来依然烂醉如泥", parsedThree.lines[2].translation)
+
+        val inlineTwoLines = """
+            [00:23.10](The Kid LAROI)
+            [00:23.10]I get drunk, wake up, I'm wasted still
+            [00:35.00]Justin Bieber：
+            [00:35.00]I told you that I'd change
+            [00:40.00]（男）
+            [00:40.00]夜晚的风吹过
+            [00:45.00][Verse 1]
+            [00:45.00]City lights fade away
+        """.trimIndent()
+        val parsedTwo = LrcParser.parse(inlineTwoLines)
+        assertEquals(4, parsedTwo.lines.size)
+        assertEquals("(The Kid LAROI)", parsedTwo.lines[0].speaker)
+        assertEquals("I get drunk, wake up, I'm wasted still", parsedTwo.lines[0].text)
+        assertNull(parsedTwo.lines[0].translation)
+
+        assertEquals("Justin Bieber：", parsedTwo.lines[1].speaker)
+        assertEquals("I told you that I'd change", parsedTwo.lines[1].text)
+        assertNull(parsedTwo.lines[1].translation)
+
+        assertEquals("（男）", parsedTwo.lines[2].speaker)
+        assertEquals("夜晚的风吹过", parsedTwo.lines[2].text)
+        assertNull(parsedTwo.lines[2].translation)
+
+        assertEquals("[Verse 1]", parsedTwo.lines[3].speaker)
+        assertEquals("City lights fade away", parsedTwo.lines[3].text)
+        assertNull(parsedTwo.lines[3].translation)
+    }
+
+    @Test
+    fun standaloneFarApartSpeakerLabelIsPreservedAsOwnLine() {
+        val raw = """
+            [00:18.00](The Kid LAROI)
+            [00:23.10]I get drunk, wake up, I'm wasted still
+        """.trimIndent()
+        val parsed = LrcParser.parse(raw)
+        assertEquals(2, parsed.lines.size)
+        assertEquals("(The Kid LAROI)", parsed.lines[0].text)
+        assertNull(parsed.lines[0].speaker)
+        assertEquals("I get drunk, wake up, I'm wasted still", parsed.lines[1].text)
+        assertNull(parsed.lines[1].speaker)
+    }
+
+    @Test
+    fun bracketedBackingVocalsStillMergeWithTranslation() {
+        val inlineBacking = """
+            [00:45.00](Ooh, yeah)
+            [00:45.00]（哦，耶）
+        """.trimIndent()
+        val parsedInline = LrcParser.parse(inlineBacking)
+        assertEquals(1, parsedInline.lines.size)
+        assertNull(parsedInline.lines[0].speaker)
+        assertEquals("(Ooh, yeah)", parsedInline.lines[0].text)
+        assertEquals("（哦，耶）", parsedInline.lines[0].translation)
+
+        val separateBacking = LrcParser.parse(
+            rawLrc = "[00:45.00](Ooh, yeah)",
+            rawTranslation = "[00:45.00]（哦，耶）"
+        )
+        assertEquals(1, separateBacking.lines.size)
+        assertNull(separateBacking.lines[0].speaker)
+        assertEquals("(Ooh, yeah)", separateBacking.lines[0].text)
+        assertEquals("（哦，耶）", separateBacking.lines[0].translation)
+    }
+
+    @Test
+    fun verbatimLinesWithSameTimestampSingerLabelAttachTranslationToLyricLine() {
+        val yrc = """
+            [23100,500](23100,500,0)(The Kid LAROI)
+            [23100,3000](23100,400,0)I (23500,600,0)get (24100,800,0)drunk
+        """.trimIndent()
+        val trans = "[00:23.10]我买醉"
+
+        val parsedYrc = LrcParser.parse(rawLrc = null, rawTranslation = trans, rawVerbatim = yrc)
+        assertTrue(parsedYrc.isVerbatim)
+        assertEquals(1, parsedYrc.lines.size)
+        assertEquals("(The Kid LAROI)", parsedYrc.lines[0].speaker)
+        assertEquals("I get drunk", parsedYrc.lines[0].text)
+        assertEquals("我买醉", parsedYrc.lines[0].translation)
+        assertEquals(3, parsedYrc.lines[0].words.size)
+
+        val qrc = """
+            [23100,500](The Kid LAROI)(23100,500)
+            [23100,3000]I (23100,400)get (23500,600)drunk(24100,800)
+        """.trimIndent()
+        val parsedQrc = LrcParser.parse(rawLrc = null, rawTranslation = trans, rawVerbatim = qrc)
+        assertTrue(parsedQrc.isVerbatim)
+        assertEquals(1, parsedQrc.lines.size)
+        assertEquals("(The Kid LAROI)", parsedQrc.lines[0].speaker)
+        assertEquals("I get drunk", parsedQrc.lines[0].text)
+        assertEquals("我买醉", parsedQrc.lines[0].translation)
+        assertEquals(3, parsedQrc.lines[0].words.size)
+
+        val krc = """
+            [23100,500]<0,500,0>(The Kid LAROI)
+            [23100,3000]<0,400,0>I <400,600,0>get <1000,800,0>drunk
+        """.trimIndent()
+        val parsedKrc = LrcParser.parse(rawLrc = null, rawTranslation = trans, rawVerbatim = krc)
+        assertTrue(parsedKrc.isVerbatim)
+        assertEquals(1, parsedKrc.lines.size)
+        assertEquals("(The Kid LAROI)", parsedKrc.lines[0].speaker)
+        assertEquals("I get drunk", parsedKrc.lines[0].text)
+        assertEquals("我买醉", parsedKrc.lines[0].translation)
+        assertEquals(3, parsedKrc.lines[0].words.size)
     }
 
     @Test
@@ -193,6 +397,77 @@ class LrcParserTest {
         val parsedExtra = CairnOnlineMarker.parseExtraJson(wrapped)
         assertNotNull(parsedExtra)
         assertEquals("plugin:wy:186016", parsedExtra?.trackId)
+    }
+
+    @Test
+    fun parseYrcVariantsJsonBomOffsetRelativeAndMixedLines() {
+        // 1. UTF-8 BOM + [offset] + spaces + relative word offsets + mixed plain line
+        val yrcWithOffsetAndRelative = "\uFEFF" + """
+            [ti:测试曲目]
+            [offset:500]
+            [ 2000 , 1500 ]纯音乐
+            [ 4000 , 2000 ]( 0 , 400 , 0 )你( 400 , 600 , 0 )好
+        """.trimIndent()
+        val parsedRel = LrcParser.parse(yrcWithOffsetAndRelative)
+        assertTrue(parsedRel.isVerbatim)
+        assertEquals(2, parsedRel.lines.size)
+        assertEquals(1500L, parsedRel.lines[0].timestampMs)
+        assertEquals("纯音乐", parsedRel.lines[0].text)
+        assertFalse(parsedRel.lines[0].hasWords)
+        assertEquals(3500L, parsedRel.lines[1].timestampMs)
+        assertEquals("你好", parsedRel.lines[1].text)
+        assertEquals(3500L, parsedRel.lines[1].words[0].startMs)
+        assertEquals(3900L, parsedRel.lines[1].words[1].startMs)
+
+        // 2. JSON-wrapped NetEase YRC + translation bundle
+        val jsonBundle = """
+            {
+              "sgc": false,
+              "lrc": { "version": 1, "lyric": "[00:01.00]Fallback" },
+              "tlyric": { "version": 1, "lyric": "[00:01.00]你好世界" },
+              "yrc": { "version": 1, "lyric": "[1000,2000](1000,500,0)Hello (1500,500,0)World" }
+            }
+        """.trimIndent()
+        val parsedJson = LrcParser.parse(jsonBundle)
+        assertTrue(parsedJson.isVerbatim)
+        assertEquals(1, parsedJson.lines.size)
+        assertEquals("Hello World", parsedJson.lines[0].text)
+        assertEquals("你好世界", parsedJson.lines[0].translation)
+        assertEquals(2, parsedJson.lines[0].words.size)
+
+        // 3. 2-arg prefix YRC vs QRC disambiguation
+        val prefix2Arg = "[1000,2000](1000,400)星(1400,600)河"
+        val parsed2Arg = LrcParser.parse(prefix2Arg)
+        assertTrue(parsed2Arg.isVerbatim)
+        assertEquals("星河", parsed2Arg.lines[0].text)
+        assertEquals(2, parsed2Arg.lines[0].words.size)
+
+        // 4. TTML verbatim
+        val ttml = """
+            <tt><body><div>
+              <p begin="00:01.000" end="00:02.500"><span begin="1.0s" end="1.5s">微</span><span begin="1.5s" end="2.5s">风</span></p>
+            </div></body></tt>
+        """.trimIndent()
+        val parsedTtml = LrcParser.parse(ttml)
+        assertTrue(parsedTtml.isVerbatim)
+        assertEquals("微风", parsedTtml.lines[0].text)
+        assertEquals(1000L, parsedTtml.lines[0].words[0].startMs)
+        assertEquals(500L, parsedTtml.lines[0].words[0].durationMs)
+    }
+
+    @Test
+    fun extractBilingualTranslationsPairsWithYrc() {
+        val bilingualLrc = """
+            [00:10.00]Hello world
+            [00:10.00]你好世界
+        """.trimIndent()
+        val trans = LrcParser.extractBilingualTranslations(bilingualLrc)
+        assertNotNull(trans)
+        val yrc = "[10000,2000](10000,500,0)Hello (10500,500,0)world"
+        val parsed = LrcParser.parse(rawLrc = bilingualLrc, rawTranslation = trans, rawVerbatim = yrc)
+        assertTrue(parsed.isVerbatim)
+        assertEquals("Hello world", parsed.lines[0].text)
+        assertEquals("你好世界", parsed.lines[0].translation)
     }
 
     private fun encodeMockKrc(text: String): ByteArray {

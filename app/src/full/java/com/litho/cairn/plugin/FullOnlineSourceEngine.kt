@@ -6,7 +6,6 @@ import android.media.MediaScannerConnection
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
-import android.util.Log
 import com.litho.cairn.data.db.CairnDatabaseHelper
 import com.litho.cairn.data.local.CairnOnlineMarker
 import com.litho.cairn.data.local.CairnTrackMetadataTag
@@ -19,6 +18,7 @@ import com.litho.cairn.data.model.PluginPlaylist
 import com.litho.cairn.data.model.PluginSearchResult
 import com.litho.cairn.data.model.ResolvedStream
 import com.litho.cairn.data.model.Track
+import com.litho.cairn.diagnostics.CairnLogger
 import com.litho.cairn.flavor.OnlineSourceEngine
 import com.litho.cairn.flavor.PluginExecutionException
 import com.litho.cairn.plugin.lx.LxProtocolParser
@@ -125,6 +125,7 @@ class FullOnlineSourceEngine(
             runtimePool.evict(pluginId)
             streamCache.clear()
             _plugins.value = database.getPlugins()
+            CairnLogger.i(TAG, "Installed plugin id=${installed.id} version=${installed.version}")
             installed
         }
     }
@@ -171,6 +172,7 @@ class FullOnlineSourceEngine(
     }
 
     override suspend fun setPluginEnabled(pluginId: String, enabled: Boolean) = withContext(Dispatchers.IO) {
+        CairnLogger.i(TAG, "Set plugin enabled id=$pluginId enabled=$enabled")
         database.setPluginEnabled(pluginId, enabled)
         if (!enabled) {
             runtimePool.evict(pluginId)
@@ -201,6 +203,7 @@ class FullOnlineSourceEngine(
     }
 
     override suspend fun uninstallPlugin(pluginId: String) = withContext(Dispatchers.IO) {
+        CairnLogger.i(TAG, "Uninstalling plugin id=$pluginId")
         val target = (_plugins.value.ifEmpty { database.getPlugins() }).firstOrNull { it.id == pluginId }
         if (target != null) {
             runCatching { File(target.scriptPath).delete() }
@@ -266,13 +269,13 @@ class FullOnlineSourceEngine(
                             musicInfoJson = musicInfoJson
                         )
                     } catch (te: TimeoutCancellationException) {
-                        Log.w(TAG, "LX musicUrl timed out for ${plugin.id} ($platform/$lxQuality)", te)
+                        CairnLogger.w(TAG, "LX musicUrl timed out for ${plugin.id} ($platform/$lxQuality)", te)
                         lastError = IOException("音源「${plugin.name}」解析超时", te)
                         continue
                     } catch (ce: CancellationException) {
                         throw ce
                     } catch (t: Throwable) {
-                        Log.w(TAG, "LX musicUrl failed for ${plugin.id} ($platform/$lxQuality)", t)
+                        CairnLogger.w(TAG, "LX musicUrl failed for ${plugin.id} ($platform/$lxQuality)", t)
                         lastError = t
                         continue
                     }

@@ -254,7 +254,7 @@ internal class ViewRetinter(
     }
 
     private fun card(v: MaterialCardView) {
-        if (v.id == R.id.miniPlayerCard) {
+        if (v.id == R.id.miniPlayerCard || v.id == R.id.miniPlayer) {
             v.setTag(R.id.cairn_theme_surface_overlay, true)
             v.setCardBackgroundColor(elevatedSurface(v.context, to.miniSurface, v.cardElevation))
         } else {

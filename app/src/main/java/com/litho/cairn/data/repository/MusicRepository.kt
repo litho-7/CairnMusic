@@ -9,6 +9,7 @@ import com.litho.cairn.data.model.ArtistGroup
 import com.litho.cairn.data.model.FolderGroup
 import com.litho.cairn.data.model.Playlist
 import com.litho.cairn.data.model.Track
+import com.litho.cairn.diagnostics.CairnLogger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -64,6 +65,7 @@ class MusicRepository(
         val tracks = db.getLocalTracks()
         publishLocalTracks(tracks)
         refreshPlaylistsLocked()
+        CairnLogger.i(TAG, "Loaded cached library tracks=${tracks.size} playlists=${_playlists.value.size}")
     }
 
     /**
@@ -72,12 +74,17 @@ class MusicRepository(
     suspend fun scanLocalLibrary(): Int = withContext(Dispatchers.IO) {
         if (_isScanning.value) return@withContext _localTracks.value.size
         _isScanning.value = true
+        CairnLogger.breadcrumb("LIBRARY", "Local media scan started")
         try {
             val scanned = scanner.scan()
             db.replaceLocalTracks(scanned)
             publishLocalTracks(scanned)
             refreshPlaylistsLocked()
+            CairnLogger.i(TAG, "Local media scan completed count=${scanned.size}")
             scanned.size
+        } catch (t: Throwable) {
+            CairnLogger.e(TAG, "Local media scan failed", t)
+            throw t
         } finally {
             _isScanning.value = false
         }
@@ -245,5 +252,9 @@ class MusicRepository(
                 )
             }
             .sortedBy { it.displayName.lowercase() }
+    }
+
+    private companion object {
+        const val TAG = "MusicRepository"
     }
 }

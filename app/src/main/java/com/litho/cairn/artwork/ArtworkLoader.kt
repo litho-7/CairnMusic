@@ -3,6 +3,7 @@ package com.litho.cairn.artwork
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.drawable.BitmapDrawable
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
@@ -13,6 +14,7 @@ import androidx.core.net.toUri
 import com.litho.cairn.R
 import com.litho.cairn.data.model.Track
 import com.litho.cairn.flavor.RemoteArtworkFetcher
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -34,6 +36,46 @@ class ArtworkLoader(
 
     private val memoryCache = object : LruCache<String, Bitmap>(MAX_CACHE_BYTES) {
         override fun sizeOf(key: String, value: Bitmap): Int = value.allocationByteCount
+    }
+
+    private val preloadJobs = ConcurrentHashMap<String, Job>()
+
+    fun getCachedBitmap(track: Track?, sizePx: Int = 160): Bitmap? {
+        val key = track?.artworkUri ?: track?.contentUri
+        if (key.isNullOrBlank()) return null
+        val cached = memoryCache.get("$key#$sizePx")
+        return cached?.takeIf { !it.isRecycled }
+    }
+
+    fun preload(track: Track?, sizePx: Int = 640) {
+        if (track == null) return
+        val artworkUri = track.artworkUri
+        val fallbackContentUri = track.contentUri
+        val key = artworkUri ?: fallbackContentUri
+        if (key.isNullOrBlank()) return
+
+        val cacheKey = "$key#$sizePx"
+        val existing = memoryCache.get(cacheKey)
+        if (existing != null && !existing.isRecycled) return
+        if (preloadJobs[cacheKey]?.isActive == true) return
+
+        val job = scope.launch {
+            try {
+                val bitmap = decodeArtwork(artworkUri, fallbackContentUri, sizePx)
+                if (bitmap != null && !bitmap.isRecycled) {
+                    memoryCache.put(cacheKey, bitmap)
+                }
+            } finally {
+                preloadJobs.remove(cacheKey)
+            }
+        }
+        preloadJobs[cacheKey] = job
+    }
+
+    fun cancelLoad(imageView: ImageView) {
+        (imageView.getTag(R.id.tag_artwork_job) as? Job)?.cancel()
+        imageView.setTag(R.id.tag_artwork_job, null)
+        imageView.setTag(R.id.tag_artwork_key, null)
     }
 
     fun loadInto(
@@ -75,13 +117,15 @@ class ArtworkLoader(
         val cached = memoryCache.get(cacheKey)
         if (cached != null && !cached.isRecycled) {
             imageView.setTag(R.id.tag_artwork_key, cacheKey)
-            imageView.setImageBitmap(cached)
+            if ((imageView.drawable as? BitmapDrawable)?.bitmap !== cached) {
+                imageView.setImageBitmap(cached)
+            }
             onBitmapLoaded?.invoke(cached)
             return
         }
 
         imageView.setTag(R.id.tag_artwork_key, cacheKey)
-        val previewCached = listOf(128, 160)
+        val previewCached = listOf(128, 160, 640)
             .asSequence()
             .filter { it != sizePx }
             .mapNotNull { memoryCache.get("$key#$it") }
@@ -114,6 +158,8 @@ class ArtworkLoader(
     }
 
     fun clearMemoryCache() {
+        preloadJobs.values.forEach { it.cancel() }
+        preloadJobs.clear()
         memoryCache.evictAll()
     }
 

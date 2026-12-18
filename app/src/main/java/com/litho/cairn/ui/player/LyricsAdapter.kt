@@ -134,6 +134,17 @@ class LyricsAdapter(
             val previewColor = CairnTheme.color(ctx, R.color.cairn_secondary_text)
             val inactiveScaleRatio = (fontSize.inactiveSp / fontSize.activeSp).coerceIn(0.68f, 0.92f)
 
+            val speaker = line.speaker?.takeIf { it.isNotBlank() }
+            if (speaker != null) {
+                binding.lyricSpeaker.visibility = View.VISIBLE
+                binding.lyricSpeaker.gravity = textGravity
+                binding.lyricSpeaker.text = speaker
+                binding.lyricSpeaker.setTextColor(baseSecondary)
+                binding.lyricSpeaker.alpha = if (isActive || isPreview) 0.92f else 0.72f
+            } else {
+                binding.lyricSpeaker.visibility = View.GONE
+            }
+
             binding.lyricText.bindStyle(
                 lineText = line.text,
                 lineWords = line.words,

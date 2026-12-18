@@ -198,6 +198,60 @@
                     app:tint="@color/cairn_text_secondary" />
             </LinearLayout>
 
+            <!-- Authorize Local Lyric Folders (SAF for Scoped Storage .yrc/.lrc sidecars) -->
+            <LinearLayout
+                android:id="@+id/settingLyricFolders"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="?attr/selectableItemBackground"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center_vertical"
+                android:minHeight="72dp"
+                android:orientation="horizontal"
+                android:paddingHorizontal="16dp"
+                android:paddingVertical="12dp">
+
+                <ImageView
+                    android:layout_width="24dp"
+                    android:layout_height="24dp"
+                    android:contentDescription="@null"
+                    android:src="@drawable/ic_folder"
+                    app:tint="@color/cairn_primary" />
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="32dp"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="@string/settings_lyric_folders_title"
+                        android:textAppearance="?attr/textAppearanceSubtitle1"
+                        android:textColor="@color/cairn_text_primary" />
+
+                    <TextView
+                        android:id="@+id/textLyricFoldersSummary"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:text="@string/settings_lyric_folders_empty"
+                        android:textAppearance="?attr/textAppearanceBody2"
+                        android:textColor="@color/cairn_text_secondary" />
+                </LinearLayout>
+
+                <ImageView
+                    android:layout_width="24dp"
+                    android:layout_height="24dp"
+                    android:layout_marginStart="16dp"
+                    android:contentDescription="@null"
+                    android:src="@drawable/ic_chevron_right"
+                    app:tint="@color/cairn_text_secondary" />
+            </LinearLayout>
+
             <View
                 android:layout_width="match_parent"
                 android:layout_height="1dp"
@@ -726,6 +780,60 @@
                 android:text="关于"
                 android:textAppearance="?attr/textAppearanceSubtitle2"
                 android:textColor="@color/cairn_primary" />
+
+            <!-- Runtime Logs & Crash Diagnostics -->
+            <LinearLayout
+                android:id="@+id/settingDiagnostics"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="?attr/selectableItemBackground"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center_vertical"
+                android:minHeight="72dp"
+                android:orientation="horizontal"
+                android:paddingHorizontal="16dp"
+                android:paddingVertical="12dp">
+
+                <ImageView
+                    android:layout_width="24dp"
+                    android:layout_height="24dp"
+                    android:contentDescription="@null"
+                    android:src="@drawable/ic_bug_report"
+                    app:tint="@color/cairn_primary" />
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="32dp"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="@string/settings_diagnostics_title"
+                        android:textAppearance="?attr/textAppearanceSubtitle1"
+                        android:textColor="@color/cairn_text_primary" />
+
+                    <TextView
+                        android:id="@+id/textDiagnosticsSummary"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:text="导出软件运行日志或查看崩溃报告"
+                        android:textAppearance="?attr/textAppearanceBody2"
+                        android:textColor="@color/cairn_text_secondary" />
+                </LinearLayout>
+
+                <ImageView
+                    android:layout_width="24dp"
+                    android:layout_height="24dp"
+                    android:layout_marginStart="16dp"
+                    android:contentDescription="@null"
+                    android:src="@drawable/ic_chevron_right"
+                    app:tint="@color/cairn_text_secondary" />
+            </LinearLayout>
 
             <!-- About -->
             <LinearLayout

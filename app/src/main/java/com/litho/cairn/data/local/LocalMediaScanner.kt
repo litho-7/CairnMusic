@@ -7,6 +7,7 @@ import android.os.Build
 import android.provider.MediaStore
 import com.litho.cairn.data.model.Track
 import com.litho.cairn.data.model.TrackSourceType
+import com.litho.cairn.diagnostics.CairnLogger
 import java.io.File
 
 /**
@@ -46,13 +47,14 @@ class LocalMediaScanner(private val context: Context) {
         val sortOrder = "${MediaStore.Audio.Media.TITLE} COLLATE NOCASE ASC"
 
         val tracks = ArrayList<Track>(256)
-        context.contentResolver.query(
-            collection,
-            projection,
-            selection,
-            selectionArgs,
-            sortOrder
-        )?.use { cursor ->
+        try {
+            context.contentResolver.query(
+                collection,
+                projection,
+                selection,
+                selectionArgs,
+                sortOrder
+            )?.use { cursor ->
             val idCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
             val titleCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
             val artistCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
@@ -131,6 +133,10 @@ class LocalMediaScanner(private val context: Context) {
                     )
                 )
             }
+        }
+        } catch (t: Throwable) {
+            CairnLogger.e("LocalMediaScanner", "MediaStore query failed", t)
+            throw t
         }
         return tracks
     }

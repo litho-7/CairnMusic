@@ -1,24 +1,37 @@
 package com.litho.cairn.lyrics
 
+import android.content.ContentUris
+import android.content.Context
+import android.net.Uri
+import android.os.Build
+import android.provider.MediaStore
 import com.litho.cairn.data.local.CairnOnlineMarker
 import com.litho.cairn.data.local.CairnTrackMetadataTag
 import com.litho.cairn.data.model.Track
 import com.litho.cairn.data.model.TrackSourceType
+import com.litho.cairn.diagnostics.CairnLogger
 import com.litho.cairn.flavor.OnlineSourceEngine
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
 import java.io.File
-import java.io.RandomAccessFile
+import java.io.FileInputStream
 import java.nio.charset.Charset
 import java.nio.charset.StandardCharsets
+import java.util.Locale
 
 /**
- * Loads synchronized lyrics with low memory footprint:
- * - Local tracks: external `.lrc` sidecar file first, then embedded ID3v2 USLT / FLAC Vorbis comment tags.
+ * Loads synchronized and verbatim lyrics with low memory footprint:
+ * - Local tracks: manual per-track import -> sidecar `.yrc`/`.qrc`/`.krc`/`.elrc`/`.lrcx`/`.ttml`
+ *   (via direct File, MediaStore, or SAF authorized folder) -> embedded audio tags
+ *   (ID3v2 USLT/SYLT/TXXX, FLAC/OGG/Opus Vorbis Comments, MP4/M4A `©lyr`/`----`)
+ *   -> sidecar `.lrc` -> paired Cairn online source fallback.
  * - Plugin tracks: delegates to [OnlineSourceEngine.getLyrics].
  */
 class LyricsLoader(
-    private val onlineSourceEngine: OnlineSourceEngine
+    private val onlineSourceEngine: OnlineSourceEngine,
+    private val context: Context? = null,
+    private val localLyricStorage: LocalLyricStorage? = null
 ) {
 
     suspend fun load(track: Track): ParsedLyrics = withContext(Dispatchers.IO) {
@@ -29,46 +42,102 @@ class LyricsLoader(
     }
 
     private suspend fun loadLocalLyrics(track: Track): ParsedLyrics {
-        val filePath = track.filePath ?: return ParsedLyrics()
-        val audioFile = File(filePath)
-        if (!audioFile.exists()) return ParsedLyrics()
+        // 1. Manually imported per-track lyric (always highest priority)
+        val imported = localLyricStorage?.readImportedLyric(track.id)
+        if (imported != null) {
+            val (ext, bytes) = imported
+            val decoded = decodeSidecarText(ext, bytes)
+            val parsedImported = if (ext in VERBATIM_EXTENSION_SET) {
+                LrcParser.parse(rawLrc = null, rawVerbatim = decoded)
+            } else {
+                LrcParser.parse(rawLrc = decoded)
+            }
+            if (!parsedImported.isEmpty) return parsedImported
+        }
 
-        val parent = audioFile.parentFile
-        val baseName = audioFile.nameWithoutExtension
+        val audioFile = track.filePath?.takeIf { it.isNotBlank() }?.let(::File)
+        val parent = audioFile?.parentFile
+        val baseName = audioFile?.nameWithoutExtension
+            ?: track.title.takeIf { it.isNotBlank() && it != "未知歌曲" }
+            ?: ""
 
-        val lrcRaw = File(parent, "$baseName.lrc")
-            .takeIf { it.isFile && it.canRead() && it.length() in 1..MAX_LRC_BYTES }
-            ?.let { readTextWithCharsetDetection(it.readBytes()) }
-
-        // 1. Check verbatim sidecar files (.yrc / .qrc / .krc)
-        for (ext in VERBATIM_EXTENSIONS) {
-            val sidecar = File(parent, "$baseName.$ext")
-            if (sidecar.isFile && sidecar.canRead() && sidecar.length() in 1..MAX_LRC_BYTES) {
-                val bytes = sidecar.readBytes()
-                val rawVerbatim = if (ext == "krc") {
-                    LrcParser.decodeKrcBytes(bytes) ?: readTextWithCharsetDetection(bytes)
-                } else {
-                    readTextWithCharsetDetection(bytes)
+        // 2. Gather sidecar files via direct File (case-insensitive), MediaStore, or SAF tree
+        val sidecarMap = LinkedHashMap<String, ByteArray>()
+        if (baseName.isNotEmpty()) {
+            collectDirectSidecars(parent, baseName, sidecarMap)
+            if (sidecarMap.isEmpty() && context != null) {
+                collectMediaStoreSidecars(parent?.absolutePath, baseName, sidecarMap)
+            }
+            if (localLyricStorage != null &&
+                VERBATIM_EXTENSIONS.none { sidecarMap.containsKey(it) }
+            ) {
+                val safSidecars = localLyricStorage.findSidecarLyrics(track, baseName, ALL_SIDECAR_EXTENSIONS)
+                for ((ext, bytes) in safSidecars) {
+                    sidecarMap.putIfAbsent(ext, bytes)
                 }
-                val parsed = LrcParser.parse(rawLrc = lrcRaw, rawVerbatim = rawVerbatim)
-                if (!parsed.isEmpty) return parsed
             }
         }
 
-        // 2. External sidecar .lrc file (e.g. Song.flac -> Song.lrc, including enhanced <mm:ss.xx>)
-        if (!lrcRaw.isNullOrBlank()) {
-            val parsed = LrcParser.parse(lrcRaw)
+        val lrcRaw = sidecarMap["lrc"]?.let { readTextWithCharsetDetection(it) }
+        val explicitTransRaw = (sidecarMap["tlyric"] ?: sidecarMap["trans.lrc"])
+            ?.let { readTextWithCharsetDetection(it) }
+        val effectiveTransRaw = explicitTransRaw ?: LrcParser.extractBilingualTranslations(lrcRaw)
+
+        // 3. Sidecar verbatim files (.yrc / .qrc / .krc / .elrc / .lrcx / .ttml)
+        for (ext in VERBATIM_EXTENSIONS) {
+            val bytes = sidecarMap[ext] ?: continue
+            val rawVerbatim = decodeSidecarText(ext, bytes)
+            val parsed = LrcParser.parse(
+                rawLrc = lrcRaw,
+                rawTranslation = effectiveTransRaw,
+                rawVerbatim = rawVerbatim
+            )
             if (!parsed.isEmpty) return parsed
         }
 
-        // 3. Embedded lyrics (ID3v2 USLT or FLAC Vorbis LYRICS)
-        val embedded = runCatching { readEmbeddedLyrics(audioFile) }.getOrNull()
-        val parsedEmbedded = LrcParser.parse(embedded)
+        // 4. Sidecar .lrc when it directly contains YRC / Enhanced LRC / verbatim format
+        if (!lrcRaw.isNullOrBlank() && LrcParser.looksLikeVerbatim(lrcRaw)) {
+            val parsedLrcVerbatim = LrcParser.parse(
+                rawLrc = lrcRaw,
+                rawTranslation = explicitTransRaw
+            )
+            if (!parsedLrcVerbatim.isEmpty) return parsedLrcVerbatim
+        }
+
+        // 5. Embedded lyrics inside audio tags (supports File & ContentResolver URI fallback)
+        val embeddedResult = runCatching { readEmbeddedLyrics(audioFile, track.contentUri) }
+            .onFailure { CairnLogger.d("LyricsLoader", "Embedded lyric read failed", it) }
+            .getOrNull()
+        val parsedEmbedded = if (embeddedResult != null && !embeddedResult.isEmpty) {
+            LrcParser.parse(
+                rawLrc = embeddedResult.lrc,
+                rawTranslation = embeddedResult.translation ?: effectiveTransRaw,
+                rawVerbatim = embeddedResult.verbatim
+            )
+        } else {
+            ParsedLyrics()
+        }
+        if (parsedEmbedded.isVerbatim) {
+            return parsedEmbedded
+        }
+
+        // 6. Standard sidecar .lrc file
+        if (!lrcRaw.isNullOrBlank()) {
+            val parsedLrc = LrcParser.parse(
+                rawLrc = lrcRaw,
+                rawTranslation = explicitTransRaw
+            )
+            if (!parsedLrc.isEmpty) return parsedLrc
+        }
+
+        // 7. Embedded non-verbatim lyrics fallback
         if (!parsedEmbedded.isEmpty) return parsedEmbedded
 
-        // 4. If downloaded from Cairn online source, check paired online lyrics (no-op in store flavor)
+        // 8. If downloaded from Cairn online source, check paired online lyrics (no-op in store flavor)
         val marker = CairnOnlineMarker.parseExtraJson(track.extraJson)
-            ?: runCatching { CairnTrackMetadataTag.readCairnMarker(audioFile) }.getOrNull()
+            ?: audioFile?.takeIf { it.isFile && it.canRead() }?.let {
+                runCatching { CairnTrackMetadataTag.readCairnMarker(it) }.getOrNull()
+            }
         if (marker != null && marker.platform.isNotEmpty() && marker.sourceId.isNotEmpty()) {
             val pairedTrack = Track(
                 id = marker.trackId,
@@ -86,12 +155,144 @@ class LyricsLoader(
     }
 
     private suspend fun loadPluginLyrics(track: Track): ParsedLyrics {
-        val result = runCatching { onlineSourceEngine.getLyrics(track) }.getOrNull()
+        val result = runCatching { onlineSourceEngine.getLyrics(track) }
+            .onFailure { CairnLogger.w("LyricsLoader", "Online lyric fetch failed for ${track.id}", it) }
+            .getOrNull()
         return LrcParser.parse(
             rawLrc = result?.lrc,
             rawTranslation = result?.tlyric,
             rawVerbatim = result?.verbatim
         )
+    }
+
+    private fun collectDirectSidecars(
+        parent: File?,
+        baseName: String,
+        out: MutableMap<String, ByteArray>
+    ) {
+        if (parent == null) return
+        for (ext in ALL_SIDECAR_EXTENSIONS) {
+            val sidecar = File(parent, "$baseName.$ext")
+            if (sidecar.isFile && sidecar.canRead() && sidecar.length() in 1..MAX_LRC_BYTES) {
+                runCatching { sidecar.readBytes() }.getOrNull()?.let { out[ext] = it }
+            }
+        }
+        // Case-insensitive pass for filesystems where Song.YRC / Song.LRC differs in case
+        if (parent.isDirectory && parent.canRead()) {
+            val lowerBase = baseName.lowercase(Locale.US)
+            parent.listFiles()?.forEach { file ->
+                if (!file.isFile || !file.canRead() || file.length() !in 1..MAX_LRC_BYTES) return@forEach
+                val lowerName = file.name.lowercase(Locale.US)
+                for (ext in ALL_SIDECAR_EXTENSIONS) {
+                    if (!out.containsKey(ext) && lowerName == "$lowerBase.$ext") {
+                        runCatching { file.readBytes() }.getOrNull()?.let { out[ext] = it }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun collectMediaStoreSidecars(
+        parentPath: String?,
+        baseName: String,
+        out: MutableMap<String, ByteArray>
+    ) {
+        val appContext = context ?: return
+        val collection = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL)
+        } else {
+            MediaStore.Files.getContentUri("external")
+        }
+        val projection = arrayOf(
+            MediaStore.Files.FileColumns._ID,
+            MediaStore.Files.FileColumns.DISPLAY_NAME,
+            @Suppress("DEPRECATION")
+            MediaStore.Files.FileColumns.DATA,
+            MediaStore.Files.FileColumns.SIZE
+        )
+        val selection = "${MediaStore.Files.FileColumns.DISPLAY_NAME} LIKE ?"
+        val args = arrayOf("$baseName.%")
+        val lowerBase = baseName.lowercase(Locale.US)
+        val normalizedParent = parentPath?.replace('\\', '/')?.trimEnd('/')
+
+        runCatching {
+            appContext.contentResolver.query(collection, projection, selection, args, null)?.use { cursor ->
+                val idCol = cursor.getColumnIndex(MediaStore.Files.FileColumns._ID)
+                val nameCol = cursor.getColumnIndex(MediaStore.Files.FileColumns.DISPLAY_NAME)
+                @Suppress("DEPRECATION")
+                val dataCol = cursor.getColumnIndex(MediaStore.Files.FileColumns.DATA)
+                val sizeCol = cursor.getColumnIndex(MediaStore.Files.FileColumns.SIZE)
+                while (cursor.moveToNext()) {
+                    val name = if (nameCol >= 0) cursor.getString(nameCol) else null
+                    if (name.isNullOrBlank()) continue
+                    val lowerName = name.lowercase(Locale.US)
+                    val matchedExt = ALL_SIDECAR_EXTENSIONS.firstOrNull { lowerName == "$lowerBase.$it" }
+                        ?: continue
+                    if (out.containsKey(matchedExt)) continue
+                    val size = if (sizeCol >= 0 && !cursor.isNull(sizeCol)) cursor.getLong(sizeCol) else 1L
+                    if (size !in 1..MAX_LRC_BYTES) continue
+
+                    val dataPath = if (dataCol >= 0) cursor.getString(dataCol) else null
+                    if (normalizedParent != null && !dataPath.isNullOrBlank()) {
+                        val entryParent = File(dataPath).parent?.replace('\\', '/')?.trimEnd('/')
+                        if (entryParent != null && !entryParent.equals(normalizedParent, ignoreCase = true)) {
+                            continue
+                        }
+                    }
+
+                    val id = if (idCol >= 0) cursor.getLong(idCol) else -1L
+                    if (id < 0L) continue
+                    val uri = ContentUris.withAppendedId(collection, id)
+                    readUriCapped(appContext, uri, MAX_LRC_BYTES)?.let { bytes ->
+                        if (bytes.isNotEmpty()) out[matchedExt] = bytes
+                    }
+                }
+            }
+        }
+    }
+
+    private fun readEmbeddedLyrics(audioFile: File?, contentUri: String?): EmbeddedLyricsResult {
+        if (audioFile != null && audioFile.isFile && audioFile.canRead()) {
+            val direct = EmbeddedLyricsReader.read(audioFile)
+            if (!direct.isEmpty) return direct
+        }
+        val appContext = context ?: return EmbeddedLyricsResult()
+        if (contentUri.isNullOrBlank()) return EmbeddedLyricsResult()
+        val parsedUri = runCatching { Uri.parse(contentUri) }.getOrNull() ?: return EmbeddedLyricsResult()
+        appContext.contentResolver.openFileDescriptor(parsedUri, "r")?.use { pfd ->
+            FileInputStream(pfd.fileDescriptor).use { fis ->
+                return FileChannelSource(fis.channel, pfd).use { source ->
+                    EmbeddedLyricsReader.read(source)
+                }
+            }
+        }
+        return EmbeddedLyricsResult()
+    }
+
+    private fun decodeSidecarText(ext: String, bytes: ByteArray): String {
+        return if (ext == "krc") {
+            LrcParser.decodeKrcBytes(bytes) ?: readTextWithCharsetDetection(bytes)
+        } else {
+            readTextWithCharsetDetection(bytes)
+        }
+    }
+
+    private fun readUriCapped(context: Context, uri: Uri, maxBytes: Int): ByteArray? {
+        return runCatching {
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                val buf = ByteArray(8192)
+                val out = ByteArrayOutputStream()
+                var total = 0
+                while (true) {
+                    val read = input.read(buf)
+                    if (read <= 0) break
+                    total += read
+                    if (total > maxBytes) return null
+                    out.write(buf, 0, read)
+                }
+                out.toByteArray()
+            }
+        }.getOrNull()
     }
 
     private fun readTextWithCharsetDetection(bytes: ByteArray): String {
@@ -113,164 +314,12 @@ class LyricsLoader(
         return runCatching { String(bytes, Charset.forName("GB18030")) }.getOrDefault(utf8)
     }
 
-    /**
-     * Lightweight reader for embedded ID3v2 USLT (MP3) and FLAC Vorbis Comments (LYRICS/UNSYNCEDLYRICS).
-     * Reads only metadata headers without loading the full audio file into memory.
-     */
-    private fun readEmbeddedLyrics(file: File): String? {
-        RandomAccessFile(file, "r").use { raf ->
-            if (raf.length() < 16) return null
-            val magic = ByteArray(4)
-            raf.readFully(magic)
-            val magicStr = String(magic, StandardCharsets.US_ASCII)
-            return when {
-                magicStr.startsWith("ID3") -> readId3v2Uslt(raf)
-                magicStr == "fLaC" -> readFlacVorbisLyrics(raf)
-                else -> null
-            }
-        }
-    }
-
-    private fun readId3v2Uslt(raf: RandomAccessFile): String? {
-        raf.seek(3)
-        val versionMajor = raf.readUnsignedByte()
-        raf.readUnsignedByte() // revision
-        val flags = raf.readUnsignedByte()
-        val tagSize = readSyncSafeInt(raf)
-        if (tagSize <= 0 || tagSize > MAX_TAG_HEADER_BYTES) return null
-
-        // Skip extended header if present
-        if ((flags and 0x40) != 0) {
-            val extSize = if (versionMajor >= 4) readSyncSafeInt(raf) else raf.readInt()
-            if (extSize > 0) raf.skipBytes(extSize - 4)
-        }
-
-        val endPos = 10L + tagSize
-        while (raf.filePointer + 10 <= endPos && raf.filePointer + 10 <= raf.length()) {
-            val frameIdBytes = ByteArray(4)
-            raf.readFully(frameIdBytes)
-            if (frameIdBytes[0].toInt() == 0) break // padding
-            val frameId = String(frameIdBytes, StandardCharsets.US_ASCII)
-            val frameSize = if (versionMajor >= 4) readSyncSafeInt(raf) else raf.readInt()
-            raf.skipBytes(2) // frame flags
-
-            if (frameSize <= 0 || raf.filePointer + frameSize > endPos) break
-
-            if (frameId == "USLT" && frameSize > 4 && frameSize <= MAX_LRC_BYTES) {
-                val payload = ByteArray(frameSize)
-                raf.readFully(payload)
-                return decodeUsltPayload(payload)
-            } else {
-                raf.seek(raf.filePointer + frameSize)
-            }
-        }
-        return null
-    }
-
-    private fun decodeUsltPayload(payload: ByteArray): String? {
-        val encoding = payload[0].toInt() and 0xFF
-        // Skip encoding(1) + language(3) = 4 bytes, then skip null-terminated content descriptor
-        var offset = 4
-        if (offset >= payload.size) return null
-
-        val charset: Charset = when (encoding) {
-            0 -> StandardCharsets.ISO_8859_1
-            1 -> StandardCharsets.UTF_16
-            2 -> StandardCharsets.UTF_16BE
-            3 -> StandardCharsets.UTF_8
-            else -> StandardCharsets.UTF_8
-        }
-
-        if (encoding == 1 || encoding == 2) {
-            while (offset + 1 < payload.size) {
-                if (payload[offset].toInt() == 0 && payload[offset + 1].toInt() == 0) {
-                    offset += 2
-                    break
-                }
-                offset += 2
-            }
-        } else {
-            while (offset < payload.size) {
-                if (payload[offset].toInt() == 0) {
-                    offset += 1
-                    break
-                }
-                offset += 1
-            }
-        }
-
-        if (offset >= payload.size) return null
-        return String(payload, offset, payload.size - offset, charset).trim().takeIf { it.isNotEmpty() }
-    }
-
-    private fun readFlacVorbisLyrics(raf: RandomAccessFile): String? {
-        raf.seek(4)
-        while (raf.filePointer + 4 <= raf.length()) {
-            val header = raf.readUnsignedByte()
-            val isLast = (header and 0x80) != 0
-            val blockType = header and 0x7F
-            val length = (raf.readUnsignedByte() shl 16) or
-                (raf.readUnsignedByte() shl 8) or
-                raf.readUnsignedByte()
-
-            if (blockType == 4 && length in 8..MAX_TAG_HEADER_BYTES) {
-                val data = ByteArray(length)
-                raf.readFully(data)
-                return parseVorbisCommentLyrics(data)
-            } else {
-                raf.seek(raf.filePointer + length)
-            }
-            if (isLast) break
-        }
-        return null
-    }
-
-    private fun parseVorbisCommentLyrics(data: ByteArray): String? {
-        var pos = 0
-        fun readLittleEndianInt(): Int {
-            if (pos + 4 > data.size) return -1
-            val v = (data[pos].toInt() and 0xFF) or
-                ((data[pos + 1].toInt() and 0xFF) shl 8) or
-                ((data[pos + 2].toInt() and 0xFF) shl 16) or
-                ((data[pos + 3].toInt() and 0xFF) shl 24)
-            pos += 4
-            return v
-        }
-
-        val vendorLen = readLittleEndianInt()
-        if (vendorLen < 0 || pos + vendorLen > data.size) return null
-        pos += vendorLen
-
-        val commentCount = readLittleEndianInt()
-        if (commentCount <= 0) return null
-
-        for (i in 0 until commentCount) {
-            val len = readLittleEndianInt()
-            if (len < 0 || pos + len > data.size) break
-            val comment = String(data, pos, len, StandardCharsets.UTF_8)
-            pos += len
-            val eqIndex = comment.indexOf('=')
-            if (eqIndex > 0) {
-                val key = comment.substring(0, eqIndex).uppercase()
-                if (key == "LYRICS" || key == "UNSYNCEDLYRICS" || key == "UNSYNCED LYRICS") {
-                    return comment.substring(eqIndex + 1).trim().takeIf { it.isNotEmpty() }
-                }
-            }
-        }
-        return null
-    }
-
-    private fun readSyncSafeInt(raf: RandomAccessFile): Int {
-        val b0 = raf.readUnsignedByte()
-        val b1 = raf.readUnsignedByte()
-        val b2 = raf.readUnsignedByte()
-        val b3 = raf.readUnsignedByte()
-        return ((b0 and 0x7F) shl 21) or ((b1 and 0x7F) shl 14) or ((b2 and 0x7F) shl 7) or (b3 and 0x7F)
-    }
-
     companion object {
         private const val MAX_LRC_BYTES = 512 * 1024 // 512KB safety cap
-        private const val MAX_TAG_HEADER_BYTES = 2 * 1024 * 1024 // 2MB safety cap
-        private val VERBATIM_EXTENSIONS = arrayOf("yrc", "qrc", "krc")
+        private val VERBATIM_EXTENSIONS = arrayOf("yrc", "qrc", "krc", "elrc", "lrcx", "ttml")
+        private val VERBATIM_EXTENSION_SET = VERBATIM_EXTENSIONS.toSet()
+        private val ALL_SIDECAR_EXTENSIONS = linkedSetOf(
+            "yrc", "qrc", "krc", "elrc", "lrcx", "ttml", "lrc", "tlyric", "trans.lrc"
+        )
     }
 }

@@ -31,6 +31,7 @@ import androidx.interpolator.view.animation.FastOutSlowInInterpolator
 import com.google.android.material.elevation.ElevationOverlayProvider
 import com.litho.cairn.R
 import com.litho.cairn.artwork.CoverColorExtractor
+import com.litho.cairn.diagnostics.CairnLogger
 import com.litho.cairn.ui.common.CairnMotion
 import java.lang.ref.WeakReference
 import java.util.WeakHashMap
@@ -81,6 +82,9 @@ object CairnTheme {
         private set
     private var coverSeed: Int? = null
     private var coverRequest = 0
+    private var coverTransitionsDeferred = false
+    private var hasPendingCoverSeed = false
+    private var pendingCoverSeed: Int? = null
 
     private val hosts = WeakHashMap<Activity, ViewTreeObserver.OnPreDrawListener>()
     private var resumed: WeakReference<Activity>? = null
@@ -209,6 +213,7 @@ object CairnTheme {
 
     fun setSource(activity: Activity?, originX: Float, originY: Float, newSource: Source) {
         val target = if (newSource == Source.SYSTEM && !isSystemSourceAvailable) Source.BRAND else newSource
+        CairnLogger.i("CairnTheme", "Theme source changed to $target")
         update(activity, originX, originY, Transition.REVEAL) {
             source = target
             prefs.edit().putInt(KEY_SOURCE, target.code).apply()
@@ -224,6 +229,7 @@ object CairnTheme {
     }
 
     fun setCoverEnabled(activity: Activity?, originX: Float, originY: Float, enabled: Boolean) {
+        CairnLogger.i("CairnTheme", "Cover-driven theme enabled=$enabled")
         update(activity, originX, originY, Transition.REVEAL) {
             coverEnabled = enabled
             prefs.edit().putBoolean(KEY_COVER_ENABLED, enabled).apply()
@@ -238,12 +244,39 @@ object CairnTheme {
             return
         }
         worker.execute {
-            val seed = CoverColorExtractor.extractAccentColor(bitmap, COVER_FALLBACK)
+            val seed = runCatching {
+                CoverColorExtractor.extractAccentColor(bitmap, COVER_FALLBACK)
+            }.onFailure {
+                CairnLogger.w("CairnTheme", "Cover color extraction failed", it)
+            }.getOrDefault(COVER_FALLBACK)
             main.post { if (request == coverRequest) applyCoverSeed(seed) }
         }
     }
 
+    /** Defers cover-driven theme transitions while an interactive cover swipe is active. */
+    fun setCoverTransitionsDeferred(deferred: Boolean) {
+        if (coverTransitionsDeferred == deferred) return
+        coverTransitionsDeferred = deferred
+        if (!deferred && hasPendingCoverSeed) {
+            val seed = pendingCoverSeed
+            pendingCoverSeed = null
+            hasPendingCoverSeed = false
+            applyCoverSeed(seed)
+        }
+    }
+
     private fun applyCoverSeed(seed: Int?) {
+        if (coverTransitionsDeferred) {
+            if (!coverEnabled) {
+                coverSeed = seed
+                pendingCoverSeed = null
+                hasPendingCoverSeed = false
+            } else {
+                pendingCoverSeed = seed
+                hasPendingCoverSeed = true
+            }
+            return
+        }
         if (coverSeed == seed) return
         if (!coverEnabled) {
             coverSeed = seed
@@ -339,9 +372,14 @@ object CairnTheme {
     }
 
     private fun removeOverlays(decor: ViewGroup) {
-        for (i in decor.childCount - 1 downTo 0) {
+        val overlays = ArrayList<ThemeOverlay>(2)
+        for (i in 0 until decor.childCount) {
             val child = decor.getChildAt(i)
-            if (child is ThemeOverlay) decor.removeViewAt(i)
+            if (child is ThemeOverlay) overlays.add(child)
+        }
+        for (overlay in overlays) {
+            overlay.cancelAnimationOnly()
+            decor.removeView(overlay)
         }
     }
 
@@ -376,6 +414,8 @@ object CairnTheme {
         private var radius = 0f
         private var fade = 1f
         private var animator: ValueAnimator? = null
+        private var dismissed = false
+        private var detaching = false
 
         init {
             setTag(R.id.cairn_theme_skip, true)
@@ -420,21 +460,33 @@ object CairnTheme {
             animator.start()
         }
 
+        fun cancelAnimationOnly() {
+            dismissed = true
+            val anim = animator
+            animator = null
+            // Strip listeners before cancelling so onAnimationEnd never re-enters dismiss()/removeView().
+            anim?.removeAllListeners()
+            anim?.cancel()
+        }
+
         private fun dismiss() {
+            if (dismissed || detaching) return
+            dismissed = true
             animator = null
             (parent as? ViewGroup)?.removeView(this)
         }
 
         override fun onDraw(canvas: Canvas) {
+            if (snapshot.isRecycled) return
             bitmapPaint.alpha = (fade * 255).toInt().coerceIn(0, 255)
             canvas.drawBitmap(snapshot, 0f, 0f, bitmapPaint)
             if (radius > 0f) canvas.drawCircle(centerX, centerY, radius, clearPaint)
         }
 
         override fun onDetachedFromWindow() {
+            detaching = true
             super.onDetachedFromWindow()
-            animator?.cancel()
-            animator = null
+            cancelAnimationOnly()
             if (!snapshot.isRecycled) snapshot.recycle()
         }
 

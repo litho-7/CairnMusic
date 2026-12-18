@@ -4,6 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.math.sqrt
 
 class PaletteGeneratorTest {
 
@@ -101,6 +102,31 @@ class PaletteGeneratorTest {
             assertNotEquals("Dark ambientTop should differ from background for ${hex(seed)}", dark[Role.BACKGROUND], dark.ambientTop)
             assertTrue("Dark palette should be marked tinted for ${hex(seed)}", dark.isTinted)
         }
+    }
+
+    @Test
+    fun lightModeSurfacesStayHarmonizedAndDistinct() {
+        for (seed in chromaticSeeds + neutralSeeds) {
+            val light = PaletteGenerator.generate(lightBase, seed, night = false)
+            val label = "light seed=${hex(seed)}"
+
+            assertNotEquals("Light surface must stay distinct from background ($label)", light[Role.SURFACE], light[Role.BACKGROUND])
+            assertTrue("Surface/background deltaE <= 2.5 ($label)", deltaE(light[Role.SURFACE], light[Role.BACKGROUND]) <= 2.5)
+            assertTrue("Surface/ambientTop deltaE <= 4.0 ($label)", deltaE(light[Role.SURFACE], light.ambientTop) <= 4.0)
+            assertTrue("Surface/miniSurface deltaE <= 3.5 ($label)", deltaE(light[Role.SURFACE], light.miniSurface) <= 3.5)
+            assertTrue("Primary/secondary deltaE >= 18.0 ($label)", deltaE(light[Role.PRIMARY], light[Role.SECONDARY]) >= 18.0)
+        }
+    }
+
+    private fun deltaE(c1: Int, c2: Int): Double {
+        val lab1 = DoubleArray(3)
+        val lab2 = DoubleArray(3)
+        CairnColorMath.colorToLab(c1, lab1)
+        CairnColorMath.colorToLab(c2, lab2)
+        val dl = lab1[0] - lab2[0]
+        val da = lab1[1] - lab2[1]
+        val db = lab1[2] - lab2[2]
+        return sqrt(dl * dl + da * da + db * db)
     }
 
     private fun verifyPalette(p: CairnPalette, night: Boolean, seed: Int) {

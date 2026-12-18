@@ -65,13 +65,13 @@ object CoverColorExtractor {
     }
 
     /**
-     * Builds a subtle vertical gradient over [baseBackgroundColor] so MD2 text contrast stays >= 4.5:1.
+     * Computes top/mid/bottom gradient colors over [baseBackgroundColor] so MD2 text contrast stays >= 4.5:1.
      */
-    fun createAmbientBackground(
+    fun computeAmbientGradientColors(
         @ColorInt accentColor: Int,
         @ColorInt baseBackgroundColor: Int,
         isNightMode: Boolean
-    ): GradientDrawable {
+    ): IntArray {
         val hsv = FloatArray(3)
         Color.colorToHSV(accentColor, hsv)
         if (isNightMode) {
@@ -84,10 +84,20 @@ object CoverColorExtractor {
         val tunedAccent = Color.HSVToColor(hsv)
         val topTint = ColorUtils.blendARGB(baseBackgroundColor, tunedAccent, if (isNightMode) 0.42f else 0.22f)
         val midTint = ColorUtils.blendARGB(baseBackgroundColor, tunedAccent, if (isNightMode) 0.16f else 0.08f)
+        return intArrayOf(topTint, midTint, baseBackgroundColor)
+    }
 
+    /**
+     * Builds a subtle vertical gradient over [baseBackgroundColor] so MD2 text contrast stays >= 4.5:1.
+     */
+    fun createAmbientBackground(
+        @ColorInt accentColor: Int,
+        @ColorInt baseBackgroundColor: Int,
+        isNightMode: Boolean
+    ): GradientDrawable {
         return GradientDrawable(
             GradientDrawable.Orientation.TOP_BOTTOM,
-            intArrayOf(topTint, midTint, baseBackgroundColor)
+            computeAmbientGradientColors(accentColor, baseBackgroundColor, isNightMode)
         )
     }
 }

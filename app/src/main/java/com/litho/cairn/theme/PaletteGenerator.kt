@@ -38,47 +38,47 @@ object PaletteGenerator {
         val background = if (isNeutral) {
             base[Role.BACKGROUND]
         } else {
-            ensureContrast(tone(97.6, min(chroma * 0.11, 5.2), hue), textChecks, 4.5, lighter = true)
+            ensureContrast(tone(98.1, min(chroma * 0.075, 3.4), hue), textChecks, 4.5, lighter = true)
         }
         val surface = if (isNeutral) {
             base[Role.SURFACE]
         } else {
-            ensureContrast(tone(99.1, min(chroma * 0.05, 2.2), hue), textChecks, 4.5, lighter = true)
+            ensureContrast(tone(99.0, min(chroma * 0.065, 3.0), hue), textChecks, 4.5, lighter = true)
         }
         val surfaceElevated = if (isNeutral) {
             base[Role.SURFACE_ELEVATED]
         } else {
-            ensureContrast(tone(94.5, min(chroma * 0.15, 7.2), hue), textChecks, 4.5, lighter = true)
+            ensureContrast(tone(95.6, min(chroma * 0.11, 5.0), hue), textChecks, 4.5, lighter = true)
         }
         val divider = if (isNeutral) {
             base[Role.DIVIDER]
         } else {
-            tone(89.5, min(chroma * 0.14, 6.2), hue)
+            tone(90.6, min(chroma * 0.10, 4.6), hue)
         }
 
         val surfaces = intArrayOf(background, surface, surfaceElevated)
 
-        val primary = ensureContrast(tone(26.0, min(chroma * 0.55, 38.0), hue + HUE_SHIFT), surfaces, 7.0, lighter = false)
-        val primaryVariant = tone(max(lightness(primary) - 8.0, 8.0), min(chroma * 0.5, 34.0), hue + HUE_SHIFT)
+        val primary = ensureContrast(tone(34.5, min(chroma * 0.72, 46.0), hue), surfaces, 7.0, lighter = false)
+        val primaryVariant = tone(max(lightness(primary) - 8.0, 8.0), min(chroma * 0.65, 42.0), hue)
 
         // Secondary must keep >= 3:1 against its white "on" color (FAB icons, filled buttons).
-        var secondary = tone(58.0, min(chroma, 64.0), hue)
+        var secondary = tone(56.0, min(chroma, 62.0), hue)
         secondary = ensureContrast(secondary, intArrayOf(WHITE), 3.0, lighter = false)
         val secondaryText = ensureContrast(
-            tone(44.0, min(chroma, 58.0), hue), surfaces, 4.5, lighter = false
+            tone(44.0, min(chroma, 56.0), hue), surfaces, 4.5, lighter = false
         )
 
         val badgeBg = tone(94.0, min(chroma * 0.4, 14.0), hue)
         val badgeText = ensureContrast(tone(34.0, min(chroma, 40.0), hue), intArrayOf(badgeBg), 4.5, lighter = false)
 
         val rawAmbientTop = if (isNeutral) {
-            CairnColorMath.blend(background, tone(88.0, 4.0, hue), 0.20f)
+            CairnColorMath.blend(background, tone(94.5, 0.0, hue), 0.18f)
         } else {
-            CairnColorMath.blend(background, tone(86.0, min(chroma * 0.42, 22.0), hue), 0.26f)
+            CairnColorMath.blend(background, tone(94.4, min(chroma * 0.20, 9.5), hue), 0.22f)
         }
         val ambientTop = ensureReadableWash(rawAmbientTop, background, textSecondary, 4.5)
         val miniSurface = ensureReadableWash(
-            CairnColorMath.blend(surface, secondary, 0.08f),
+            CairnColorMath.blend(surface, secondary, 0.035f),
             surface,
             textSecondary,
             4.5

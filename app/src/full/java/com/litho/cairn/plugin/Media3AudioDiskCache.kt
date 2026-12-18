@@ -1,7 +1,6 @@
 package com.litho.cairn.plugin
 
 import android.content.Context
-import android.util.Log
 import androidx.annotation.OptIn
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.database.StandaloneDatabaseProvider
@@ -11,6 +10,7 @@ import androidx.media3.datasource.cache.ContentMetadata
 import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
 import androidx.media3.datasource.cache.SimpleCache
 import com.litho.cairn.data.model.Track
+import com.litho.cairn.diagnostics.CairnLogger
 import com.litho.cairn.flavor.AudioDiskCache
 import com.litho.cairn.flavor.OnlineSourceEngine
 import java.io.File
@@ -47,7 +47,7 @@ class Media3AudioDiskCache(
         qualityProvider: () -> String
     ): DataSource.Factory {
         val cache = runCatching { getOrCreateCache() }
-            .onFailure { Log.w(TAG, "Audio disk cache init failed; falling back to direct stream", it) }
+            .onFailure { CairnLogger.w(TAG, "Audio disk cache init failed; falling back to direct stream", it) }
             .getOrNull() ?: return upstreamFactory
 
         return CacheDataSource.Factory()
@@ -80,7 +80,7 @@ class Media3AudioDiskCache(
         runCatching {
             getOrCreateCache().removeResource(key)
         }.onFailure {
-            Log.w(TAG, "Failed to remove audio cache resource: $key", it)
+            CairnLogger.w(TAG, "Failed to remove audio cache resource: $key", it)
         }
     }
 

@@ -7,6 +7,7 @@ import com.litho.cairn.data.local.LocalMediaScanner
 import com.litho.cairn.data.repository.MusicRepository
 import com.litho.cairn.flavor.FlavorCapabilities
 import com.litho.cairn.flavor.FlavorCapabilitiesProvider
+import com.litho.cairn.lyrics.LocalLyricStorage
 import com.litho.cairn.lyrics.LyricsLoader
 import com.litho.cairn.lyrics.StatusBarLyricController
 import com.litho.cairn.player.AudioWaveformBus
@@ -33,8 +34,12 @@ class CairnServiceLocator private constructor(private val appContext: Context) {
         ArtworkLoader(appContext, flavorCapabilities.remoteArtworkFetcher)
     }
 
+    val localLyricStorage: LocalLyricStorage by lazy {
+        LocalLyricStorage(appContext)
+    }
+
     val lyricsLoader: LyricsLoader by lazy {
-        LyricsLoader(flavorCapabilities.onlineSourceEngine)
+        LyricsLoader(flavorCapabilities.onlineSourceEngine, appContext, localLyricStorage)
     }
 
     val statusBarLyricController: StatusBarLyricController by lazy {
@@ -67,6 +72,8 @@ class CairnServiceLocator private constructor(private val appContext: Context) {
     companion object {
         @Volatile
         private var instance: CairnServiceLocator? = null
+
+        fun peekIfInitialized(): CairnServiceLocator? = instance
 
         fun get(context: Context): CairnServiceLocator {
             return instance ?: synchronized(this) {

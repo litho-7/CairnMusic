@@ -12,6 +12,18 @@
     android:paddingHorizontal="24dp"
     android:paddingVertical="12dp">
 
+    <TextView
+        android:id="@+id/lyricSpeaker"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginBottom="4dp"
+        android:fontFamily="sans-serif-medium"
+        android:gravity="start"
+        android:lineSpacingMultiplier="1.15"
+        android:textAppearance="?attr/textAppearanceCaption"
+        android:textColor="@color/cairn_text_secondary"
+        android:visibility="gone" />
+
     <com.litho.cairn.ui.player.VerbatimLyricTextView
         android:id="@+id/lyricText"
         android:layout_width="match_parent"

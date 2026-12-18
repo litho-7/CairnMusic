@@ -11,6 +11,7 @@ import com.litho.cairn.data.model.Playlist
 import com.litho.cairn.data.model.PluginLyricResult
 import com.litho.cairn.data.model.Track
 import com.litho.cairn.data.model.TrackSourceType
+import com.litho.cairn.diagnostics.CairnLogger
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -36,6 +37,7 @@ class CairnDatabaseHelper(context: Context) : SQLiteOpenHelper(
     }
 
     override fun onCreate(db: SQLiteDatabase) {
+        CairnLogger.i("CairnDatabaseHelper", "Creating SQLite schema v$DB_VERSION")
         db.execSQL(
             """
             CREATE TABLE tracks (
@@ -145,6 +147,7 @@ class CairnDatabaseHelper(context: Context) : SQLiteOpenHelper(
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        CairnLogger.i("CairnDatabaseHelper", "Upgrading SQLite schema from v$oldVersion to v$newVersion")
         if (oldVersion < 2) {
             runCatching {
                 db.execSQL("ALTER TABLE plugins ADD COLUMN user_variables_json TEXT NOT NULL DEFAULT ''")

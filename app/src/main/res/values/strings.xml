@@ -29,7 +29,7 @@
     <string name="title_queue">当前播放队列</string>
     <string name="not_playing">未在播放</string>
     <string name="tap_to_pick_music">选择一首歌曲开始播放</string>
-    <string name="no_lyrics">暂无歌词\n支持同目录 .lrc 或内嵌歌词</string>
+    <string name="no_lyrics">暂无歌词\n支持同目录 .yrc / .lrc、内嵌歌词或在菜单导入</string>
     <string name="empty_local_library">尚未发现本地音频\n点击右上角扫描或授予音频读取权限</string>
     <string name="empty_playlists">暂无自定义歌单</string>
     <string name="empty_plugins">尚未导入 LX 2.0 音源\n支持从汇总仓库 URL、直链 .js 或本地 .js 文件导入</string>
@@ -89,4 +89,46 @@
     <string name="title_audio_device">播放设备与音量</string>
     <string name="title_track_info">歌曲信息</string>
     <string name="title_select_quality">选择播放音质</string>
+
+    <string name="crash_page_title">应用发生异常崩溃</string>
+    <string name="crash_page_title_history">最近崩溃报告</string>
+    <string name="crash_overview_heading">Cairn 意外停止运行</string>
+    <string name="crash_overview_desc">很抱歉给您带来不便。应用已自动记录本次异常的崩溃原因、运行日志与设备环境，您可以导出诊断包用于问题反馈与排查。</string>
+    <string name="crash_section_cause">崩溃原因与堆栈</string>
+    <string name="crash_section_logs">软件日志与诊断信息</string>
+    <string name="crash_label_time">发生时间</string>
+    <string name="crash_label_exception">异常类型</string>
+    <string name="crash_label_thread">异常线程</string>
+    <string name="crash_label_app">应用版本</string>
+    <string name="crash_label_root_cause">根本原因</string>
+    <string name="crash_expand_stack">展开完整堆栈</string>
+    <string name="crash_collapse_stack">收起堆栈</string>
+    <string name="crash_copy_stack">复制堆栈</string>
+    <string name="crash_tab_logs">运行日志</string>
+    <string name="crash_tab_breadcrumbs">操作轨迹</string>
+    <string name="crash_tab_env">设备与环境</string>
+    <string name="crash_zip_hint">导出的 ZIP 诊断包包含崩溃总结、完整堆栈、线程信息、运行日志、操作轨迹与设备环境，便于反馈与定位问题。</string>
+    <string name="crash_action_export_zip">导出 ZIP</string>
+    <string name="crash_action_share_zip">分享 ZIP</string>
+    <string name="crash_action_copy_summary">复制崩溃总结</string>
+    <string name="crash_action_restart">重启应用</string>
+    <string name="crash_action_exit">退出应用</string>
+    <string name="crash_copied_stack">已复制崩溃堆栈</string>
+    <string name="crash_copied_summary">已复制崩溃总结</string>
+    <string name="crash_export_success">已导出崩溃诊断包 (ZIP)</string>
+    <string name="crash_export_fallback">已保存到应用目录：%1$s</string>
+    <string name="crash_export_failed">导出 ZIP 失败：%1$s</string>
+    <string name="crash_share_chooser">分享 Cairn 诊断包</string>
+    <string name="crash_empty_record">未找到崩溃记录</string>
+
+    <string name="settings_diagnostics_title">运行日志与崩溃诊断</string>
+    <string name="settings_diagnostics_export">导出诊断日志 (ZIP)</string>
+    <string name="settings_diagnostics_share">分享诊断日志 (ZIP)</string>
+    <string name="settings_diagnostics_last_crash">查看最近一次崩溃报告</string>
+    <string name="settings_diagnostics_clear">清理日志与崩溃记录</string>
+    <string name="settings_diagnostics_test_crash">触发测试崩溃（验证错误页）</string>
+    <string name="settings_diagnostics_cleared">已清理软件日志与崩溃记录</string>
+    <string name="settings_diagnostics_export_success">已导出诊断日志 (ZIP)</string>
+    <string name="settings_lyric_folders_title">本地歌词目录授权</string>
+    <string name="settings_lyric_folders_empty">授权音乐文件夹以自动读取 .yrc / .lrc 歌词</string>
 </resources>

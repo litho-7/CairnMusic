@@ -3,7 +3,6 @@ package com.litho.cairn.player
 import android.app.PendingIntent
 import android.content.Intent
 import android.net.Uri
-import android.util.Log
 import androidx.annotation.OptIn
 import androidx.core.net.toUri
 import androidx.media3.common.AudioAttributes
@@ -33,6 +32,7 @@ import com.litho.cairn.MainActivity
 import com.litho.cairn.core.CairnServiceLocator
 import com.litho.cairn.data.model.MusicPlatform
 import com.litho.cairn.data.model.Track
+import com.litho.cairn.diagnostics.CairnLogger
 import com.litho.cairn.flavor.PluginExecutionException
 import com.litho.cairn.lyrics.ParsedLyrics
 import kotlinx.coroutines.CoroutineScope
@@ -66,6 +66,7 @@ class CairnPlaybackService : MediaSessionService() {
     @OptIn(UnstableApi::class)
     override fun onCreate() {
         super.onCreate()
+        CairnLogger.i(TAG, "CairnPlaybackService created")
         val locator = CairnServiceLocator.get(this)
 
         val httpDataSourceFactory = DefaultHttpDataSource.Factory()
@@ -108,8 +109,10 @@ class CairnPlaybackService : MediaSessionService() {
                             }
                         }
                     } catch (io: IOException) {
+                        CairnLogger.w(TAG, "ResolvingDataSource IO error for $trackId", io)
                         throw io
                     } catch (t: Throwable) {
+                        CairnLogger.e(TAG, "ResolvingDataSource failed for $trackId", t)
                         throw IOException(t.message?.takeIf { it.isNotBlank() } ?: "解析播放链接失败", t)
                     } ?: throw IOException(
                         "未获取到「${MusicPlatform.displayName(MusicPlatform.normalizeCode(pluginId))}」的可播放链接"
@@ -177,7 +180,7 @@ class CairnPlaybackService : MediaSessionService() {
             }
 
             override fun onPlayerError(error: PlaybackException) {
-                Log.e(
+                CairnLogger.e(
                     TAG,
                     "ExoPlayer error code=${error.errorCode} track=${player.currentMediaItem?.mediaId}",
                     error
@@ -195,6 +198,7 @@ class CairnPlaybackService : MediaSessionService() {
                 val resumePos = player.currentPosition.coerceAtLeast(0L)
                 val shouldPlay = player.playWhenReady
                 val quality = locator.flavorCapabilities.onlineSourceEngine.getPreferredQuality()
+                CairnLogger.i(TAG, "Retrying expired online stream for ${track.id} at ${resumePos}ms")
                 locator.flavorCapabilities.onlineSourceEngine.invalidateStreamCache(track.id)
                 locator.flavorCapabilities.audioDiskCache?.remove(track.id, quality)
                 player.seekTo(player.currentMediaItemIndex, resumePos)
@@ -257,6 +261,7 @@ class CairnPlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        CairnLogger.i(TAG, "CairnPlaybackService destroyed")
         stopStatusBarLyricTicker(clearNotification = true)
         serviceScope.cancel()
         mediaSession?.run {
@@ -298,7 +303,13 @@ class CairnPlaybackService : MediaSessionService() {
         lyricTickerJob = serviceScope.launch {
             while (isActive && player.isPlaying) {
                 if (locator.statusBarLyricController.isEnabled) {
-                    val active = currentLyrics.getActiveLine(player.currentPosition)?.text
+                    val controllerState = locator.playbackController.state.value
+                    val effectiveLyrics = if (controllerState.currentTrack?.id == currentTrackId && !controllerState.lyrics.isEmpty) {
+                        controllerState.lyrics
+                    } else {
+                        currentLyrics
+                    }
+                    val active = effectiveLyrics.getActiveLine(player.currentPosition)?.text
                     if (!active.isNullOrBlank() && active != lastPublishedLine) {
                         lastPublishedLine = active
                         locator.statusBarLyricController.showLine(active)

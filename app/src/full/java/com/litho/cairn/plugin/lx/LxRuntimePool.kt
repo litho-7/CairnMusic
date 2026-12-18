@@ -1,10 +1,10 @@
 package com.litho.cairn.plugin.lx
 
-import android.util.Log
 import com.dokar.quickjs.QuickJs
 import com.dokar.quickjs.binding.define
 import com.litho.cairn.data.model.InstalledPlugin
 import com.litho.cairn.data.model.LxPlatformSupport
+import com.litho.cairn.diagnostics.CairnLogger
 import com.litho.cairn.plugin.MiniJson
 import com.litho.cairn.plugin.NetworkUrlValidator
 import com.litho.cairn.plugin.PluginCryptoBridge
@@ -278,13 +278,13 @@ class LxRuntimePool(
         val qjs = session.quickJs
         qjs.define("console") {
             function("log") { args ->
-                Log.d(TAG, args.joinToString(" ") { it?.toString().orEmpty() })
+                CairnLogger.d(TAG, args.joinToString(" ") { it?.toString().orEmpty() })
             }
             function("warn") { args ->
-                Log.w(TAG, args.joinToString(" ") { it?.toString().orEmpty() })
+                CairnLogger.w(TAG, args.joinToString(" ") { it?.toString().orEmpty() })
             }
             function("error") { args ->
-                Log.e(TAG, args.joinToString(" ") { it?.toString().orEmpty() })
+                CairnLogger.e(TAG, args.joinToString(" ") { it?.toString().orEmpty() })
             }
         }
 

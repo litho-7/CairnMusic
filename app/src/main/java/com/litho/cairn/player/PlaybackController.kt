@@ -2,16 +2,18 @@ package com.litho.cairn.player
 
 import android.content.ComponentName
 import android.content.Context
-import android.util.Log
 import androidx.core.content.ContextCompat
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.Timeline
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
 import com.litho.cairn.data.model.Track
 import com.litho.cairn.data.repository.MusicRepository
+import com.litho.cairn.diagnostics.CairnLogger
 import com.litho.cairn.flavor.AudioDiskCache
 import com.litho.cairn.flavor.OnlineSourceEngine
 import com.litho.cairn.flavor.PluginExecutionException
@@ -36,6 +38,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 data class PlaybackUiState(
     val currentTrack: Track? = null,
+    val previousTrack: Track? = null,
+    val nextTrack: Track? = null,
     val resolvingTrack: Track? = null,
     val queue: List<Track> = emptyList(),
     val currentIndex: Int = -1,
@@ -76,6 +80,8 @@ class PlaybackController(
     private var resolveJob: Job? = null
     private var sleepTimerJob: Job? = null
     private var loadingLyricsTrackId: String? = null
+    private var cachedQueueTimeline: Timeline? = null
+    private var cachedQueue: List<Track> = emptyList()
 
     private val _sleepTimerMinutesRemaining = MutableStateFlow(0)
     val sleepTimerMinutesRemaining: StateFlow<Int> = _sleepTimerMinutesRemaining.asStateFlow()
@@ -85,29 +91,17 @@ class PlaybackController(
     private val playerListener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) {
             syncStateFromPlayer(player)
+            if (events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION)) {
+                loadLyricsIfNeeded(_state.value.currentTrack)
+            }
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             if (isPlaying) startProgressPolling() else stopProgressPolling()
-            mediaController?.let(::syncStateFromPlayer)
-        }
-
-        override fun onPlaybackStateChanged(playbackState: Int) {
-            mediaController?.let(::syncStateFromPlayer)
-        }
-
-        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
-            mediaController?.let(::syncStateFromPlayer)
-        }
-
-        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-            mediaController?.let(::syncStateFromPlayer)
-            val track = mediaItem?.let(CairnMediaItemMapper::fromMediaItem)
-            loadLyricsIfNeeded(track)
         }
 
         override fun onPlayerError(error: PlaybackException) {
-            Log.e(TAG, "Controller playback error code=${error.errorCode}", error)
+            CairnLogger.e(TAG, "Controller playback error code=${error.errorCode}", error)
             _state.update {
                 it.copy(
                     isPlaying = false,
@@ -131,6 +125,7 @@ class PlaybackController(
                         mediaController = null
                     }
                     controllerFuture = null
+                    cachedQueueTimeline = null
                     stopProgressPolling()
                     _state.update { it.copy(isPlaying = false, isBuffering = false) }
                 }
@@ -152,7 +147,7 @@ class PlaybackController(
                     pendingAction = null
                     action?.invoke(controller)
                 }.onFailure { err ->
-                    Log.w(TAG, "Failed to connect MediaController", err)
+                    CairnLogger.w(TAG, "Failed to connect MediaController", err)
                     _state.update {
                         it.copy(
                             isBuffering = false,
@@ -227,6 +222,7 @@ class PlaybackController(
                 startMediaItems(tracks, safeIndex)
                 onStarted?.invoke()
             } catch (te: TimeoutCancellationException) {
+                CairnLogger.w(TAG, "Stream resolve timed out for ${target.id}", te)
                 _state.update {
                     it.copy(
                         resolvingTrack = null,
@@ -239,6 +235,7 @@ class PlaybackController(
                 }
                 throw ce
             } catch (pe: PluginExecutionException) {
+                CairnLogger.w(TAG, "Plugin execution failed for ${target.id}: ${pe.userMessage}", pe)
                 _state.update {
                     it.copy(
                         resolvingTrack = null,
@@ -246,6 +243,7 @@ class PlaybackController(
                     )
                 }
             } catch (t: Throwable) {
+                CairnLogger.e(TAG, "Stream resolve failed for ${target.id}", t)
                 _state.update {
                     it.copy(
                         resolvingTrack = null,
@@ -259,10 +257,15 @@ class PlaybackController(
 
     private fun startMediaItems(tracks: List<Track>, safeIndex: Int) {
         val target = tracks[safeIndex]
+        val prevOptimistic = if (tracks.size > 1 && safeIndex > 0) tracks[safeIndex - 1] else null
+        val nextOptimistic = if (tracks.size > 1 && safeIndex < tracks.lastIndex) tracks[safeIndex + 1] else null
+        CairnLogger.breadcrumb("PLAYBACK", "Start queue size=${tracks.size} index=$safeIndex source=${target.sourceType}")
         _state.update { prev ->
             val keepLyrics = prev.currentTrack?.id == target.id
             prev.copy(
                 currentTrack = target,
+                previousTrack = prevOptimistic,
+                nextTrack = nextOptimistic,
                 queue = tracks,
                 currentIndex = safeIndex,
                 resolvingTrack = null,
@@ -333,6 +336,7 @@ class PlaybackController(
             if (controller.hasNextMediaItem()) {
                 controller.seekToNextMediaItem()
                 controller.play()
+                syncStateFromPlayer(controller)
             }
         }
     }
@@ -344,6 +348,19 @@ class PlaybackController(
             } else if (controller.hasPreviousMediaItem()) {
                 controller.seekToPreviousMediaItem()
                 controller.play()
+                syncStateFromPlayer(controller)
+            } else {
+                controller.seekTo(0L)
+            }
+        }
+    }
+
+    fun skipToPreviousTrack() {
+        withController { controller ->
+            if (controller.hasPreviousMediaItem()) {
+                controller.seekToPreviousMediaItem()
+                controller.play()
+                syncStateFromPlayer(controller)
             } else {
                 controller.seekTo(0L)
             }
@@ -467,13 +484,37 @@ class PlaybackController(
     }
 
     private fun syncStateFromPlayer(player: Player) {
-        val queue = buildList(player.mediaItemCount) {
-            for (i in 0 until player.mediaItemCount) {
-                add(CairnMediaItemMapper.fromMediaItem(player.getMediaItemAt(i)))
+        val timeline = player.currentTimeline
+        if (timeline !== cachedQueueTimeline || cachedQueue.size != player.mediaItemCount) {
+            cachedQueue = buildList(player.mediaItemCount) {
+                for (i in 0 until player.mediaItemCount) {
+                    add(CairnMediaItemMapper.fromMediaItem(player.getMediaItemAt(i)))
+                }
             }
+            cachedQueueTimeline = timeline
         }
+        val queue = cachedQueue
+        val currentIndex = player.currentMediaItemIndex
         val currentItem = player.currentMediaItem
-        val currentTrack = currentItem?.let(CairnMediaItemMapper::fromMediaItem)
+        val currentTrack = if (currentIndex in queue.indices &&
+            (currentItem == null || queue[currentIndex].id == currentItem.mediaId)
+        ) {
+            queue[currentIndex]
+        } else {
+            currentItem?.let(CairnMediaItemMapper::fromMediaItem)
+        }
+        val prevIndex = player.previousMediaItemIndex
+        val nextIndex = player.nextMediaItemIndex
+        val previousTrack = if (prevIndex != C.INDEX_UNSET && prevIndex != currentIndex && prevIndex in queue.indices) {
+            queue[prevIndex]
+        } else {
+            null
+        }
+        val nextTrack = if (nextIndex != C.INDEX_UNSET && nextIndex != currentIndex && nextIndex in queue.indices) {
+            queue[nextIndex]
+        } else {
+            null
+        }
         val rawDuration = player.duration.takeIf { it > 0L } ?: currentTrack?.durationMs ?: 0L
         val playWhenReady = player.playWhenReady
         val isBuffering = player.playbackState == Player.STATE_BUFFERING && playWhenReady
@@ -485,8 +526,10 @@ class PlaybackController(
             val keepLyrics = prev.currentTrack?.id == currentTrack?.id
             prev.copy(
                 currentTrack = currentTrack,
+                previousTrack = previousTrack,
+                nextTrack = nextTrack,
                 queue = queue,
-                currentIndex = player.currentMediaItemIndex,
+                currentIndex = currentIndex,
                 isPlaying = player.isPlaying,
                 isBuffering = isBuffering,
                 playWhenReady = playWhenReady,
@@ -503,6 +546,24 @@ class PlaybackController(
         val current = _state.value.currentTrack ?: return
         if (_state.value.lyrics.isEmpty) {
             loadLyricsIfNeeded(current)
+        }
+    }
+
+    fun reloadLyrics() {
+        val current = _state.value.currentTrack ?: return
+        lyricLoadJob?.cancel()
+        loadingLyricsTrackId = current.id
+        lyricLoadJob = scope.launch {
+            try {
+                val loaded = lyricsLoader.load(current)
+                if (_state.value.currentTrack?.id == current.id) {
+                    _state.update { it.copy(lyrics = loaded) }
+                }
+            } finally {
+                if (loadingLyricsTrackId == current.id) {
+                    loadingLyricsTrackId = null
+                }
+            }
         }
     }
 

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+    <item
+        android:id="@+id/action_copy_summary"
+        android:title="@string/crash_action_copy_summary"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/action_restart_app"
+        android:title="@string/crash_action_restart"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/action_exit_app"
+        android:title="@string/crash_action_exit"
+        app:showAsAction="never" />
+</menu>

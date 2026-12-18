@@ -1,6 +1,5 @@
 package com.litho.cairn.plugin.metadata
 
-import android.util.Log
 import com.litho.cairn.data.model.MusicPlatform
 import com.litho.cairn.data.model.PluginChart
 import com.litho.cairn.data.model.PluginError
@@ -8,6 +7,7 @@ import com.litho.cairn.data.model.PluginLyricResult
 import com.litho.cairn.data.model.PluginPlaylist
 import com.litho.cairn.data.model.PluginSearchResult
 import com.litho.cairn.data.model.Track
+import com.litho.cairn.diagnostics.CairnLogger
 import com.litho.cairn.plugin.NetworkUrlValidator
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -77,7 +77,7 @@ class NativeMetadataHub(
                     } catch (ce: CancellationException) {
                         throw ce
                     } catch (t: Throwable) {
-                        Log.w(TAG, "Native search failed for ${provider.platformCode}", t)
+                        CairnLogger.w(TAG, "Native search failed for ${provider.platformCode}", t)
                         emptyList<Track>() to PluginError(
                             sourceId = provider.platformCode,
                             sourceName = provider.displayName,
@@ -100,7 +100,7 @@ class NativeMetadataHub(
             ?: return@withContext null
         val provider = providersByCode[platform] ?: return@withContext null
         runCatching { provider.getLyrics(track) }
-            .onFailure { Log.w(TAG, "Native getLyrics failed for ${track.id}", it) }
+            .onFailure { CairnLogger.w(TAG, "Native getLyrics failed for ${track.id}", it) }
             .getOrNull()
     }
 
@@ -114,7 +114,7 @@ class NativeMetadataHub(
             providers.map { provider ->
                 async {
                     runCatching { provider.getCharts() }
-                        .onFailure { Log.w(TAG, "Native getCharts failed for ${provider.platformCode}", it) }
+                        .onFailure { CairnLogger.w(TAG, "Native getCharts failed for ${provider.platformCode}", it) }
                         .getOrDefault(emptyList())
                 }
             }.awaitAll().flatten()
