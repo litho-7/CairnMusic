@@ -59,7 +59,25 @@ class TrackAdapter(
         private val binding: ItemTrackBinding
     ) : RecyclerView.ViewHolder(binding.root) {
 
+        private var boundTrack: Track? = null
+
+        init {
+            binding.root.setOnClickListener {
+                val pos = bindingAdapterPosition
+                if (pos != RecyclerView.NO_POSITION) {
+                    onTrackClick(getItem(pos), pos, binding.trackCover)
+                }
+            }
+            binding.btnTrackCancelResolve.setOnClickListener {
+                onCancelResolving?.invoke()
+            }
+            binding.btnTrackMore.setOnClickListener { view ->
+                boundTrack?.let { onTrackMoreClick(view, it) }
+            }
+        }
+
         fun bind(track: Track) {
+            boundTrack = track
             val ctx = binding.root.context
             val isActive = track.id == activeTrackId
             val isResolving = track.id == resolvingTrackId
@@ -113,19 +131,6 @@ class TrackAdapter(
 
             artworkLoader.loadInto(binding.trackCover, track, sizePx = 128)
             binding.trackCover.alpha = if (CairnMotion.isHeroHidden(binding.trackCover)) 0f else 1f
-
-            binding.root.setOnClickListener {
-                val pos = bindingAdapterPosition
-                if (pos != RecyclerView.NO_POSITION) {
-                    onTrackClick(getItem(pos), pos, binding.trackCover)
-                }
-            }
-            binding.btnTrackCancelResolve.setOnClickListener {
-                onCancelResolving?.invoke()
-            }
-            binding.btnTrackMore.setOnClickListener { view ->
-                onTrackMoreClick(view, track)
-            }
         }
     }
 
@@ -142,5 +147,11 @@ fun formatDurationMs(durationMs: Long): String {
     val totalSeconds = durationMs / 1000L
     val minutes = totalSeconds / 60L
     val seconds = totalSeconds % 60L
-    return "%02d:%02d".format(minutes, seconds)
+    return buildString(5) {
+        if (minutes < 10L) append('0')
+        append(minutes)
+        append(':')
+        if (seconds < 10L) append('0')
+        append(seconds)
+    }
 }

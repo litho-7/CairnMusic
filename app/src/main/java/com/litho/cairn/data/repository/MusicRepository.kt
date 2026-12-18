@@ -203,55 +203,96 @@ class MusicRepository(
         if (_sortOrder.value == order) return
         _sortOrder.value = order
         if (rawLocalTracks.isNotEmpty()) {
-            publishLocalTracks(rawLocalTracks)
+            _localTracks.value = sortTracks(rawLocalTracks, order)
+        }
+    }
+
+    private fun sortTracks(tracks: List<Track>, order: SortOrder): List<Track> {
+        if (tracks.size <= 1) return tracks
+        return when (order) {
+            SortOrder.TITLE_ASC -> tracks.sortedWith { a, b -> a.title.compareTo(b.title, ignoreCase = true) }
+            SortOrder.DATE_ADDED_DESC -> tracks.sortedByDescending { it.dateAddedSec }
+            SortOrder.ARTIST_ASC -> tracks.sortedWith { a, b -> a.artist.compareTo(b.artist, ignoreCase = true) }
+            SortOrder.DURATION_DESC -> tracks.sortedByDescending { it.durationMs }
         }
     }
 
     private fun publishLocalTracks(tracks: List<Track>) {
         rawLocalTracks = tracks
-        val sorted = when (_sortOrder.value) {
-            SortOrder.TITLE_ASC -> tracks.sortedBy { it.title.lowercase() }
-            SortOrder.DATE_ADDED_DESC -> tracks.sortedByDescending { it.dateAddedSec }
-            SortOrder.ARTIST_ASC -> tracks.sortedBy { it.artist.lowercase() }
-            SortOrder.DURATION_DESC -> tracks.sortedByDescending { it.durationMs }
-        }
-        _localTracks.value = sorted
+        _localTracks.value = sortTracks(tracks, _sortOrder.value)
 
-        _albums.value = tracks
-            .groupBy { it.albumId to it.album }
-            .map { (key, items) ->
+        val albumMap = LinkedHashMap<Pair<Long, String>, MutableList<Track>>(tracks.size / 4 + 4)
+        val artistMap = LinkedHashMap<String, MutableList<Track>>(tracks.size / 4 + 4)
+        val folderMap = LinkedHashMap<String, MutableList<Track>>(16)
+
+        for (track in tracks) {
+            albumMap.getOrPut(track.albumId to track.album) { ArrayList(4) }.add(track)
+            artistMap.getOrPut(track.artist) { ArrayList(4) }.add(track)
+            val folderKey = track.folderPath.orEmpty().ifBlank { "内部存储" }
+            folderMap.getOrPut(folderKey) { ArrayList(8) }.add(track)
+        }
+
+        val albumList = ArrayList<AlbumGroup>(albumMap.size)
+        for ((key, items) in albumMap) {
+            var art: String? = null
+            for (item in items) {
+                if (!item.artworkUri.isNullOrBlank()) {
+                    art = item.artworkUri
+                    break
+                }
+            }
+            albumList.add(
                 AlbumGroup(
                     albumId = key.first,
                     name = key.second,
-                    artist = items.firstOrNull()?.artist.orEmpty(),
+                    artist = items[0].artist,
                     trackCount = items.size,
-                    artworkUri = items.firstOrNull { !it.artworkUri.isNullOrBlank() }?.artworkUri
+                    artworkUri = art
                 )
-            }
-            .sortedBy { it.name.lowercase() }
+            )
+        }
+        albumList.sortWith { a, b -> a.name.compareTo(b.name, ignoreCase = true) }
+        _albums.value = albumList
 
-        _artists.value = tracks
-            .groupBy { it.artist }
-            .map { (artist, items) ->
+        val artistList = ArrayList<ArtistGroup>(artistMap.size)
+        for ((artist, items) in artistMap) {
+            val albumCount = if (items.size <= 1) {
+                items.size
+            } else {
+                val distinctAlbums = HashSet<String>(items.size)
+                for (item in items) distinctAlbums.add(item.album)
+                distinctAlbums.size
+            }
+            artistList.add(
                 ArtistGroup(
                     name = artist,
                     trackCount = items.size,
-                    albumCount = items.map { it.album }.distinct().size
+                    albumCount = albumCount
                 )
-            }
-            .sortedBy { it.name.lowercase() }
+            )
+        }
+        artistList.sortWith { a, b -> a.name.compareTo(b.name, ignoreCase = true) }
+        _artists.value = artistList
 
-        _folders.value = tracks
-            .groupBy { it.folderPath.orEmpty().ifBlank { "内部存储" } }
-            .map { (path, items) ->
-                val displayName = File(path).name.ifBlank { path }
+        val folderList = ArrayList<FolderGroup>(folderMap.size)
+        for ((path, items) in folderMap) {
+            val trimmed = path.trimEnd('/', '\\')
+            val slash = maxOf(trimmed.lastIndexOf('/'), trimmed.lastIndexOf('\\'))
+            val displayName = if (slash >= 0 && slash + 1 < trimmed.length) {
+                trimmed.substring(slash + 1)
+            } else {
+                path
+            }.ifBlank { path }
+            folderList.add(
                 FolderGroup(
                     path = path,
                     displayName = displayName,
                     trackCount = items.size
                 )
-            }
-            .sortedBy { it.displayName.lowercase() }
+            )
+        }
+        folderList.sortWith { a, b -> a.displayName.compareTo(b.displayName, ignoreCase = true) }
+        _folders.value = folderList
     }
 
     private companion object {

@@ -103,7 +103,7 @@ class TxMetadataProvider(
             return trimmed.substringAfter(':').trim().takeIf { it.all(Char::isDigit) && it.isNotEmpty() }
         }
         if (trimmed.contains("qq.com", ignoreCase = true)) {
-            val match = Regex("""(?:playlist/|details\?id=|disstid=)(\d+)""").find(trimmed)
+            val match = PLAYLIST_URL_REGEX.find(trimmed)
             if (match != null) return match.groupValues[1]
         }
         return null
@@ -135,6 +135,7 @@ class TxMetadataProvider(
         private const val USER_AGENT =
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
+        private val PLAYLIST_URL_REGEX = Regex("""(?:playlist/|details\?id=|disstid=)(\d+)""")
 
         fun parseSearchResponse(rawJson: String): List<Track> {
             val root = MiniJson.parseObject(rawJson) ?: return emptyList()

@@ -5,8 +5,11 @@ enum class TrackSourceType(val value: Int) {
     PLUGIN(1);
 
     companion object {
-        fun fromValue(value: Int): TrackSourceType =
-            entries.firstOrNull { it.value == value } ?: LOCAL
+        fun fromValue(value: Int): TrackSourceType = when (value) {
+            0 -> LOCAL
+            1 -> PLUGIN
+            else -> LOCAL
+        }
     }
 }
 
@@ -122,8 +125,12 @@ data class Track(
                         continue
                     }
                 }
-                val utf8 = ch.toString().toByteArray(Charsets.UTF_8)
-                out.write(utf8, 0, utf8.size)
+                if (ch.code < 0x80) {
+                    out.write(ch.code)
+                } else {
+                    val utf8 = ch.toString().toByteArray(Charsets.UTF_8)
+                    out.write(utf8, 0, utf8.size)
+                }
                 i++
             }
             return out.toString(Charsets.UTF_8.name())

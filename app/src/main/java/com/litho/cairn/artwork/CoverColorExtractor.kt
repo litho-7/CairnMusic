@@ -17,9 +17,11 @@ object CoverColorExtractor {
         if (bitmap.isRecycled || bitmap.width <= 0 || bitmap.height <= 0) {
             return fallbackColor
         }
+        val width = bitmap.width
+        val height = bitmap.height
         val grid = 16
-        val stepX = (bitmap.width / grid).coerceAtLeast(1)
-        val stepY = (bitmap.height / grid).coerceAtLeast(1)
+        val stepX = (width / grid).coerceAtLeast(1)
+        val stepY = (height / grid).coerceAtLeast(1)
 
         var bestScore = -1f
         var bestColor = fallbackColor
@@ -27,24 +29,26 @@ object CoverColorExtractor {
         var sumG = 0L
         var sumB = 0L
         var count = 0
-        val hsv = FloatArray(3)
+        val rowPixels = IntArray(width)
 
         var y = stepY / 2
-        while (y < bitmap.height) {
+        while (y < height) {
+            bitmap.getPixels(rowPixels, 0, width, 0, y, width, 1)
             var x = stepX / 2
-            while (x < bitmap.width) {
-                val pixel = bitmap.getPixel(x, y)
-                val r = Color.red(pixel)
-                val g = Color.green(pixel)
-                val b = Color.blue(pixel)
+            while (x < width) {
+                val pixel = rowPixels[x]
+                val r = (pixel ushr 16) and 0xFF
+                val g = (pixel ushr 8) and 0xFF
+                val b = pixel and 0xFF
                 sumR += r
                 sumG += g
                 sumB += b
                 count++
 
-                Color.RGBToHSV(r, g, b, hsv)
-                val sat = hsv[1]
-                val value = hsv[2]
+                val maxCh = maxOf(r, maxOf(g, b))
+                val minCh = minOf(r, minOf(g, b))
+                val value = maxCh / 255f
+                val sat = if (maxCh == 0) 0f else (maxCh - minCh) / maxCh.toFloat()
                 // Prefer colorful, mid-luminance pixels; avoid pure black/white glare
                 if (value in 0.14f..0.92f && sat >= 0.16f) {
                     val lumaScore = 1f - kotlin.math.abs(value - 0.52f)

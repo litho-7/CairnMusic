@@ -26,15 +26,28 @@ object LogSanitizer {
 
     fun sanitize(input: String): String {
         if (input.isEmpty()) return input
-        var out = headerRegex.replace(input) { match ->
-            "${match.groupValues[1]}: $REDACTED"
+        val hasColonOrEq = input.indexOf(':') >= 0 || input.indexOf('=') >= 0
+        val hasBearer = input.indexOf("bearer", ignoreCase = true) >= 0
+        if (!hasColonOrEq && !hasBearer) return input
+
+        var out = input
+        if (hasColonOrEq) {
+            out = headerRegex.replace(out) { match ->
+                "${match.groupValues[1]}: $REDACTED"
+            }
         }
-        out = bearerRegex.replace(out, "Bearer $REDACTED")
-        out = queryParamRegex.replace(out) { match ->
-            "${match.groupValues[1]}$REDACTED"
+        if (hasBearer) {
+            out = bearerRegex.replace(out, "Bearer $REDACTED")
         }
-        out = kvSecretRegex.replace(out) { match ->
-            "${match.groupValues[1]}=$REDACTED"
+        if (input.indexOf('=') >= 0) {
+            if (input.indexOf('?') >= 0 || input.indexOf('&') >= 0) {
+                out = queryParamRegex.replace(out) { match ->
+                    "${match.groupValues[1]}$REDACTED"
+                }
+            }
+            out = kvSecretRegex.replace(out) { match ->
+                "${match.groupValues[1]}=$REDACTED"
+            }
         }
         return out
     }

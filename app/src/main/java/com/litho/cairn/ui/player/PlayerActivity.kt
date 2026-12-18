@@ -327,7 +327,11 @@ class PlayerActivity : AppCompatActivity() {
             val state = locator.playbackController.state.value
             val offsetMs = locator.playerPreferences.lyricOffsetMs.value
             val effectivePos = (locator.playbackController.currentPositionExactMs() + offsetMs).coerceAtLeast(0L)
-            val activeLyrics = if (state.lyrics == lastRenderedLyrics) displayLyrics else state.lyrics.withInterludes()
+            val activeLyrics = if (state.lyrics === lastRenderedLyrics || state.lyrics == lastRenderedLyrics) {
+                displayLyrics
+            } else {
+                state.lyrics.withInterludes()
+            }
             syncLyricHighlight(activeLyrics, effectivePos, state.isPlaying)
             if (state.isPlaying && activeLyrics.hasAnimatedContent) {
                 lyricsAdapter.updateVerbatimPosition(effectivePos, binding.lyricsRecyclerView)
@@ -2332,7 +2336,11 @@ class PlayerActivity : AppCompatActivity() {
                         } else {
                             state.positionMs
                         }
-                        val activeLyrics = if (state.lyrics == lastRenderedLyrics) displayLyrics else state.lyrics.withInterludes()
+                        val activeLyrics = if (state.lyrics === lastRenderedLyrics || state.lyrics == lastRenderedLyrics) {
+                displayLyrics
+            } else {
+                state.lyrics.withInterludes()
+            }
                         val effectivePos = (rawPos + it).coerceAtLeast(0L)
                         syncLyricHighlight(activeLyrics, effectivePos, state.isPlaying)
                         if (activeLyrics.hasAnimatedContent && showingLyrics) {

@@ -61,10 +61,17 @@ class OkHttpRemoteArtworkFetcher(
 
     private fun sha256Short(input: String): String {
         val digest = MessageDigest.getInstance("SHA-256").digest(input.toByteArray())
-        return digest.take(12).joinToString("") { "%02x".format(it) }
+        return buildString(24) {
+            for (i in 0 until minOf(12, digest.size)) {
+                val b = digest[i].toInt() and 0xFF
+                append(HEX_DIGITS[b ushr 4])
+                append(HEX_DIGITS[b and 0x0F])
+            }
+        }
     }
 
     companion object {
         private const val MAX_IMAGE_BYTES = 4 * 1024 * 1024 // 4MB cap
+        private const val HEX_DIGITS = "0123456789abcdef"
     }
 }

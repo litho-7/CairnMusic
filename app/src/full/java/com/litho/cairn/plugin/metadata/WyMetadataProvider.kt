@@ -101,7 +101,7 @@ class WyMetadataProvider(
             return trimmed.substringAfter(':').trim().takeIf { it.all(Char::isDigit) && it.isNotEmpty() }
         }
         if (trimmed.contains("163.com", ignoreCase = true) || trimmed.contains("163cn", ignoreCase = true)) {
-            val match = Regex("""(?:id=|/playlist/)(\d+)""").find(trimmed)
+            val match = PLAYLIST_URL_REGEX.find(trimmed)
             if (match != null) return match.groupValues[1]
         }
         return null
@@ -194,6 +194,7 @@ class WyMetadataProvider(
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
         private const val MAX_HYDRATE_TRACKS = 200
         private const val DETAIL_BATCH_SIZE = 100
+        private val PLAYLIST_URL_REGEX = Regex("""(?:id=|/playlist/)(\d+)""")
 
         fun extractPlaylistTrackIds(rawJson: String): List<String> {
             val root = MiniJson.parseObject(rawJson) ?: return emptyList()

@@ -36,6 +36,26 @@ class WaveformView @JvmOverloads constructor(
     private val targetLevels = FloatArray(bandCount)
     private val displayLevels = FloatArray(bandCount)
 
+    private val bellEnvelope = FloatArray(barCount) { i ->
+        val xNorm = (i / (barCount - 1).toFloat()) * 2f - 1f
+        exp((-2.7f * xNorm * xNorm).toDouble()).toFloat()
+    }
+    private val bandIndex0 = IntArray(barCount)
+    private val bandIndex1 = IntArray(barCount)
+    private val bandFrac = FloatArray(barCount)
+
+    init {
+        val midIndex = (barCount - 1) / 2f
+        for (i in 0 until barCount) {
+            val distNorm = kotlin.math.abs(i - midIndex) / midIndex
+            val bandPos = distNorm * (bandCount - 1)
+            val b0 = bandPos.toInt().coerceIn(0, bandCount - 1)
+            bandIndex0[i] = b0
+            bandIndex1[i] = (b0 + 1).coerceIn(0, bandCount - 1)
+            bandFrac[i] = bandPos - b0
+        }
+    }
+
     private var bus: AudioWaveformBus? = null
     private var isPlaying = false
     private var isAnimatingFrame = false
@@ -224,7 +244,6 @@ class WaveformView @JvmOverloads constructor(
         val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
 
-        val midIndex = (barCount - 1) / 2f
         val slotW = w / barCount
         val barW = slotW * 0.62f
         val cornerR = barW * 0.5f
@@ -232,14 +251,10 @@ class WaveformView @JvmOverloads constructor(
         val maxPeakH = h * 0.94f
 
         for (i in 0 until barCount) {
-            val xNorm = (i / (barCount - 1).toFloat()) * 2f - 1f
-            val bell = exp((-2.7f * xNorm * xNorm).toDouble()).toFloat()
-
-            val distNorm = kotlin.math.abs(i - midIndex) / midIndex
-            val bandPos = distNorm * (bandCount - 1)
-            val b0 = bandPos.toInt().coerceIn(0, bandCount - 1)
-            val b1 = (b0 + 1).coerceIn(0, bandCount - 1)
-            val frac = bandPos - b0
+            val bell = bellEnvelope[i]
+            val b0 = bandIndex0[i]
+            val b1 = bandIndex1[i]
+            val frac = bandFrac[i]
             val bandLevel = displayLevels[b0] * (1f - frac) + displayLevels[b1] * frac
 
             val effective = (0.10f * energyEnvelope + bandLevel * 0.92f).coerceIn(0f, 1f)

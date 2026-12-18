@@ -29,13 +29,30 @@ interface PlatformMetadataProvider {
 object NativeMetadataUtils {
 
     private const val MAX_RESPONSE_BYTES = 4 * 1024 * 1024L
+    private val HTML_DEC_ENTITY_REGEX = Regex("&#(\\d+);")
+    private val HTML_HEX_ENTITY_REGEX = Regex("&#x([0-9a-fA-F]+);")
+    private val BASE64_DECODE_TABLE = IntArray(128) { -1 }.apply {
+        for (c in 'A'..'Z') this[c.code] = c.code - 'A'.code
+        for (c in 'a'..'z') this[c.code] = c.code - 'a'.code + 26
+        for (c in '0'..'9') this[c.code] = c.code - '0'.code + 52
+        this['+'.code] = 62
+        this['-'.code] = 62
+        this['/'.code] = 63
+        this['_'.code] = 63
+    }
 
     fun formatInterval(durationMs: Long): String {
         if (durationMs <= 0L) return "00:00"
         val totalSeconds = durationMs / 1000L
         val mins = totalSeconds / 60L
         val secs = totalSeconds % 60L
-        return String.format(Locale.US, "%02d:%02d", mins, secs)
+        return buildString(5) {
+            if (mins < 10L) append('0')
+            append(mins)
+            append(':')
+            if (secs < 10L) append('0')
+            append(secs)
+        }
     }
 
     fun formatLrcTimestamp(seconds: Double): String {
@@ -44,7 +61,16 @@ object NativeMetadataUtils {
         val mins = totalCs / 6000L
         val secs = (totalCs % 6000L) / 100L
         val cs = totalCs % 100L
-        return String.format(Locale.US, "%02d:%02d.%02d", mins, secs, cs)
+        return buildString(8) {
+            if (mins < 10L) append('0')
+            append(mins)
+            append(':')
+            if (secs < 10L) append('0')
+            append(secs)
+            append('.')
+            if (cs < 10L) append('0')
+            append(cs)
+        }
     }
 
     fun unescapeHtml(raw: String): String {
@@ -57,13 +83,17 @@ object NativeMetadataUtils {
             .replace("&apos;", "'")
             .replace("&#39;", "'")
             .replace("&nbsp;", " ")
-        text = Regex("&#(\\d+);").replace(text) { m ->
-            val cp = m.groupValues[1].toIntOrNull()
-            if (cp != null && cp in 1..0x10FFFF) String(Character.toChars(cp)) else m.value
-        }
-        text = Regex("&#x([0-9a-fA-F]+);").replace(text) { m ->
-            val cp = m.groupValues[1].toIntOrNull(16)
-            if (cp != null && cp in 1..0x10FFFF) String(Character.toChars(cp)) else m.value
+        if (text.contains("&#")) {
+            text = HTML_DEC_ENTITY_REGEX.replace(text) { m ->
+                val cp = m.groupValues[1].toIntOrNull()
+                if (cp != null && cp in 1..0x10FFFF) String(Character.toChars(cp)) else m.value
+            }
+            if (text.contains("&#x", ignoreCase = true)) {
+                text = HTML_HEX_ENTITY_REGEX.replace(text) { m ->
+                    val cp = m.groupValues[1].toIntOrNull(16)
+                    if (cp != null && cp in 1..0x10FFFF) String(Character.toChars(cp)) else m.value
+                }
+            }
         }
         return text
     }
@@ -87,29 +117,32 @@ object NativeMetadataUtils {
     }
 
     fun decodeBase64Utf8(raw: String): String {
-        val clean = raw.replace(Regex("\\s+"), "")
-        if (clean.isEmpty()) return ""
-        val out = ArrayList<Byte>(clean.length * 3 / 4)
+        if (raw.isEmpty()) return ""
+        var nonWs = 0
+        for (i in 0 until raw.length) {
+            if (!raw[i].isWhitespace()) nonWs++
+        }
+        if (nonWs == 0) return ""
+        val out = ByteArray((nonWs * 3) / 4 + 1)
+        var outIdx = 0
         var buffer = 0
         var bitsLeft = 0
-        for (ch in clean) {
+        for (i in 0 until raw.length) {
+            val ch = raw[i]
+            if (ch.isWhitespace()) continue
             if (ch == '=') break
-            val val6 = when (ch) {
-                in 'A'..'Z' -> ch - 'A'
-                in 'a'..'z' -> ch - 'a' + 26
-                in '0'..'9' -> ch - '0' + 52
-                '+', '-' -> 62
-                '/', '_' -> 63
-                else -> continue
-            }
+            val code = ch.code
+            if (code >= BASE64_DECODE_TABLE.size) continue
+            val val6 = BASE64_DECODE_TABLE[code]
+            if (val6 < 0) continue
             buffer = (buffer shl 6) or val6
             bitsLeft += 6
             if (bitsLeft >= 8) {
                 bitsLeft -= 8
-                out.add(((buffer ushr bitsLeft) and 0xFF).toByte())
+                out[outIdx++] = ((buffer ushr bitsLeft) and 0xFF).toByte()
             }
         }
-        return String(out.toByteArray(), Charsets.UTF_8)
+        return String(out, 0, outIdx, Charsets.UTF_8)
     }
 
     /**

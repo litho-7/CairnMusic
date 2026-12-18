@@ -64,6 +64,15 @@ class FullOnlineSourceEngine(
     private val streamCache = StreamUrlCache()
     private val engineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val inFlightLyrics = ConcurrentHashMap<String, Deferred<PluginLyricResult?>>()
+    private val scriptCache = ConcurrentHashMap<String, CachedScript>()
+
+    private data class CachedScript(
+        val path: String,
+        val length: Long,
+        val lastModified: Long,
+        val content: String,
+        val sha256: String
+    )
 
     private val _plugins = MutableStateFlow<List<InstalledPlugin>>(emptyList())
     override val plugins: StateFlow<List<InstalledPlugin>> = _plugins.asStateFlow()
@@ -122,6 +131,7 @@ class FullOnlineSourceEngine(
                 platformDetails = inspection.platforms
             )
             database.upsertPlugin(installed)
+            scriptCache.remove(pluginId)
             runtimePool.evict(pluginId)
             streamCache.clear()
             _plugins.value = database.getPlugins()
@@ -175,6 +185,7 @@ class FullOnlineSourceEngine(
         CairnLogger.i(TAG, "Set plugin enabled id=$pluginId enabled=$enabled")
         database.setPluginEnabled(pluginId, enabled)
         if (!enabled) {
+            scriptCache.remove(pluginId)
             runtimePool.evict(pluginId)
         }
         streamCache.clear()
@@ -208,6 +219,7 @@ class FullOnlineSourceEngine(
         if (target != null) {
             runCatching { File(target.scriptPath).delete() }
         }
+        scriptCache.remove(pluginId)
         runtimePool.evict(pluginId)
         database.deletePlugin(pluginId)
         streamCache.clear()
@@ -253,7 +265,7 @@ class FullOnlineSourceEngine(
             var lastError: Throwable? = null
 
             for (plugin in candidates) {
-                val script = readScript(plugin) ?: continue
+                val cachedScript = readScriptCached(plugin) ?: continue
                 val detail = plugin.platformDetails.firstOrNull { it.platform == platform }
                 val declaredQualities = detail?.qualities.orEmpty()
                 val qualityChain = LxProtocolParser.resolveQualityPlan(effectiveQuality, declaredQualities)
@@ -262,11 +274,12 @@ class FullOnlineSourceEngine(
                     val resultJson = try {
                         runtimePool.invokeRequest(
                             plugin = plugin,
-                            scriptContent = script,
+                            scriptContent = cachedScript.content,
                             platform = platform,
                             action = "musicUrl",
                             quality = lxQuality,
-                            musicInfoJson = musicInfoJson
+                            musicInfoJson = musicInfoJson,
+                            precomputedScriptHash = cachedScript.sha256
                         )
                     } catch (te: TimeoutCancellationException) {
                         CairnLogger.w(TAG, "LX musicUrl timed out for ${plugin.id} ($platform/$lxQuality)", te)
@@ -354,15 +367,16 @@ class FullOnlineSourceEngine(
         for (plugin in enabledPlugins) {
             val detail = plugin.platformDetails.firstOrNull { it.platform == platform }
             if (detail != null && "lyric" !in detail.actions) continue
-            val script = readScript(plugin) ?: continue
+            val cachedScript = readScriptCached(plugin) ?: continue
             val json = runCatching {
                 runtimePool.invokeRequest(
                     plugin = plugin,
-                    scriptContent = script,
+                    scriptContent = cachedScript.content,
                     platform = platform,
                     action = "lyric",
                     quality = null,
-                    musicInfoJson = musicInfoJson
+                    musicInfoJson = musicInfoJson,
+                    precomputedScriptHash = cachedScript.sha256
                 )
             }.getOrNull() ?: continue
             val parsed = LxProtocolParser.parseLyricResult(json)
@@ -473,7 +487,7 @@ class FullOnlineSourceEngine(
     }
 
     private fun sanitizeFileName(raw: String): String {
-        return raw.replace(Regex("""[\\/:*?"<>|\r\n]+"""), "_")
+        return raw.replace(SANITIZE_FILE_NAME_REGEX, "_")
             .trim()
             .take(120)
             .ifEmpty { "CairnTrack_${System.currentTimeMillis()}" }
@@ -592,17 +606,47 @@ class FullOnlineSourceEngine(
     }
 
     override fun releaseIdleRuntime() {
+        scriptCache.clear()
         runtimePool.releaseAll()
         httpClient.connectionPool.evictAll()
     }
 
-    private fun readScript(plugin: InstalledPlugin): String? {
+    private fun readScriptCached(plugin: InstalledPlugin): CachedScript? {
         val file = File(plugin.scriptPath)
-        return if (file.isFile && file.canRead()) file.readText(Charsets.UTF_8) else null
+        if (!file.isFile || !file.canRead()) {
+            scriptCache.remove(plugin.id)
+            return null
+        }
+        val path = file.absolutePath
+        val length = file.length()
+        val lastModified = file.lastModified()
+        val existing = scriptCache[plugin.id]
+        if (existing != null &&
+            existing.path == path &&
+            existing.length == length &&
+            existing.lastModified == lastModified
+        ) {
+            return existing
+        }
+        val content = file.readText(Charsets.UTF_8)
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(content.toByteArray(Charsets.UTF_8))
+        val hash = buildString(digest.size * 2) {
+            for (b in digest) {
+                val v = b.toInt() and 0xFF
+                append(HEX_DIGITS[v ushr 4])
+                append(HEX_DIGITS[v and 0x0F])
+            }
+        }
+        return CachedScript(path, length, lastModified, content, hash).also {
+            scriptCache[plugin.id] = it
+        }
     }
 
     companion object {
         private const val TAG = "CairnOnlineEngine"
+        private const val HEX_DIGITS = "0123456789abcdef"
+        private val SANITIZE_FILE_NAME_REGEX = Regex("""[\\/:*?"<>|\r\n]+""")
         private const val LYRIC_CACHE_TTL_MS = 7L * 24 * 60 * 60 * 1000L
         private const val MAX_SCRIPT_BYTES = 2 * 1024 * 1024L
         private const val KEY_PREFERRED_QUALITY = "preferred_online_quality"

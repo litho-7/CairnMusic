@@ -117,6 +117,18 @@ class LyricsAdapter(
         private val binding: ItemLyricLineBinding
     ) : RecyclerView.ViewHolder(binding.root) {
 
+        private var boundLine: LyricLine? = null
+
+        init {
+            binding.root.setOnClickListener {
+                boundLine?.let(onLineClick)
+            }
+            binding.root.setOnLongClickListener {
+                boundLine?.let(onLineLongClick)
+                true
+            }
+        }
+
         fun updateProgressOnly(positionMs: Long) {
             binding.lyricText.updateVerbatimPosition(positionMs)
         }
@@ -127,6 +139,7 @@ class LyricsAdapter(
             isPreview: Boolean,
             animateTransition: Boolean
         ) {
+            boundLine = line
             val ctx = binding.root.context
             val textGravity = if (alignment == LyricAlignment.CENTER) {
                 Gravity.CENTER_HORIZONTAL
@@ -185,12 +198,6 @@ class LyricsAdapter(
                 binding.lyricTranslation.alpha = if (isActive || isPreview) 0.96f else 0.72f
             } else {
                 binding.lyricTranslation.visibility = View.GONE
-            }
-
-            binding.root.setOnClickListener { onLineClick(line) }
-            binding.root.setOnLongClickListener {
-                onLineLongClick(line)
-                true
             }
         }
     }

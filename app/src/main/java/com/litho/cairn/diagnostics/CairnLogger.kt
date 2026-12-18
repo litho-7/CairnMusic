@@ -89,9 +89,15 @@ object CairnLogger {
     private val writerLock = Any()
     private var writerExecutor: ExecutorService? = null
 
-    private val timestampFormat = object : ThreadLocal<SimpleDateFormat>() {
-        override fun initialValue(): SimpleDateFormat =
-            SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.US)
+    private class TimestampCache {
+        val secFormatter = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
+        val fullFormatter = SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.US)
+        var lastSecond: Long = Long.MIN_VALUE
+        var lastSecondText: String = ""
+    }
+
+    private val timestampFormat = object : ThreadLocal<TimestampCache>() {
+        override fun initialValue(): TimestampCache = TimestampCache()
     }
 
     fun init(application: Application) {
@@ -316,8 +322,23 @@ object CairnLogger {
     }
 
     fun formatTimestamp(timestampMs: Long): String {
-        val fmt = timestampFormat.get() ?: SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.US)
-        return fmt.format(Date(timestampMs))
+        val cache = timestampFormat.get() ?: TimestampCache()
+        if (timestampMs < 0L) {
+            return cache.fullFormatter.format(Date(timestampMs))
+        }
+        val sec = timestampMs / 1000L
+        if (sec != cache.lastSecond) {
+            cache.lastSecond = sec
+            cache.lastSecondText = cache.secFormatter.format(Date(sec * 1000L))
+        }
+        val ms = (timestampMs % 1000L).toInt()
+        return buildString(23) {
+            append(cache.lastSecondText)
+            append('.')
+            if (ms < 100) append('0')
+            if (ms < 10) append('0')
+            append(ms)
+        }
     }
 
     fun formatEntryLine(entry: LogEntry): String {

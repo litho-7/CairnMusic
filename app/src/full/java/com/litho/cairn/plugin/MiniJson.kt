@@ -40,10 +40,13 @@ object MiniJson {
 
         fun bool(key: String): Boolean? = when (val v = map[key]) {
             is JsonBool -> v.value
-            is JsonStr -> when (v.value.lowercase().trim()) {
-                "true", "1" -> true
-                "false", "0" -> false
-                else -> null
+            is JsonStr -> {
+                val s = v.value.trim()
+                when {
+                    s.equals("true", ignoreCase = true) || s == "1" -> true
+                    s.equals("false", ignoreCase = true) || s == "0" -> false
+                    else -> null
+                }
             }
             is JsonNum -> (v.toLongOrNull() ?: 0L) != 0L
             else -> null
@@ -103,6 +106,7 @@ object MiniJson {
             null, JsonNull -> sb.append("null")
             is Boolean -> sb.append(value)
             is JsonBool -> sb.append(value.value)
+            is Int, is Long, is Short, is Byte -> sb.append(value.toLong())
             is Number -> {
                 val d = value.toDouble()
                 if (d.isNaN() || d.isInfinite()) sb.append("null") else sb.append(value.toString())
@@ -157,24 +161,40 @@ object MiniJson {
         sb.append(']')
     }
 
+    private const val HEX_CHARS = "0123456789abcdef"
+
     private fun appendEscaped(sb: StringBuilder, s: String) {
-        for (ch in s) {
-            when (ch) {
-                '"' -> sb.append("\\\"")
-                '\\' -> sb.append("\\\\")
-                '\b' -> sb.append("\\b")
-                '\u000C' -> sb.append("\\f")
-                '\n' -> sb.append("\\n")
-                '\r' -> sb.append("\\r")
-                '\t' -> sb.append("\\t")
-                else -> {
-                    if (ch.code < 0x20) {
-                        sb.append("\\u%04x".format(ch.code))
-                    } else {
-                        sb.append(ch)
-                    }
-                }
+        val len = s.length
+        var start = 0
+        for (i in 0 until len) {
+            val ch = s[i]
+            val esc: String? = when (ch) {
+                '"' -> "\\\""
+                '\\' -> "\\\\"
+                '\b' -> "\\b"
+                '\u000C' -> "\\f"
+                '\n' -> "\\n"
+                '\r' -> "\\r"
+                '\t' -> "\\t"
+                else -> null
             }
+            if (esc != null) {
+                if (i > start) sb.append(s, start, i)
+                sb.append(esc)
+                start = i + 1
+            } else if (ch.code < 0x20) {
+                if (i > start) sb.append(s, start, i)
+                val c = ch.code
+                sb.append("\\u00")
+                sb.append(HEX_CHARS[(c ushr 4) and 0xF])
+                sb.append(HEX_CHARS[c and 0xF])
+                start = i + 1
+            }
+        }
+        if (start == 0) {
+            sb.append(s)
+        } else if (start < len) {
+            sb.append(s, start, len)
         }
     }
 
@@ -269,13 +289,28 @@ object MiniJson {
 
         private fun parseString(): String {
             pos++ // '"'
-            val sb = StringBuilder()
-            while (pos < input.length) {
+            val start = pos
+            val len = input.length
+            while (pos < len) {
+                val ch = input[pos]
+                if (ch == '"') {
+                    val fast = input.substring(start, pos)
+                    pos++
+                    return fast
+                }
+                if (ch == '\\') break
+                pos++
+            }
+            if (pos >= len) throw IllegalArgumentException("Unterminated string")
+
+            val sb = StringBuilder(pos - start + 16)
+            sb.append(input, start, pos)
+            while (pos < len) {
                 val ch = input[pos++]
                 when (ch) {
                     '"' -> return sb.toString()
                     '\\' -> {
-                        if (pos >= input.length) throw IllegalArgumentException("Unterminated escape")
+                        if (pos >= len) throw IllegalArgumentException("Unterminated escape")
                         when (val esc = input[pos++]) {
                             '"' -> sb.append('"')
                             '\\' -> sb.append('\\')
@@ -286,7 +321,7 @@ object MiniJson {
                             'r' -> sb.append('\r')
                             't' -> sb.append('\t')
                             'u' -> {
-                                if (pos + 4 > input.length) throw IllegalArgumentException("Bad unicode escape")
+                                if (pos + 4 > len) throw IllegalArgumentException("Bad unicode escape")
                                 val code = input.substring(pos, pos + 4).toInt(16)
                                 sb.append(code.toChar())
                                 pos += 4

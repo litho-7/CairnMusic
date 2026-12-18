@@ -131,15 +131,29 @@ object NetworkUrlValidator {
     }
 
     private fun extractHost(rawUrl: String): String? {
-        val uriHost = runCatching { URI(rawUrl).host }.getOrNull()
-        if (!uriHost.isNullOrBlank()) {
-            return stripBrackets(uriHost)
-        }
         val schemeIdx = rawUrl.indexOf("://")
         if (schemeIdx < 0) return null
-        val afterScheme = rawUrl.substring(schemeIdx + 3)
-        val authority = afterScheme.substringBefore('/').substringBefore('?').substringBefore('#')
-        val hostPort = authority.substringAfterLast('@')
+        val afterStart = schemeIdx + 3
+        val len = rawUrl.length
+        var authEnd = len
+        var hasAtOrBackslash = false
+        for (i in afterStart until len) {
+            when (rawUrl[i]) {
+                '/', '?', '#' -> {
+                    authEnd = i
+                    break
+                }
+                '@', '\\' -> hasAtOrBackslash = true
+            }
+        }
+        if (hasAtOrBackslash) {
+            val uriHost = runCatching { URI(rawUrl).host }.getOrNull()
+            if (!uriHost.isNullOrBlank()) {
+                return stripBrackets(uriHost)
+            }
+        }
+        val authority = rawUrl.substring(afterStart, authEnd)
+        val hostPort = if (hasAtOrBackslash) authority.substringAfterLast('@') else authority
         if (hostPort.startsWith("[")) {
             val closeIdx = hostPort.indexOf(']')
             if (closeIdx > 1) return hostPort.substring(1, closeIdx)

@@ -43,6 +43,7 @@ class VerbatimLyricTextView @JvmOverloads constructor(
     private var currentPositionMs: Long = 0L
     private var isCenteredGravity = false
 
+    private val density = resources.displayMetrics.density
     private val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
     }
@@ -254,7 +255,6 @@ class VerbatimLyricTextView @JvmOverloads constructor(
         if (displayAlpha <= 1) return
 
         val visibilityFactor = (displayAlpha.toFloat() / activeAlpha.toFloat()).coerceIn(0f, 1f)
-        val density = resources.displayMetrics.density
         val dotRadius = (textSize * 0.21f).coerceIn(4f * density, 8f * density)
         val dotSpacing = dotRadius * 3.6f
         val firstCenterX = if (isCenteredGravity) {
@@ -290,7 +290,7 @@ class VerbatimLyricTextView @JvmOverloads constructor(
                 else -> ((currentPositionMs - word.startMs).toFloat() / word.durationMs.coerceAtLeast(1L).toFloat())
                     .coerceIn(0f, 1f)
             }
-            dotPaint.color = argbEvaluator.evaluate(progress, dimDotColor, litDotColor) as Int
+            dotPaint.color = ColorUtils.blendARGB(dimDotColor, litDotColor, progress)
             val radius = dotRadius * (0.86f + 0.18f * progress)
             canvas.drawCircle(firstCenterX + i * dotSpacing, centerY, radius, dotPaint)
         }

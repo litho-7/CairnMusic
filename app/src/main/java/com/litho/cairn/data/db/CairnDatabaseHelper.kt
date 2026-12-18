@@ -5,6 +5,7 @@ import android.content.Context
 import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import android.database.sqlite.SQLiteStatement
 import com.litho.cairn.data.model.InstalledPlugin
 import com.litho.cairn.data.model.LxPlatformSupport
 import com.litho.cairn.data.model.Playlist
@@ -199,31 +200,35 @@ class CairnDatabaseHelper(context: Context) : SQLiteOpenHelper(
         val db = writableDatabase
         db.beginTransaction()
         try {
-            val newIds = tracks.mapTo(HashSet(tracks.size)) { it.id }
-
-            // Upsert all current local tracks
-            for (track in tracks) {
-                db.insertWithOnConflict(
-                    "tracks",
-                    null,
-                    track.toContentValues(),
-                    SQLiteDatabase.CONFLICT_REPLACE
-                )
+            val newIds = HashSet<String>(tracks.size * 2 + 1)
+            val upsertStmt = db.compileStatement(UPSERT_TRACK_SQL)
+            try {
+                for (track in tracks) {
+                    newIds.add(track.id)
+                    bindTrackStatement(upsertStmt, track)
+                    upsertStmt.executeInsert()
+                }
+            } finally {
+                upsertStmt.close()
             }
 
             // Remove stale local tracks that are no longer on disk
-            val existingLocalIds = mutableListOf<String>()
+            val staleIds = ArrayList<String>()
             db.rawQuery(
                 "SELECT id FROM tracks WHERE source_type = ?",
                 arrayOf(TrackSourceType.LOCAL.value.toString())
             ).use { cursor ->
                 while (cursor.moveToNext()) {
-                    existingLocalIds.add(cursor.getString(0))
+                    val existingId = cursor.getString(0)
+                    if (existingId !in newIds) {
+                        staleIds.add(existingId)
+                    }
                 }
             }
-            for (oldId in existingLocalIds) {
-                if (oldId !in newIds) {
-                    db.delete("tracks", "id = ?", arrayOf(oldId))
+            if (staleIds.isNotEmpty()) {
+                for (chunk in staleIds.chunked(DELETE_CHUNK_SIZE)) {
+                    val placeholders = buildPlaceholders(chunk.size)
+                    db.delete("tracks", "id IN ($placeholders)", chunk.toTypedArray())
                 }
             }
 
@@ -247,13 +252,14 @@ class CairnDatabaseHelper(context: Context) : SQLiteOpenHelper(
         val db = writableDatabase
         db.beginTransaction()
         try {
-            for (track in tracks) {
-                db.insertWithOnConflict(
-                    "tracks",
-                    null,
-                    track.toContentValues(),
-                    SQLiteDatabase.CONFLICT_REPLACE
-                )
+            val upsertStmt = db.compileStatement(UPSERT_TRACK_SQL)
+            try {
+                for (track in tracks) {
+                    bindTrackStatement(upsertStmt, track)
+                    upsertStmt.executeInsert()
+                }
+            } finally {
+                upsertStmt.close()
             }
             db.setTransactionSuccessful()
         } finally {
@@ -266,7 +272,7 @@ class CairnDatabaseHelper(context: Context) : SQLiteOpenHelper(
             "SELECT * FROM tracks WHERE id = ? LIMIT 1",
             arrayOf(trackId)
         ).use { cursor ->
-            if (cursor.moveToFirst()) cursor.toTrack() else null
+            if (cursor.moveToFirst()) TrackColumns(cursor).readTrack(cursor) else null
         }
     }
 
@@ -276,8 +282,11 @@ class CairnDatabaseHelper(context: Context) : SQLiteOpenHelper(
             "SELECT * FROM tracks WHERE source_type = ? ORDER BY title COLLATE NOCASE ASC",
             arrayOf(TrackSourceType.LOCAL.value.toString())
         ).use { cursor ->
-            while (cursor.moveToNext()) {
-                result.add(cursor.toTrack())
+            if (cursor.moveToFirst()) {
+                val cols = TrackColumns(cursor)
+                do {
+                    result.add(cols.readTrack(cursor))
+                } while (cursor.moveToNext())
             }
         }
         return result
@@ -329,22 +338,25 @@ class CairnDatabaseHelper(context: Context) : SQLiteOpenHelper(
                 put("is_system_favorites", 0)
             }
             val playlistId = db.insert("playlists", null, values)
-            if (playlistId > 0L) {
-                var pos = 0
-                for (track in tracks) {
-                    db.insertWithOnConflict(
-                        "tracks",
-                        null,
-                        track.toContentValues(),
-                        SQLiteDatabase.CONFLICT_REPLACE
-                    )
-                    val link = ContentValues().apply {
-                        put("playlist_id", playlistId)
-                        put("track_id", track.id)
-                        put("position", pos++)
-                        put("added_at", now)
+            if (playlistId > 0L && tracks.isNotEmpty()) {
+                val trackStmt = db.compileStatement(UPSERT_TRACK_SQL)
+                val linkStmt = db.compileStatement(INSERT_PLAYLIST_TRACK_SQL)
+                try {
+                    var pos = 0L
+                    for (track in tracks) {
+                        bindTrackStatement(trackStmt, track)
+                        trackStmt.executeInsert()
+
+                        linkStmt.clearBindings()
+                        linkStmt.bindLong(1, playlistId)
+                        linkStmt.bindString(2, track.id)
+                        linkStmt.bindLong(3, pos++)
+                        linkStmt.bindLong(4, now)
+                        linkStmt.executeInsert()
                     }
-                    db.insertWithOnConflict("playlist_tracks", null, link, SQLiteDatabase.CONFLICT_IGNORE)
+                } finally {
+                    trackStmt.close()
+                    linkStmt.close()
                 }
             }
             db.setTransactionSuccessful()
@@ -414,8 +426,11 @@ class CairnDatabaseHelper(context: Context) : SQLiteOpenHelper(
             """.trimIndent(),
             arrayOf(playlistId.toString())
         ).use { cursor ->
-            while (cursor.moveToNext()) {
-                result.add(cursor.toTrack())
+            if (cursor.moveToFirst()) {
+                val cols = TrackColumns(cursor)
+                do {
+                    result.add(cols.readTrack(cursor))
+                } while (cursor.moveToNext())
             }
         }
         return result
@@ -442,42 +457,52 @@ class CairnDatabaseHelper(context: Context) : SQLiteOpenHelper(
             "SELECT * FROM plugins ORDER BY priority ASC, updated_at DESC",
             null
         ).use { cursor ->
-            val priorityColIndex = cursor.getColumnIndex("priority")
-            val sourceUrlColIndex = cursor.getColumnIndex("source_url")
-            val capsColIndex = cursor.getColumnIndex("capabilities_json")
-            while (cursor.moveToNext()) {
-                val priority = if (priorityColIndex >= 0 && !cursor.isNull(priorityColIndex)) {
-                    cursor.getInt(priorityColIndex)
-                } else {
-                    0
-                }
-                val sourceUrl = if (sourceUrlColIndex >= 0 && !cursor.isNull(sourceUrlColIndex)) {
-                    cursor.getString(sourceUrlColIndex)?.takeIf { it.isNotBlank() }
-                } else {
-                    null
-                }
-                val capsJson = if (capsColIndex >= 0 && !cursor.isNull(capsColIndex)) {
-                    cursor.getString(capsColIndex)
-                } else {
-                    ""
-                }
-                val details = parsePlatformDetailsJson(capsJson)
-                result.add(
-                    InstalledPlugin(
-                        id = cursor.getString(cursor.getColumnIndexOrThrow("id")),
-                        name = cursor.getString(cursor.getColumnIndexOrThrow("name")),
-                        version = cursor.getString(cursor.getColumnIndexOrThrow("version")),
-                        author = cursor.getString(cursor.getColumnIndexOrThrow("author")),
-                        description = cursor.getString(cursor.getColumnIndexOrThrow("description")),
-                        enabled = cursor.getInt(cursor.getColumnIndexOrThrow("enabled")) == 1,
-                        scriptPath = cursor.getString(cursor.getColumnIndexOrThrow("script_path")),
-                        updatedAt = cursor.getLong(cursor.getColumnIndexOrThrow("updated_at")),
-                        priority = priority,
-                        sourceUrl = sourceUrl,
-                        supportedPlatforms = details.map { it.platform }.distinct(),
-                        platformDetails = details
+            if (cursor.moveToFirst()) {
+                val idCol = cursor.getColumnIndexOrThrow("id")
+                val nameCol = cursor.getColumnIndexOrThrow("name")
+                val versionCol = cursor.getColumnIndexOrThrow("version")
+                val authorCol = cursor.getColumnIndexOrThrow("author")
+                val descCol = cursor.getColumnIndexOrThrow("description")
+                val enabledCol = cursor.getColumnIndexOrThrow("enabled")
+                val scriptPathCol = cursor.getColumnIndexOrThrow("script_path")
+                val updatedAtCol = cursor.getColumnIndexOrThrow("updated_at")
+                val priorityColIndex = cursor.getColumnIndex("priority")
+                val sourceUrlColIndex = cursor.getColumnIndex("source_url")
+                val capsColIndex = cursor.getColumnIndex("capabilities_json")
+                do {
+                    val priority = if (priorityColIndex >= 0 && !cursor.isNull(priorityColIndex)) {
+                        cursor.getInt(priorityColIndex)
+                    } else {
+                        0
+                    }
+                    val sourceUrl = if (sourceUrlColIndex >= 0 && !cursor.isNull(sourceUrlColIndex)) {
+                        cursor.getString(sourceUrlColIndex)?.takeIf { it.isNotBlank() }
+                    } else {
+                        null
+                    }
+                    val capsJson = if (capsColIndex >= 0 && !cursor.isNull(capsColIndex)) {
+                        cursor.getString(capsColIndex)
+                    } else {
+                        ""
+                    }
+                    val details = parsePlatformDetailsJson(capsJson)
+                    result.add(
+                        InstalledPlugin(
+                            id = cursor.getString(idCol),
+                            name = cursor.getString(nameCol),
+                            version = cursor.getString(versionCol),
+                            author = cursor.getString(authorCol),
+                            description = cursor.getString(descCol),
+                            enabled = cursor.getInt(enabledCol) == 1,
+                            scriptPath = cursor.getString(scriptPathCol),
+                            updatedAt = cursor.getLong(updatedAtCol),
+                            priority = priority,
+                            sourceUrl = sourceUrl,
+                            supportedPlatforms = details.map { it.platform }.distinct(),
+                            platformDetails = details
+                        )
                     )
-                )
+                } while (cursor.moveToNext())
             }
         }
         return result
@@ -511,9 +536,16 @@ class CairnDatabaseHelper(context: Context) : SQLiteOpenHelper(
         val db = writableDatabase
         db.beginTransaction()
         try {
-            orderedIds.forEachIndexed { index, id ->
-                val values = ContentValues().apply { put("priority", index) }
-                db.update("plugins", values, "id = ?", arrayOf(id))
+            val stmt = db.compileStatement("UPDATE plugins SET priority = ? WHERE id = ?")
+            try {
+                orderedIds.forEachIndexed { index, id ->
+                    stmt.clearBindings()
+                    stmt.bindLong(1, index.toLong())
+                    stmt.bindString(2, id)
+                    stmt.executeUpdateDelete()
+                }
+            } finally {
+                stmt.close()
             }
             db.setTransactionSuccessful()
         } finally {
@@ -673,34 +705,86 @@ class CairnDatabaseHelper(context: Context) : SQLiteOpenHelper(
         put("date_added_sec", dateAddedSec)
     }
 
-    private fun Cursor.toTrack(): Track = Track(
-        id = getString(getColumnIndexOrThrow("id")),
-        sourceType = TrackSourceType.fromValue(getInt(getColumnIndexOrThrow("source_type"))),
-        pluginId = getStringOrNull("plugin_id"),
-        sourceTrackId = getString(getColumnIndexOrThrow("source_track_id")),
-        title = getString(getColumnIndexOrThrow("title")),
-        artist = getString(getColumnIndexOrThrow("artist")),
-        album = getString(getColumnIndexOrThrow("album")),
-        albumId = getLong(getColumnIndexOrThrow("album_id")),
-        durationMs = getLong(getColumnIndexOrThrow("duration_ms")),
-        filePath = getStringOrNull("file_path"),
-        folderPath = getStringOrNull("folder_path"),
-        contentUri = getStringOrNull("content_uri"),
-        artworkUri = getStringOrNull("artwork_uri"),
-        bitrateKbps = getInt(getColumnIndexOrThrow("bitrate_kbps")),
-        mimeType = getStringOrNull("mime_type"),
-        extraJson = getStringOrNull("extra_json"),
-        dateAddedSec = getLong(getColumnIndexOrThrow("date_added_sec"))
-    )
+    private fun bindTrackStatement(stmt: SQLiteStatement, track: Track) {
+        stmt.clearBindings()
+        stmt.bindString(1, track.id)
+        stmt.bindLong(2, track.sourceType.value.toLong())
+        bindNullableString(stmt, 3, track.pluginId)
+        stmt.bindString(4, track.sourceTrackId)
+        stmt.bindString(5, track.title)
+        stmt.bindString(6, track.artist)
+        stmt.bindString(7, track.album)
+        stmt.bindLong(8, track.albumId)
+        stmt.bindLong(9, track.durationMs)
+        bindNullableString(stmt, 10, track.filePath)
+        bindNullableString(stmt, 11, track.folderPath)
+        bindNullableString(stmt, 12, track.contentUri)
+        bindNullableString(stmt, 13, track.artworkUri)
+        stmt.bindLong(14, track.bitrateKbps.toLong())
+        bindNullableString(stmt, 15, track.mimeType)
+        bindNullableString(stmt, 16, track.extraJson)
+        stmt.bindLong(17, track.dateAddedSec)
+    }
 
-    private fun Cursor.getStringOrNull(column: String): String? {
-        val index = getColumnIndexOrThrow(column)
-        return if (isNull(index)) null else getString(index)
+    private fun bindNullableString(stmt: SQLiteStatement, index: Int, value: String?) {
+        if (value == null) stmt.bindNull(index) else stmt.bindString(index, value)
+    }
+
+    private fun buildPlaceholders(count: Int): String = buildString(count * 2) {
+        for (i in 0 until count) {
+            if (i > 0) append(',')
+            append('?')
+        }
+    }
+
+    private class TrackColumns(cursor: Cursor) {
+        private val idCol = cursor.getColumnIndexOrThrow("id")
+        private val sourceTypeCol = cursor.getColumnIndexOrThrow("source_type")
+        private val pluginIdCol = cursor.getColumnIndexOrThrow("plugin_id")
+        private val sourceTrackIdCol = cursor.getColumnIndexOrThrow("source_track_id")
+        private val titleCol = cursor.getColumnIndexOrThrow("title")
+        private val artistCol = cursor.getColumnIndexOrThrow("artist")
+        private val albumCol = cursor.getColumnIndexOrThrow("album")
+        private val albumIdCol = cursor.getColumnIndexOrThrow("album_id")
+        private val durationMsCol = cursor.getColumnIndexOrThrow("duration_ms")
+        private val filePathCol = cursor.getColumnIndexOrThrow("file_path")
+        private val folderPathCol = cursor.getColumnIndexOrThrow("folder_path")
+        private val contentUriCol = cursor.getColumnIndexOrThrow("content_uri")
+        private val artworkUriCol = cursor.getColumnIndexOrThrow("artwork_uri")
+        private val bitrateKbpsCol = cursor.getColumnIndexOrThrow("bitrate_kbps")
+        private val mimeTypeCol = cursor.getColumnIndexOrThrow("mime_type")
+        private val extraJsonCol = cursor.getColumnIndexOrThrow("extra_json")
+        private val dateAddedSecCol = cursor.getColumnIndexOrThrow("date_added_sec")
+
+        fun readTrack(cursor: Cursor): Track = Track(
+            id = cursor.getString(idCol),
+            sourceType = TrackSourceType.fromValue(cursor.getInt(sourceTypeCol)),
+            pluginId = if (cursor.isNull(pluginIdCol)) null else cursor.getString(pluginIdCol),
+            sourceTrackId = cursor.getString(sourceTrackIdCol),
+            title = cursor.getString(titleCol),
+            artist = cursor.getString(artistCol),
+            album = cursor.getString(albumCol),
+            albumId = cursor.getLong(albumIdCol),
+            durationMs = cursor.getLong(durationMsCol),
+            filePath = if (cursor.isNull(filePathCol)) null else cursor.getString(filePathCol),
+            folderPath = if (cursor.isNull(folderPathCol)) null else cursor.getString(folderPathCol),
+            contentUri = if (cursor.isNull(contentUriCol)) null else cursor.getString(contentUriCol),
+            artworkUri = if (cursor.isNull(artworkUriCol)) null else cursor.getString(artworkUriCol),
+            bitrateKbps = cursor.getInt(bitrateKbpsCol),
+            mimeType = if (cursor.isNull(mimeTypeCol)) null else cursor.getString(mimeTypeCol),
+            extraJson = if (cursor.isNull(extraJsonCol)) null else cursor.getString(extraJsonCol),
+            dateAddedSec = cursor.getLong(dateAddedSecCol)
+        )
     }
 
     companion object {
         private const val DB_NAME = "cairn_music.db"
         private const val DB_VERSION = 5
         private const val MAX_LYRIC_CACHE_ROWS = 500
+        private const val DELETE_CHUNK_SIZE = 500
+        private const val UPSERT_TRACK_SQL =
+            "INSERT OR REPLACE INTO tracks (id, source_type, plugin_id, source_track_id, title, artist, album, album_id, duration_ms, file_path, folder_path, content_uri, artwork_uri, bitrate_kbps, mime_type, extra_json, date_added_sec) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+        private const val INSERT_PLAYLIST_TRACK_SQL =
+            "INSERT OR IGNORE INTO playlist_tracks (playlist_id, track_id, position, added_at) VALUES (?, ?, ?, ?)"
     }
 }

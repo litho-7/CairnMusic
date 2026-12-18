@@ -31,18 +31,37 @@ object LxProtocolParser {
         val platforms: List<LxPlatformSupport> = emptyList()
     )
 
+    private const val HEX_DIGITS = "0123456789abcdef"
+    private val HEADER_TAG_REGEX = Regex(
+        """^\s*\*?\s*@(name|description|version|author|homepage)\s+(.+)$""",
+        setOf(RegexOption.MULTILINE, RegexOption.IGNORE_CASE)
+    )
+    private val SAFE_ID_REGEX = Regex("[^a-zA-Z0-9._-]")
+
     fun parseScriptHeader(script: String): LxScriptHeader {
         val headerSlice = script.take(4096)
-        fun extractTag(tag: String): String {
-            val regex = Regex("""^\s*\*?\s*@$tag\s+(.+)$""", setOf(RegexOption.MULTILINE, RegexOption.IGNORE_CASE))
-            return regex.find(headerSlice)?.groupValues?.getOrNull(1)?.trim().orEmpty()
+        var name = ""
+        var description = ""
+        var version = ""
+        var author = ""
+        var homepage = ""
+        for (match in HEADER_TAG_REGEX.findAll(headerSlice)) {
+            val tag = match.groupValues[1].lowercase()
+            val value = match.groupValues[2].trim()
+            when (tag) {
+                "name" -> if (name.isEmpty()) name = value
+                "description" -> if (description.isEmpty()) description = value
+                "version" -> if (version.isEmpty()) version = value
+                "author" -> if (author.isEmpty()) author = value
+                "homepage" -> if (homepage.isEmpty()) homepage = value
+            }
         }
         return LxScriptHeader(
-            name = extractTag("name"),
-            description = extractTag("description"),
-            version = extractTag("version"),
-            author = extractTag("author"),
-            homepage = extractTag("homepage")
+            name = name,
+            description = description,
+            version = version,
+            author = author,
+            homepage = homepage
         )
     }
 
@@ -275,12 +294,12 @@ object LxProtocolParser {
 
     fun deriveSafePluginId(rawName: String, fileNameHint: String?): String {
         val trimmedRaw = rawName.trim()
-        val sanitizedRaw = trimmedRaw.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+        val sanitizedRaw = trimmedRaw.replace(SAFE_ID_REGEX, "_")
         if (sanitizedRaw.any { it.isLetterOrDigit() }) {
             return sanitizedRaw.take(64)
         }
         val hintBase = fileNameHint?.substringBeforeLast('.')?.trim().orEmpty()
-        val sanitizedHint = hintBase.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+        val sanitizedHint = hintBase.replace(SAFE_ID_REGEX, "_")
         if (sanitizedHint.any { it.isLetterOrDigit() }) {
             return sanitizedHint.take(64)
         }
@@ -329,6 +348,12 @@ object LxProtocolParser {
 
     private fun sha256Short(input: String): String {
         val digest = MessageDigest.getInstance("SHA-256").digest(input.toByteArray(Charsets.UTF_8))
-        return digest.take(6).joinToString("") { "%02x".format(it) }
+        return buildString(12) {
+            for (i in 0 until minOf(6, digest.size)) {
+                val b = digest[i].toInt() and 0xFF
+                append(HEX_DIGITS[b ushr 4])
+                append(HEX_DIGITS[b and 0x0F])
+            }
+        }
     }
 }

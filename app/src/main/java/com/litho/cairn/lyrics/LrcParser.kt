@@ -29,9 +29,9 @@ data class ParsedLyrics(
     val isSynced: Boolean = true
 ) {
     val isEmpty: Boolean get() = lines.isEmpty()
-    val isVerbatim: Boolean get() = lines.any { it.hasWords }
-    val hasInterludes: Boolean get() = lines.any { it.isInterlude }
-    val hasAnimatedContent: Boolean get() = isVerbatim || hasInterludes
+    val isVerbatim: Boolean = lines.any { it.hasWords }
+    val hasInterludes: Boolean = lines.any { it.isInterlude }
+    val hasAnimatedContent: Boolean = isVerbatim || hasInterludes
 
     /**
      * Binary search for active line index at [positionMs].
@@ -216,16 +216,27 @@ object LrcParser {
     // NetEase YRC: [lineStart,lineDuration](wordStart,wordDuration,0)word
     private val YRC_LINE_REGEX = Regex("""^\[\s*(-?\d+)\s*,\s*(-?\d+)\s*](.+)$""")
     private val YRC_LRC_TIME_LINE_REGEX = Regex("""^\[(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?](.+)$""")
-    private val YRC_WORD_REGEX = Regex("""\(\s*(-?\d+)\s*,\s*(-?\d+)\s*,\s*-?\d+\s*\)((?:(?!\(\s*-?\d+\s*,\s*-?\d+\s*,\s*-?\d+\s*\)).)*)""")
-    private val YRC_WORD_2ARG_PREFIX_REGEX = Regex("""\(\s*(-?\d+)\s*,\s*(-?\d+)\s*\)((?:(?!\(\s*-?\d+\s*,\s*-?\d+\s*\)).)*)""")
+    private val YRC_WORD_TAG_REGEX = Regex("""\(\s*(-?\d+)\s*,\s*(-?\d+)\s*,\s*-?\d+\s*\)""")
+    private val YRC_WORD_2ARG_TAG_REGEX = Regex("""\(\s*(-?\d+)\s*,\s*(-?\d+)\s*\)""")
+    private val YRC_WORD_2ARG_BODY_PREFIX_REGEX = Regex("""^\(\s*-?\d+\s*,\s*-?\d+\s*\)""")
     private val LRC_METADATA_TAG_REGEX = Regex("""^\[(?:ti|ar|al|au|by|offset|re|ve|kana|length|total)\s*:.*]$""", RegexOption.IGNORE_CASE)
 
     // Kugou KRC: [lineStart,lineDuration]<wordOffset,wordDuration,0>word
-    private val KRC_WORD_REGEX = Regex("""<\s*(-?\d+)\s*,\s*(-?\d+)\s*,\s*-?\d+\s*>([^<]*)""")
+    private val KRC_WORD_TAG_REGEX = Regex("""<\s*(-?\d+)\s*,\s*(-?\d+)\s*,\s*-?\d+\s*>""")
 
     // QQ QRC: [lineStart,lineDuration]word(wordStart,wordDuration)...
-    private val QRC_WORD_REGEX = Regex("""((?:(?!\(\s*-?\d+\s*,\s*-?\d+\s*\)).)+)\(\s*(-?\d+)\s*,\s*(-?\d+)\s*\)""")
+    private val QRC_WORD_TAG_REGEX = Regex("""\(\s*(-?\d+)\s*,\s*(-?\d+)\s*\)""")
     private val QRC_XML_CONTENT_REGEX = Regex("""LyricContent="([^"]*)"""")
+
+    private val BASE64_DECODE_TABLE = IntArray(128) { -1 }.apply {
+        for (c in 'A'..'Z') this[c.code] = c.code - 'A'.code
+        for (c in 'a'..'z') this[c.code] = c.code - 'a'.code + 26
+        for (c in '0'..'9') this[c.code] = c.code - '0'.code + 52
+        this['+'.code] = 62
+        this['-'.code] = 62
+        this['/'.code] = 63
+        this['_'.code] = 63
+    }
 
     // TTML / AMLL verbatim: <p begin="..." end="...">...<span begin="..." end="...">word</span>...</p>
     private val TTML_P_REGEX = Regex("""<p\b([^>]*)>(.*?)</p>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
@@ -555,8 +566,11 @@ object LrcParser {
     )
 
     private fun parseYrc(raw: String): List<LyricLine> {
+        if (raw.indexOf('[') < 0 || raw.indexOf('(') < 0 || raw.indexOf(',') < 0) return emptyList()
         var offsetMs = 0L
-        OFFSET_TAG_REGEX.find(raw)?.let { offsetMs = it.groupValues[1].toLongOrNull() ?: 0L }
+        if (raw.contains("offset", ignoreCase = true)) {
+            OFFSET_TAG_REGEX.find(raw)?.let { offsetMs = it.groupValues[1].toLongOrNull() ?: 0L }
+        }
 
         val parsedWordLines = ArrayList<RawYrcParsedLine>()
         val fallbackPlainLines = ArrayList<Pair<Long, Pair<Long, String>>>()
@@ -596,8 +610,8 @@ object LrcParser {
                 else -> continue
             }
 
-            val matches = YRC_WORD_REGEX.findAll(body).toList()
-            if (matches.isEmpty()) {
+            var match = YRC_WORD_TAG_REGEX.find(body)
+            if (match == null) {
                 val cleanPlain = body.trim()
                 if (cleanPlain.isNotEmpty() && !cleanPlain.startsWith("<")) {
                     fallbackPlainLines.add(rawLineStart to (rawLineDur to cleanPlain))
@@ -605,13 +619,20 @@ object LrcParser {
                 continue
             }
 
-            val rawWords = ArrayList<Triple<Long, Long, String>>(matches.size)
-            for (wm in matches) {
-                val wStart = wm.groupValues[1].toLongOrNull() ?: continue
-                val wDur = (wm.groupValues[2].toLongOrNull() ?: 0L).coerceAtLeast(1L)
-                val wText = wm.groupValues[3]
-                if (wText.isEmpty()) continue
-                rawWords.add(Triple(wStart, wDur, wText))
+            val rawWords = ArrayList<Triple<Long, Long, String>>(16)
+            while (match != null) {
+                val nextMatch = match.next()
+                val textStart = match.range.last + 1
+                val textEnd = nextMatch?.range?.first ?: body.length
+                val wText = if (textEnd > textStart) body.substring(textStart, textEnd) else ""
+                if (wText.isNotEmpty()) {
+                    val wStart = match.groupValues[1].toLongOrNull()
+                    if (wStart != null) {
+                        val wDur = (match.groupValues[2].toLongOrNull() ?: 0L).coerceAtLeast(1L)
+                        rawWords.add(Triple(wStart, wDur, wText))
+                    }
+                }
+                match = nextMatch
             }
             if (rawWords.isNotEmpty()) {
                 parsedWordLines.add(RawYrcParsedLine(rawLineStart, rawLineDur, rawWords))
@@ -675,8 +696,11 @@ object LrcParser {
     }
 
     private fun parseYrcPrefix2Arg(raw: String): List<LyricLine> {
+        if (raw.indexOf('[') < 0 || raw.indexOf('(') < 0 || raw.indexOf(',') < 0) return emptyList()
         var offsetMs = 0L
-        OFFSET_TAG_REGEX.find(raw)?.let { offsetMs = it.groupValues[1].toLongOrNull() ?: 0L }
+        if (raw.contains("offset", ignoreCase = true)) {
+            OFFSET_TAG_REGEX.find(raw)?.let { offsetMs = it.groupValues[1].toLongOrNull() ?: 0L }
+        }
 
         val out = ArrayList<LyricLine>()
         val creditLines = ArrayList<LyricLine>()
@@ -693,23 +717,31 @@ object LrcParser {
             val body = m.groupValues[3]
             val bodyTrimmed = body.trimStart()
             if (!bodyTrimmed.startsWith("(")) continue
-            if (!Regex("""^\(\s*-?\d+\s*,\s*-?\d+\s*\)""").containsMatchIn(bodyTrimmed)) continue
+            if (!YRC_WORD_2ARG_BODY_PREFIX_REGEX.containsMatchIn(bodyTrimmed)) continue
 
             val rawLineStart = m.groupValues[1].toLongOrNull()?.coerceAtLeast(0L) ?: continue
             val lineStart = (rawLineStart - offsetMs).coerceAtLeast(0L)
             val lineDur = (m.groupValues[2].toLongOrNull() ?: 0L).coerceAtLeast(0L)
-            val matches = YRC_WORD_2ARG_PREFIX_REGEX.findAll(body).toList()
-            if (matches.isEmpty()) continue
+            var wm: MatchResult? = YRC_WORD_2ARG_TAG_REGEX.find(body) ?: continue
 
-            val words = ArrayList<LyricWord>(matches.size)
+            val words = ArrayList<LyricWord>(16)
             val textSb = StringBuilder()
-            for (wm in matches) {
-                val wStart = ((wm.groupValues[1].toLongOrNull() ?: continue).coerceAtLeast(0L) - offsetMs).coerceAtLeast(0L)
-                val wDur = (wm.groupValues[2].toLongOrNull() ?: 0L).coerceAtLeast(1L)
-                val wText = wm.groupValues[3]
-                if (wText.isEmpty()) continue
-                words.add(LyricWord(startMs = wStart, durationMs = wDur, text = wText))
-                textSb.append(wText)
+            while (wm != null) {
+                val cur = wm
+                val nextWm = cur.next()
+                val textStart = cur.range.last + 1
+                val textEnd = nextWm?.range?.first ?: body.length
+                val wText = if (textEnd > textStart) body.substring(textStart, textEnd) else ""
+                if (wText.isNotEmpty()) {
+                    val rawWordStart = cur.groupValues[1].toLongOrNull()
+                    if (rawWordStart != null) {
+                        val wStart = (rawWordStart.coerceAtLeast(0L) - offsetMs).coerceAtLeast(0L)
+                        val wDur = (cur.groupValues[2].toLongOrNull() ?: 0L).coerceAtLeast(1L)
+                        words.add(LyricWord(startMs = wStart, durationMs = wDur, text = wText))
+                        textSb.append(wText)
+                    }
+                }
+                wm = nextWm
             }
             val cleanText = textSb.toString().trim()
             if (cleanText.isEmpty() || words.isEmpty()) continue
@@ -828,7 +860,19 @@ object LrcParser {
         val minutes = clamped / 60_000L
         val seconds = (clamped % 60_000L) / 1_000L
         val millis = clamped % 1_000L
-        return String.format(java.util.Locale.US, "[%02d:%02d.%03d]", minutes, seconds, millis)
+        return buildString(11) {
+            append('[')
+            if (minutes < 10L) append('0')
+            append(minutes)
+            append(':')
+            if (seconds < 10L) append('0')
+            append(seconds)
+            append('.')
+            if (millis < 100L) append('0')
+            if (millis < 10L) append('0')
+            append(millis)
+            append(']')
+        }
     }
 
     private data class JsonLyricBundle(
@@ -867,9 +911,7 @@ object LrcParser {
     private fun extractNestedJsonLyric(json: String, key: String): String? {
         val direct = extractJsonStringField(json, key)
         if (!direct.isNullOrBlank()) return direct
-        val keyRegex = Regex(""""${Regex.escape(key)}"\s*:\s*\{""")
-        val match = keyRegex.find(json) ?: return null
-        val objStart = match.range.last
+        val objStart = findJsonFieldValueStart(json, key, '{') ?: return null
         var depth = 0
         var inString = false
         var escaped = false
@@ -904,10 +946,29 @@ object LrcParser {
     }
 
     private fun extractJsonStringField(json: String, key: String): String? {
-        val keyRegex = Regex(""""${Regex.escape(key)}"\s*:\s*"""")
-        val match = keyRegex.find(json) ?: return null
-        val parsed = readJsonStringValue(json, match.range.last + 1) ?: return null
+        val quoteStart = findJsonFieldValueStart(json, key, '"') ?: return null
+        val parsed = readJsonStringValue(json, quoteStart + 1) ?: return null
         return parsed.first.takeIf { it.isNotBlank() }
+    }
+
+    private fun findJsonFieldValueStart(json: String, key: String, expectedOpenChar: Char): Int? {
+        val quotedKey = "\"$key\""
+        var fromIndex = 0
+        while (fromIndex < json.length) {
+            val idx = json.indexOf(quotedKey, fromIndex)
+            if (idx < 0) return null
+            var pos = idx + quotedKey.length
+            while (pos < json.length && json[pos].isWhitespace()) pos++
+            if (pos < json.length && json[pos] == ':') {
+                pos++
+                while (pos < json.length && json[pos].isWhitespace()) pos++
+                if (pos < json.length && json[pos] == expectedOpenChar) {
+                    return pos
+                }
+            }
+            fromIndex = idx + quotedKey.length
+        }
+        return null
     }
 
     private fun readJsonStringValue(json: String, contentStart: Int): Pair<String, Int>? {
@@ -1032,8 +1093,11 @@ object LrcParser {
     }
 
     private fun parseKrc(raw: String): List<LyricLine> {
+        if (raw.indexOf('[') < 0 || raw.indexOf('<') < 0 || raw.indexOf(',') < 0) return emptyList()
         var offsetMs = 0L
-        OFFSET_TAG_REGEX.find(raw)?.let { offsetMs = it.groupValues[1].toLongOrNull() ?: 0L }
+        if (raw.contains("offset", ignoreCase = true)) {
+            OFFSET_TAG_REGEX.find(raw)?.let { offsetMs = it.groupValues[1].toLongOrNull() ?: 0L }
+        }
 
         val out = ArrayList<LyricLine>()
         for (line in raw.lineSequence()) {
@@ -1044,18 +1108,27 @@ object LrcParser {
             val lineStart = (rawStart - offsetMs).coerceAtLeast(0L)
             val lineDur = (m.groupValues[2].toLongOrNull() ?: 0L).coerceAtLeast(0L)
             val body = m.groupValues[3]
-            val matches = KRC_WORD_REGEX.findAll(body).toList()
-            if (matches.isEmpty()) continue
+            var wm: MatchResult? = KRC_WORD_TAG_REGEX.find(body) ?: continue
 
-            val words = ArrayList<LyricWord>(matches.size)
+            val words = ArrayList<LyricWord>(16)
             val textSb = StringBuilder()
-            for (wm in matches) {
-                val relOffset = (wm.groupValues[1].toLongOrNull() ?: continue).coerceAtLeast(0L)
-                val wDur = (wm.groupValues[2].toLongOrNull() ?: 0L).coerceAtLeast(1L)
-                val wText = wm.groupValues[3]
-                if (wText.isEmpty()) continue
-                words.add(LyricWord(startMs = lineStart + relOffset, durationMs = wDur, text = wText))
-                textSb.append(wText)
+            while (wm != null) {
+                val cur = wm
+                val nextWm = cur.next()
+                val textStart = cur.range.last + 1
+                val rawEnd = nextWm?.range?.first ?: body.length
+                val ltIdx = body.indexOf('<', textStart)
+                val textEnd = if (ltIdx in textStart until rawEnd) ltIdx else rawEnd
+                val wText = if (textEnd > textStart) body.substring(textStart, textEnd) else ""
+                if (wText.isNotEmpty()) {
+                    val relOffset = cur.groupValues[1].toLongOrNull()?.coerceAtLeast(0L)
+                    if (relOffset != null) {
+                        val wDur = (cur.groupValues[2].toLongOrNull() ?: 0L).coerceAtLeast(1L)
+                        words.add(LyricWord(startMs = lineStart + relOffset, durationMs = wDur, text = wText))
+                        textSb.append(wText)
+                    }
+                }
+                wm = nextWm
             }
             val cleanText = textSb.toString().trim()
             if (cleanText.isEmpty() || words.isEmpty()) continue
@@ -1073,8 +1146,11 @@ object LrcParser {
     }
 
     private fun parseQrc(raw: String): List<LyricLine> {
+        if (raw.indexOf('[') < 0 || raw.indexOf('(') < 0 || raw.indexOf(',') < 0) return emptyList()
         var offsetMs = 0L
-        OFFSET_TAG_REGEX.find(raw)?.let { offsetMs = it.groupValues[1].toLongOrNull() ?: 0L }
+        if (raw.contains("offset", ignoreCase = true)) {
+            OFFSET_TAG_REGEX.find(raw)?.let { offsetMs = it.groupValues[1].toLongOrNull() ?: 0L }
+        }
 
         val out = ArrayList<LyricLine>()
         for (line in raw.lineSequence()) {
@@ -1085,19 +1161,26 @@ object LrcParser {
             val lineStart = (rawStart - offsetMs).coerceAtLeast(0L)
             val lineDur = (m.groupValues[2].toLongOrNull() ?: 0L).coerceAtLeast(0L)
             val body = m.groupValues[3]
-            val matches = QRC_WORD_REGEX.findAll(body).toList()
-            if (matches.isEmpty()) continue
+            var wm: MatchResult? = QRC_WORD_TAG_REGEX.find(body) ?: continue
 
-            val words = ArrayList<LyricWord>(matches.size)
+            val words = ArrayList<LyricWord>(16)
             val textSb = StringBuilder()
-            for (wm in matches) {
-                val wText = wm.groupValues[1]
-                val rawWordStart = (wm.groupValues[2].toLongOrNull() ?: continue).coerceAtLeast(0L)
-                val wStart = (rawWordStart - offsetMs).coerceAtLeast(0L)
-                val wDur = (wm.groupValues[3].toLongOrNull() ?: 0L).coerceAtLeast(1L)
-                if (wText.isEmpty()) continue
-                words.add(LyricWord(startMs = wStart, durationMs = wDur, text = wText))
-                textSb.append(wText)
+            var prevEnd = 0
+            while (wm != null) {
+                val cur = wm
+                val wordStartIdx = cur.range.first
+                val wText = if (wordStartIdx > prevEnd) body.substring(prevEnd, wordStartIdx) else ""
+                prevEnd = cur.range.last + 1
+                if (wText.isNotEmpty()) {
+                    val rawWordStart = cur.groupValues[1].toLongOrNull()?.coerceAtLeast(0L)
+                    if (rawWordStart != null) {
+                        val wStart = (rawWordStart - offsetMs).coerceAtLeast(0L)
+                        val wDur = (cur.groupValues[2].toLongOrNull() ?: 0L).coerceAtLeast(1L)
+                        words.add(LyricWord(startMs = wStart, durationMs = wDur, text = wText))
+                        textSb.append(wText)
+                    }
+                }
+                wm = cur.next()
             }
             val cleanText = textSb.toString().trim()
             if (cleanText.isEmpty() || words.isEmpty()) continue
@@ -1115,29 +1198,31 @@ object LrcParser {
     }
 
     private fun decodeBase64Flexible(input: String): ByteArray? {
-        val clean = input.filterNot { it.isWhitespace() }
-        if (clean.length < 4 || clean.length % 4 != 0) return null
-        val out = ByteArrayOutputStream((clean.length * 3) / 4)
+        var nonWsCount = 0
+        for (i in 0 until input.length) {
+            if (!input[i].isWhitespace()) nonWsCount++
+        }
+        if (nonWsCount < 4 || nonWsCount % 4 != 0) return null
+        val out = ByteArray((nonWsCount * 3) / 4)
+        var outIdx = 0
         var acc = 0
         var bits = 0
-        for (ch in clean) {
+        for (i in 0 until input.length) {
+            val ch = input[i]
+            if (ch.isWhitespace()) continue
             if (ch == '=') break
-            val v = when (ch) {
-                in 'A'..'Z' -> ch.code - 'A'.code
-                in 'a'..'z' -> ch.code - 'a'.code + 26
-                in '0'..'9' -> ch.code - '0'.code + 52
-                '+', '-' -> 62
-                '/', '_' -> 63
-                else -> return null
-            }
+            val code = ch.code
+            if (code >= BASE64_DECODE_TABLE.size) return null
+            val v = BASE64_DECODE_TABLE[code]
+            if (v < 0) return null
             acc = (acc shl 6) or v
             bits += 6
             if (bits >= 8) {
                 bits -= 8
-                out.write((acc ushr bits) and 0xFF)
+                out[outIdx++] = ((acc ushr bits) and 0xFF).toByte()
             }
         }
-        return out.toByteArray()
+        return if (outIdx == out.size) out else out.copyOf(outIdx)
     }
 
     private fun parseEnhancedLrcWords(
@@ -1455,6 +1540,7 @@ object LrcParser {
     }
 
     private fun unescapeXml(value: String): String {
+        if (!value.contains('&')) return value
         return value
             .replace("&apos;", "'")
             .replace("&quot;", "\"")
@@ -1467,8 +1553,10 @@ object LrcParser {
 
     private fun parseEntries(raw: String): List<Pair<Long, String>> {
         var offsetMs = 0L
-        OFFSET_TAG_REGEX.find(raw)?.let { match ->
-            offsetMs = match.groupValues[1].toLongOrNull() ?: 0L
+        if (raw.contains("offset", ignoreCase = true)) {
+            OFFSET_TAG_REGEX.find(raw)?.let { match ->
+                offsetMs = match.groupValues[1].toLongOrNull() ?: 0L
+            }
         }
 
         val entries = ArrayList<Pair<Long, String>>()
@@ -1476,25 +1564,42 @@ object LrcParser {
             val trimmed = stripBom(line).trim()
             if (trimmed.isEmpty()) continue
 
-            val matches = TIME_TAG_REGEX.findAll(trimmed).toList()
-            if (matches.isEmpty()) {
+            val firstMatch = TIME_TAG_REGEX.find(trimmed)
+            if (firstMatch == null) {
                 if (trimmed.startsWith("{")) {
                     parseNetEaseJsonCreditLine(trimmed, offsetMs)?.let { entries.add(it) }
                 }
                 continue
             }
 
-            val text = trimmed.substring(matches.last().range.last + 1).trim()
+            var lastMatch: MatchResult = firstMatch
+            var count = 1
+            while (true) {
+                val next = lastMatch.next() ?: break
+                lastMatch = next
+                count++
+            }
+            val text = trimmed.substring(lastMatch.range.last + 1).trim()
             if (text.isEmpty()) continue
 
-            for (match in matches) {
+            if (count == 1) {
                 val baseMs = parseTimeTagMillis(
-                    match.groupValues[1],
-                    match.groupValues[2],
-                    match.groupValues.getOrNull(3).orEmpty()
+                    firstMatch.groupValues[1],
+                    firstMatch.groupValues[2],
+                    firstMatch.groupValues.getOrNull(3).orEmpty()
                 )
-                val timestamp = (baseMs - offsetMs).coerceAtLeast(0L)
-                entries.add(timestamp to text)
+                entries.add((baseMs - offsetMs).coerceAtLeast(0L) to text)
+            } else {
+                var cur: MatchResult? = firstMatch
+                while (cur != null) {
+                    val baseMs = parseTimeTagMillis(
+                        cur.groupValues[1],
+                        cur.groupValues[2],
+                        cur.groupValues.getOrNull(3).orEmpty()
+                    )
+                    entries.add((baseMs - offsetMs).coerceAtLeast(0L) to text)
+                    cur = cur.next()
+                }
             }
         }
 

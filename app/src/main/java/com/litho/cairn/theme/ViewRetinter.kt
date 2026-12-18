@@ -50,6 +50,11 @@ internal class ViewRetinter(
     private val bgMap = HashMap<Int, Int>()
     private val fgCache = IdentityHashMap<ColorStateList, ColorStateList>()
     private val bgCache = IdentityHashMap<ColorStateList, ColorStateList>()
+    private var cachedOverlayProvider: ElevationOverlayProvider? = null
+
+    private fun overlayProvider(context: Context): ElevationOverlayProvider {
+        return cachedOverlayProvider ?: ElevationOverlayProvider(context).also { cachedOverlayProvider = it }
+    }
 
     init {
         // First role wins on equal RGB, so the order resolves the few legitimate collisions
@@ -83,27 +88,17 @@ internal class ViewRetinter(
             val mapped = mapper(src.defaultColor)
             return if (mapped == src.defaultColor) src else ColorStateList.valueOf(mapped)
         }
-        val count = 1 shl PROBE_ATTRS.size
-        val specs = arrayOfNulls<IntArray>(count)
+        val count = PROBE_POSITIVE_STATES.size
         val colors = IntArray(count)
         var changed = false
         for (mask in 0 until count) {
-            val positive = ArrayList<Int>(PROBE_ATTRS.size)
-            val explicit = IntArray(PROBE_ATTRS.size)
-            for (i in PROBE_ATTRS.indices) {
-                val on = (mask shr i) and 1 == 1
-                if (on) positive.add(PROBE_ATTRS[i])
-                explicit[i] = if (on) PROBE_ATTRS[i] else -PROBE_ATTRS[i]
-            }
-            val original = src.getColorForState(positive.toIntArray(), src.defaultColor)
+            val original = src.getColorForState(PROBE_POSITIVE_STATES[mask], src.defaultColor)
             val mapped = mapper(original)
             if (mapped != original) changed = true
-            specs[mask] = explicit
             colors[mask] = mapped
         }
         if (!changed) return src
-        @Suppress("UNCHECKED_CAST")
-        return ColorStateList(specs as Array<IntArray>, colors)
+        return ColorStateList(PROBE_EXPLICIT_STATES, colors)
     }
 
     fun apply(v: View) {
@@ -131,7 +126,7 @@ internal class ViewRetinter(
 
     private fun elevatedSurface(context: Context, surfaceColor: Int, elevationPx: Float): Int {
         if (elevationPx <= 0f) return surfaceColor
-        val provider = ElevationOverlayProvider(context)
+        val provider = overlayProvider(context)
         if (!provider.isThemeElevationOverlayEnabled) return surfaceColor
         // Returning to the compiled base surface lets MaterialShapeDrawable apply its native overlay once.
         if (to === base && surfaceColor == base[Role.SURFACE]) return surfaceColor
@@ -176,7 +171,7 @@ internal class ViewRetinter(
             val isSurface = v.getTag(R.id.cairn_theme_surface_overlay) == true ||
                 (d.color and RGB) == (from[Role.SURFACE] and RGB)
             val elev = ViewCompat.getElevation(v)
-            if (isSurface && elev > 0f && ElevationOverlayProvider(v.context).isThemeElevationOverlayEnabled) {
+            if (isSurface && elev > 0f && overlayProvider(v.context).isThemeElevationOverlayEnabled) {
                 v.setTag(R.id.cairn_theme_surface_overlay, true)
                 d.mutate()
                 d.color = elevatedSurface(v.context, to[Role.SURFACE], elev)
@@ -395,7 +390,7 @@ internal class ViewRetinter(
         val surface = to[Role.SURFACE]
         val accent = to[Role.SECONDARY]
         val onSurface = to[Role.TEXT_PRIMARY]
-        val thumbOff = ElevationOverlayProvider(v.context).let {
+        val thumbOff = overlayProvider(v.context).let {
             if (it.isThemeElevationOverlayEnabled) it.compositeOverlay(surface, 1f * density) else surface
         }
 
@@ -458,6 +453,22 @@ internal class ViewRetinter(
             android.R.attr.state_checked,
             android.R.attr.state_activated
         )
+
+        private val PROBE_POSITIVE_STATES: Array<IntArray> = Array(1 shl PROBE_ATTRS.size) { mask ->
+            val count = Integer.bitCount(mask)
+            val arr = IntArray(count)
+            var idx = 0
+            for (i in PROBE_ATTRS.indices) {
+                if ((mask ushr i) and 1 == 1) arr[idx++] = PROBE_ATTRS[i]
+            }
+            arr
+        }
+
+        private val PROBE_EXPLICIT_STATES: Array<IntArray> = Array(1 shl PROBE_ATTRS.size) { mask ->
+            IntArray(PROBE_ATTRS.size) { i ->
+                if ((mask ushr i) and 1 == 1) PROBE_ATTRS[i] else -PROBE_ATTRS[i]
+            }
+        }
 
         private val FOREGROUND_ORDER = arrayOf(
             Role.TEXT_PRIMARY, Role.TEXT_SECONDARY, Role.ON_PRIMARY, Role.ON_SECONDARY, Role.ON_ERROR,

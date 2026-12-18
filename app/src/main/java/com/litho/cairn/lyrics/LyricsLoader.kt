@@ -86,7 +86,16 @@ class LyricsLoader(
         val lrcRaw = sidecarMap["lrc"]?.let { readTextWithCharsetDetection(it) }
         val explicitTransRaw = (sidecarMap["tlyric"] ?: sidecarMap["trans.lrc"])
             ?.let { readTextWithCharsetDetection(it) }
-        val effectiveTransRaw = explicitTransRaw ?: LrcParser.extractBilingualTranslations(lrcRaw)
+        var lazyBilingualTrans: String? = null
+        var bilingualComputed = false
+        fun resolveEffectiveTrans(): String? {
+            if (explicitTransRaw != null) return explicitTransRaw
+            if (!bilingualComputed) {
+                bilingualComputed = true
+                lazyBilingualTrans = LrcParser.extractBilingualTranslations(lrcRaw)
+            }
+            return lazyBilingualTrans
+        }
 
         // 3. Sidecar verbatim files (.yrc / .qrc / .krc / .elrc / .lrcx / .ttml)
         for (ext in VERBATIM_EXTENSIONS) {
@@ -94,7 +103,7 @@ class LyricsLoader(
             val rawVerbatim = decodeSidecarText(ext, bytes)
             val parsed = LrcParser.parse(
                 rawLrc = lrcRaw,
-                rawTranslation = effectiveTransRaw,
+                rawTranslation = resolveEffectiveTrans(),
                 rawVerbatim = rawVerbatim
             )
             if (!parsed.isEmpty) return parsed
@@ -116,7 +125,7 @@ class LyricsLoader(
         val parsedEmbedded = if (embeddedResult != null && !embeddedResult.isEmpty) {
             LrcParser.parse(
                 rawLrc = embeddedResult.lrc,
-                rawTranslation = embeddedResult.translation ?: effectiveTransRaw,
+                rawTranslation = embeddedResult.translation ?: resolveEffectiveTrans(),
                 rawVerbatim = embeddedResult.verbatim
             )
         } else {
@@ -176,22 +185,31 @@ class LyricsLoader(
         out: MutableMap<String, ByteArray>
     ) {
         if (parent == null) return
+        var missingCount = 0
         for (ext in ALL_SIDECAR_EXTENSIONS) {
             val sidecar = File(parent, "$baseName.$ext")
             if (sidecar.isFile && sidecar.canRead() && sidecar.length() in 1..MAX_LRC_BYTES) {
                 runCatching { sidecar.readBytes() }.getOrNull()?.let { out[ext] = it }
             }
+            if (!out.containsKey(ext)) {
+                missingCount++
+            }
         }
-        // Case-insensitive pass for filesystems where Song.YRC / Song.LRC differs in case
+        if (missingCount == 0) return
+        // Case-insensitive pass for filesystems where Song.YRC / Song.LRC differs in case.
+        // Filter by filename in memory before issuing stat() syscalls (isFile/canRead/length).
         if (parent.isDirectory && parent.canRead()) {
             val lowerBase = baseName.lowercase(Locale.US)
+            val missingNames = HashMap<String, String>(missingCount * 2)
+            for (ext in ALL_SIDECAR_EXTENSIONS) {
+                if (!out.containsKey(ext)) {
+                    missingNames["$lowerBase.$ext"] = ext
+                }
+            }
             parent.listFiles()?.forEach { file ->
-                if (!file.isFile || !file.canRead() || file.length() !in 1..MAX_LRC_BYTES) return@forEach
-                val lowerName = file.name.lowercase(Locale.US)
-                for (ext in ALL_SIDECAR_EXTENSIONS) {
-                    if (!out.containsKey(ext) && lowerName == "$lowerBase.$ext") {
-                        runCatching { file.readBytes() }.getOrNull()?.let { out[ext] = it }
-                    }
+                val ext = missingNames[file.name.lowercase(Locale.US)] ?: return@forEach
+                if (file.isFile && file.canRead() && file.length() in 1..MAX_LRC_BYTES) {
+                    runCatching { file.readBytes() }.getOrNull()?.let { out[ext] = it }
                 }
             }
         }

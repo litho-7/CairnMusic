@@ -79,26 +79,116 @@ data class CairnOnlineMarker(
         }
 
         private fun parseCoreJson(json: String): CairnOnlineMarker? {
-            if (!json.trimStart().startsWith("{")) return null
-            val platform = extractJsonString(json, "platform").orEmpty().trim()
-            val sourceId = extractJsonString(json, "sourceId").orEmpty().trim()
-            val trackId = extractJsonString(json, "trackId").orEmpty().trim()
+            val trimmed = json.trimStart()
+            if (!trimmed.startsWith("{")) return null
+            var platform = ""
+            var sourceId = ""
+            var trackId = ""
+            var quality: String? = null
+            var title = ""
+            var artist = ""
+            var album = ""
+
+            var i = 1
+            val len = trimmed.length
+            while (i < len) {
+                while (i < len && (trimmed[i] == ' ' || trimmed[i] == '\t' || trimmed[i] == '\n' || trimmed[i] == '\r' || trimmed[i] == ',')) {
+                    i++
+                }
+                if (i >= len || trimmed[i] == '}') break
+                if (trimmed[i] != '"') {
+                    i++
+                    continue
+                }
+                val keyPair = readJsonString(trimmed, i + 1) ?: break
+                val key = keyPair.first
+                i = keyPair.second + 1
+                while (i < len && (trimmed[i] == ' ' || trimmed[i] == '\t' || trimmed[i] == '\n' || trimmed[i] == '\r')) {
+                    i++
+                }
+                if (i >= len || trimmed[i] != ':') break
+                i++
+                while (i < len && (trimmed[i] == ' ' || trimmed[i] == '\t' || trimmed[i] == '\n' || trimmed[i] == '\r')) {
+                    i++
+                }
+                if (i >= len) break
+                if (trimmed[i] == '"') {
+                    val valPair = readJsonString(trimmed, i + 1) ?: break
+                    val value = valPair.first
+                    i = valPair.second + 1
+                    when (key) {
+                        "platform" -> platform = value.trim()
+                        "sourceId" -> sourceId = value.trim()
+                        "trackId" -> trackId = value.trim()
+                        "quality" -> quality = value
+                        "title" -> title = value
+                        "artist" -> artist = value
+                        "album" -> album = value
+                    }
+                } else {
+                    i = skipJsonValue(trimmed, i)
+                }
+            }
+
             if (platform.isEmpty() && trackId.isEmpty()) return null
             return CairnOnlineMarker(
                 platform = platform,
                 sourceId = sourceId,
                 trackId = trackId.ifEmpty { Track.pluginTrackId(platform, sourceId) },
-                quality = extractJsonString(json, "quality") ?: "standard",
-                title = extractJsonString(json, "title").orEmpty(),
-                artist = extractJsonString(json, "artist").orEmpty(),
-                album = extractJsonString(json, "album").orEmpty()
+                quality = quality ?: "standard",
+                title = title,
+                artist = artist,
+                album = album
             )
         }
 
-        private fun extractJsonString(json: String, key: String): String? {
-            val regex = Regex(""""${Regex.escape(key)}"\s*:\s*"((?:[^"\\]|\\.)*)"""")
-            val raw = regex.find(json)?.groupValues?.getOrNull(1) ?: return null
-            return unescapeJson(raw)
+        private fun readJsonString(json: String, start: Int): Pair<String, Int>? {
+            var i = start
+            val len = json.length
+            var hasEscape = false
+            while (i < len) {
+                val ch = json[i]
+                if (ch == '"') {
+                    val result = if (hasEscape) unescapeJson(json.substring(start, i)) else json.substring(start, i)
+                    return result to i
+                }
+                if (ch == '\\') {
+                    hasEscape = true
+                    i += 2
+                } else {
+                    i++
+                }
+            }
+            return null
+        }
+
+        private fun skipJsonValue(json: String, start: Int): Int {
+            var i = start
+            val len = json.length
+            var depth = 0
+            var inString = false
+            while (i < len) {
+                val ch = json[i]
+                if (inString) {
+                    if (ch == '\\') {
+                        i += 2
+                        continue
+                    }
+                    if (ch == '"') inString = false
+                } else {
+                    when (ch) {
+                        '"' -> inString = true
+                        '{', '[' -> depth++
+                        '}', ']' -> {
+                            if (depth == 0) return i
+                            depth--
+                        }
+                        ',' -> if (depth == 0) return i
+                    }
+                }
+                i++
+            }
+            return len
         }
 
         private fun escapeJson(value: String): String = buildString(value.length) {
@@ -280,29 +370,38 @@ object CairnTrackMetadataTag {
     }
 
     private fun readId3CommentMarker(raf: RandomAccessFile): CairnOnlineMarker? {
-        raf.seek(3)
-        val versionMajor = raf.readUnsignedByte()
-        raf.readUnsignedByte()
-        val flags = raf.readUnsignedByte()
-        val tagSize = readSyncSafeInt(raf)
+        val header10 = ByteArray(10)
+        raf.seek(0)
+        if (raf.length() < 10) return null
+        raf.readFully(header10)
+        val versionMajor = header10[3].toInt() and 0xFF
+        val flags = header10[5].toInt() and 0xFF
+        val tagSize = syncSafeIntFromBytes(header10, 6)
         if (tagSize <= 0 || tagSize > MAX_HEADER_BYTES) return null
 
         if ((flags and 0x40) != 0) {
-            val extSize = if (versionMajor >= 4) readSyncSafeInt(raf) else raf.readInt()
-            if (extSize > 0) raf.skipBytes(extSize - 4)
+            val extBuf = ByteArray(4)
+            raf.readFully(extBuf)
+            val extSize = if (versionMajor >= 4) syncSafeIntFromBytes(extBuf, 0) else bigEndianIntFromBytes(extBuf, 0)
+            if (extSize > 4) raf.seek(raf.filePointer + extSize - 4)
         }
 
         val endPos = (10L + tagSize).coerceAtMost(raf.length())
         while (raf.filePointer + 10 <= endPos) {
-            val frameIdBytes = ByteArray(4)
-            raf.readFully(frameIdBytes)
-            if (frameIdBytes[0].toInt() == 0) break
-            val frameId = String(frameIdBytes, StandardCharsets.US_ASCII)
-            val frameSize = if (versionMajor >= 4) readSyncSafeInt(raf) else raf.readInt()
-            raf.skipBytes(2)
+            raf.readFully(header10)
+            if (header10[0].toInt() == 0) break
+            val isComm = header10[0] == 'C'.code.toByte() &&
+                header10[1] == 'O'.code.toByte() &&
+                header10[2] == 'M'.code.toByte() &&
+                header10[3] == 'M'.code.toByte()
+            val frameSize = if (versionMajor >= 4) {
+                syncSafeIntFromBytes(header10, 4)
+            } else {
+                bigEndianIntFromBytes(header10, 4)
+            }
             if (frameSize <= 0 || raf.filePointer + frameSize > endPos) break
 
-            if (frameId == "COMM" && frameSize > 4 && frameSize <= 65536) {
+            if (isComm && frameSize > 4 && frameSize <= 65536) {
                 val payload = ByteArray(frameSize)
                 raf.readFully(payload)
                 val decoded = decodeId3CommentPayload(payload)
@@ -348,14 +447,17 @@ object CairnTrackMetadataTag {
 
     private fun readFlacCommentMarker(raf: RandomAccessFile): CairnOnlineMarker? {
         raf.seek(4)
-        while (raf.filePointer + 4 <= raf.length()) {
-            val header = raf.readUnsignedByte()
+        val blockHeader = ByteArray(4)
+        val fileLength = raf.length()
+        while (raf.filePointer + 4 <= fileLength) {
+            raf.readFully(blockHeader)
+            val header = blockHeader[0].toInt() and 0xFF
             val isLast = (header and 0x80) != 0
             val blockType = header and 0x7F
-            val length = (raf.readUnsignedByte() shl 16) or
-                (raf.readUnsignedByte() shl 8) or
-                raf.readUnsignedByte()
-            if (length < 0 || raf.filePointer + length > raf.length()) break
+            val length = ((blockHeader[1].toInt() and 0xFF) shl 16) or
+                ((blockHeader[2].toInt() and 0xFF) shl 8) or
+                (blockHeader[3].toInt() and 0xFF)
+            if (length < 0 || raf.filePointer + length > fileLength) break
 
             if (blockType == 4 && length in 8..MAX_HEADER_BYTES) {
                 val data = ByteArray(length)
@@ -481,7 +583,7 @@ object CairnTrackMetadataTag {
 
             RandomAccessFile(file, "r").use { raf ->
                 raf.seek(audioStartOffset)
-                val buf = ByteArray(16 * 1024)
+                val buf = ByteArray(64 * 1024)
                 while (true) {
                     val read = raf.read(buf)
                     if (read <= 0) break
@@ -557,7 +659,7 @@ object CairnTrackMetadataTag {
             }
             RandomAccessFile(file, "r").use { raf ->
                 raf.seek(audioOffset)
-                val buf = ByteArray(16 * 1024)
+                val buf = ByteArray(64 * 1024)
                 while (true) {
                     val read = raf.read(buf)
                     if (read <= 0) break
@@ -637,6 +739,18 @@ object CairnTrackMetadataTag {
         }.toByteArray()
     }
 
+    private fun syncSafeIntFromBytes(b: ByteArray, offset: Int): Int =
+        ((b[offset].toInt() and 0x7F) shl 21) or
+            ((b[offset + 1].toInt() and 0x7F) shl 14) or
+            ((b[offset + 2].toInt() and 0x7F) shl 7) or
+            (b[offset + 3].toInt() and 0x7F)
+
+    private fun bigEndianIntFromBytes(b: ByteArray, offset: Int): Int =
+        ((b[offset].toInt() and 0xFF) shl 24) or
+            ((b[offset + 1].toInt() and 0xFF) shl 16) or
+            ((b[offset + 2].toInt() and 0xFF) shl 8) or
+            (b[offset + 3].toInt() and 0xFF)
+
     private fun readSyncSafeInt(raf: RandomAccessFile): Int {
         val b0 = raf.readUnsignedByte()
         val b1 = raf.readUnsignedByte()
@@ -652,11 +766,19 @@ object CairnTrackMetadataTag {
         (value and 0x7F).toByte()
     )
 
-    private fun intToBigEndian(value: Int): ByteArray =
-        ByteBuffer.allocate(4).order(ByteOrder.BIG_ENDIAN).putInt(value).array()
+    private fun intToBigEndian(value: Int): ByteArray = byteArrayOf(
+        ((value ushr 24) and 0xFF).toByte(),
+        ((value ushr 16) and 0xFF).toByte(),
+        ((value ushr 8) and 0xFF).toByte(),
+        (value and 0xFF).toByte()
+    )
 
-    private fun intToLittleEndian(value: Int): ByteArray =
-        ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN).putInt(value).array()
+    private fun intToLittleEndian(value: Int): ByteArray = byteArrayOf(
+        (value and 0xFF).toByte(),
+        ((value ushr 8) and 0xFF).toByte(),
+        ((value ushr 16) and 0xFF).toByte(),
+        ((value ushr 24) and 0xFF).toByte()
+    )
 
     private fun replaceFile(tmp: File, target: File): Boolean {
         if (!tmp.exists()) return false

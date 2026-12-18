@@ -352,11 +352,18 @@ class LocalLyricStorage(context: Context) {
 
     private fun safeTrackKey(trackId: String): String {
         val digest = MessageDigest.getInstance("SHA-256").digest(trackId.toByteArray(Charsets.UTF_8))
-        return digest.joinToString("") { "%02x".format(it) }.take(32)
+        return buildString(32) {
+            for (i in 0 until minOf(16, digest.size)) {
+                val b = digest[i].toInt() and 0xFF
+                append(HEX_DIGITS[b ushr 4])
+                append(HEX_DIGITS[b and 0x0F])
+            }
+        }
     }
 
     companion object {
         private const val TAG = "LocalLyricStorage"
+        private const val HEX_DIGITS = "0123456789abcdef"
         private const val PREFS_NAME = "cairn_local_lyric_storage"
         private const val KEY_TREE_URIS = "authorized_tree_uris"
         private const val IMPORTED_DIR_NAME = "imported_lyrics"

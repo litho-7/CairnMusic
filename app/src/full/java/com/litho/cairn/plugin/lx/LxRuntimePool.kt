@@ -102,9 +102,10 @@ class LxRuntimePool(
         platform: String,
         action: String,
         quality: String?,
-        musicInfoJson: String
+        musicInfoJson: String,
+        precomputedScriptHash: String? = null
     ): String = withContext(Dispatchers.IO) {
-        val scriptHash = sha256(scriptContent)
+        val scriptHash = precomputedScriptHash ?: sha256(scriptContent)
         val session = acquireWarmSession(plugin.id, scriptHash, scriptContent)
         try {
             session.mutex.withLock {
@@ -477,11 +478,18 @@ class LxRuntimePool(
 
     private fun sha256(input: String): String {
         val digest = MessageDigest.getInstance("SHA-256").digest(input.toByteArray(Charsets.UTF_8))
-        return digest.joinToString("") { "%02x".format(it) }
+        return buildString(digest.size * 2) {
+            for (b in digest) {
+                val v = b.toInt() and 0xFF
+                append(HEX_DIGITS[v ushr 4])
+                append(HEX_DIGITS[v and 0x0F])
+            }
+        }
     }
 
     companion object {
         private const val TAG = "CairnLxQuickJs"
+        private const val HEX_DIGITS = "0123456789abcdef"
         private const val INIT_TIMEOUT_MS = 15_000L
         private const val REQUEST_TIMEOUT_MS = 12_000L
         private const val IDLE_TTL_MS = 120_000L

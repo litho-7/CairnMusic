@@ -36,10 +36,15 @@ internal object CairnColorMath {
         return argb(a, r, g, b)
     }
 
+    private val SRGB_TO_LINEAR = DoubleArray(256) { i ->
+        val component = i / 255.0
+        if (component < 0.04045) component / 12.92 else ((component + 0.055) / 1.055).pow(2.4)
+    }
+
     fun colorToLab(color: Int, outLab: DoubleArray) {
-        val sr = linearize(red(color) / 255.0)
-        val sg = linearize(green(color) / 255.0)
-        val sb = linearize(blue(color) / 255.0)
+        val sr = SRGB_TO_LINEAR[red(color)]
+        val sg = SRGB_TO_LINEAR[green(color)]
+        val sb = SRGB_TO_LINEAR[blue(color)]
 
         val x = 100.0 * (sr * 0.4124 + sg * 0.3576 + sb * 0.1805)
         val y = 100.0 * (sr * 0.2126 + sg * 0.7152 + sb * 0.0722)
@@ -82,9 +87,9 @@ internal object CairnColorMath {
     }
 
     fun relativeLuminance(color: Int): Double {
-        val r = linearize(red(color) / 255.0)
-        val g = linearize(green(color) / 255.0)
-        val b = linearize(blue(color) / 255.0)
+        val r = SRGB_TO_LINEAR[red(color)]
+        val g = SRGB_TO_LINEAR[green(color)]
+        val b = SRGB_TO_LINEAR[blue(color)]
         return 0.2126 * r + 0.7152 * g + 0.0722 * b
     }
 
@@ -105,9 +110,6 @@ internal object CairnColorMath {
         val b = (blue(fg) * fa + blue(bg) * inv).roundToInt()
         return argb(255, r, g, b)
     }
-
-    private fun linearize(component: Double): Double =
-        if (component < 0.04045) component / 12.92 else ((component + 0.055) / 1.055).pow(2.4)
 
     private fun delinearize(component: Double): Int {
         val srgb = if (component > 0.0031308) {

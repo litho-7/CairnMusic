@@ -100,7 +100,104 @@ class ByteArraySeekableSource(private val data: ByteArray) : SeekableByteSource 
         return toRead
     }
 
+    override fun readUnsignedByte(): Int {
+        val pos = position.toInt()
+        if (pos >= data.size) throw java.io.EOFException("Unexpected EOF")
+        position = pos + 1L
+        return data[pos].toInt() and 0xFF
+    }
+
+    override fun readInt(): Int {
+        val pos = position.toInt()
+        if (pos + 4 > data.size) throw java.io.EOFException("Unexpected EOF")
+        position = pos + 4L
+        return ((data[pos].toInt() and 0xFF) shl 24) or
+            ((data[pos + 1].toInt() and 0xFF) shl 16) or
+            ((data[pos + 2].toInt() and 0xFF) shl 8) or
+            (data[pos + 3].toInt() and 0xFF)
+    }
+
     override fun close() {}
+}
+
+internal class BufferedSeekableSource(
+    private val delegate: SeekableByteSource,
+    bufferSize: Int = 8192
+) : SeekableByteSource {
+    private val buf = ByteArray(bufferSize)
+    private var bufStart = 0L
+    private var bufLen = 0
+    private var logicalPos = delegate.position
+
+    override val length: Long get() = delegate.length
+
+    override var position: Long
+        get() = logicalPos
+        set(value) {
+            logicalPos = value.coerceIn(0L, length)
+        }
+
+    private fun refill(): Boolean {
+        delegate.position = logicalPos
+        bufStart = logicalPos
+        val n = delegate.read(buf, 0, buf.size)
+        if (n <= 0) {
+            bufLen = 0
+            return false
+        }
+        bufLen = n
+        return true
+    }
+
+    override fun read(buffer: ByteArray, offset: Int, count: Int): Int {
+        if (count <= 0) return 0
+        if (logicalPos >= length) return -1
+        var totalRead = 0
+        while (totalRead < count && logicalPos < length) {
+            val offsetInBuf = logicalPos - bufStart
+            if (offsetInBuf in 0 until bufLen.toLong()) {
+                val avail = bufLen - offsetInBuf.toInt()
+                val toCopy = minOf(avail, count - totalRead)
+                System.arraycopy(buf, offsetInBuf.toInt(), buffer, offset + totalRead, toCopy)
+                logicalPos += toCopy
+                totalRead += toCopy
+            } else if (count - totalRead >= buf.size) {
+                delegate.position = logicalPos
+                val n = delegate.read(buffer, offset + totalRead, count - totalRead)
+                if (n <= 0) break
+                logicalPos += n
+                totalRead += n
+            } else {
+                if (!refill()) break
+            }
+        }
+        return if (totalRead == 0) -1 else totalRead
+    }
+
+    override fun readUnsignedByte(): Int {
+        val offsetInBuf = logicalPos - bufStart
+        if (offsetInBuf !in 0 until bufLen.toLong()) {
+            if (!refill()) throw java.io.EOFException("Unexpected EOF")
+        }
+        val b = buf[(logicalPos - bufStart).toInt()].toInt() and 0xFF
+        logicalPos++
+        return b
+    }
+
+    override fun readInt(): Int {
+        val offsetInBuf = logicalPos - bufStart
+        if (offsetInBuf in 0..(bufLen - 4).toLong()) {
+            val idx = offsetInBuf.toInt()
+            logicalPos += 4L
+            return ((buf[idx].toInt() and 0xFF) shl 24) or
+                ((buf[idx + 1].toInt() and 0xFF) shl 16) or
+                ((buf[idx + 2].toInt() and 0xFF) shl 8) or
+                (buf[idx + 3].toInt() and 0xFF)
+        }
+        return super.readInt()
+    }
+
+    override fun close() = delegate.close()
 }
 
 /**
@@ -137,33 +234,44 @@ object EmbeddedLyricsReader {
 
     fun read(source: SeekableByteSource): EmbeddedLyricsResult {
         if (source.length < 12) return EmbeddedLyricsResult()
+        val buffered = if (source is ByteArraySeekableSource || source is BufferedSeekableSource) {
+            source
+        } else {
+            BufferedSeekableSource(source)
+        }
         val candidates = ArrayList<TagCandidate>(4)
 
         val head = ByteArray(8)
-        source.position = 0L
-        source.readFully(head)
-        val magic4 = String(head, 0, 4, StandardCharsets.US_ASCII)
-        val ftyp4 = String(head, 4, 4, StandardCharsets.US_ASCII)
+        buffered.position = 0L
+        buffered.readFully(head)
 
         when {
-            magic4.startsWith("ID3") -> {
-                val id3End = readId3v2(source, candidates)
+            head[0] == 'I'.code.toByte() && head[1] == 'D'.code.toByte() && head[2] == '3'.code.toByte() -> {
+                val id3End = readId3v2(buffered, candidates)
                 // Some FLAC files have an ID3v2 header prepended before fLaC
-                if (id3End > 0 && id3End + 4 <= source.length) {
-                    source.position = id3End
+                if (id3End > 0 && id3End + 4 <= buffered.length) {
+                    buffered.position = id3End
                     val afterId3 = ByteArray(4)
-                    source.readFully(afterId3)
-                    if (String(afterId3, StandardCharsets.US_ASCII) == "fLaC") {
-                        readFlac(source, id3End, candidates)
+                    buffered.readFully(afterId3)
+                    if (isFourCc(afterId3, 'f', 'L', 'a', 'C')) {
+                        readFlac(buffered, id3End, candidates)
                     }
                 }
             }
-            magic4 == "fLaC" -> readFlac(source, 0L, candidates)
-            magic4 == "OggS" -> readOgg(source, candidates)
-            ftyp4 == "ftyp" -> readMp4(source, candidates)
+            isFourCc(head, 'f', 'L', 'a', 'C') -> readFlac(buffered, 0L, candidates)
+            isFourCc(head, 'O', 'g', 'g', 'S') -> readOgg(buffered, candidates)
+            head[4] == 'f'.code.toByte() && head[5] == 't'.code.toByte() &&
+                head[6] == 'y'.code.toByte() && head[7] == 'p'.code.toByte() -> readMp4(buffered, candidates)
         }
 
         return assembleResult(candidates)
+    }
+
+    private fun isFourCc(bytes: ByteArray, c0: Char, c1: Char, c2: Char, c3: Char): Boolean {
+        return bytes[0] == c0.code.toByte() &&
+            bytes[1] == c1.code.toByte() &&
+            bytes[2] == c2.code.toByte() &&
+            bytes[3] == c3.code.toByte()
     }
 
     private fun assembleResult(candidates: List<TagCandidate>): EmbeddedLyricsResult {
@@ -234,21 +342,23 @@ object EmbeddedLyricsReader {
             }
         }
 
+        val scratch = ByteArray(4)
         if (versionMajor == 2) {
+            val id3v22 = ByteArray(3)
             while (source.position + 6 <= endPos) {
-                val idBytes = ByteArray(3)
-                source.readFully(idBytes)
-                if (idBytes[0].toInt() == 0) break
-                val frameId = String(idBytes, StandardCharsets.US_ASCII)
+                source.readFully(id3v22)
+                if (id3v22[0].toInt() == 0) break
+                val isUlt = id3v22[0] == 'U'.code.toByte() && id3v22[1] == 'L'.code.toByte() && id3v22[2] == 'T'.code.toByte()
+                val isTxx = id3v22[0] == 'T'.code.toByte() && id3v22[1] == 'X'.code.toByte() && id3v22[2] == 'X'.code.toByte()
                 val frameSize = (source.readUnsignedByte() shl 16) or
                     (source.readUnsignedByte() shl 8) or
                     source.readUnsignedByte()
                 if (frameSize <= 0 || source.position + frameSize > endPos) break
-                if ((frameId == "ULT" || frameId == "TXX") && frameSize <= MAX_LYRIC_BYTES) {
+                if ((isUlt || isTxx) && frameSize <= MAX_LYRIC_BYTES) {
                     val rawPayload = ByteArray(frameSize)
                     source.readFully(rawPayload)
                     val payload = if (globalUnsync) deunsynchronize(rawPayload) else rawPayload
-                    if (frameId == "ULT") {
+                    if (isUlt) {
                         decodeUsltPayload(payload)?.let { out.add(TagCandidate("USLT", it)) }
                     } else {
                         decodeTxxxPayload(payload)?.let { (desc, value) ->
@@ -263,19 +373,18 @@ object EmbeddedLyricsReader {
         }
 
         while (source.position + 10 <= endPos) {
-            val frameIdBytes = ByteArray(4)
-            source.readFully(frameIdBytes)
-            if (frameIdBytes[0].toInt() == 0) break
-            val frameId = String(frameIdBytes, StandardCharsets.US_ASCII)
+            source.readFully(scratch)
+            if (scratch[0].toInt() == 0) break
+            val isUslt = isFourCc(scratch, 'U', 'S', 'L', 'T')
+            val isTxxx = !isUslt && isFourCc(scratch, 'T', 'X', 'X', 'X')
+            val isSylt = !isUslt && !isTxxx && isFourCc(scratch, 'S', 'Y', 'L', 'T')
             val frameSize = if (versionMajor >= 4) readSyncSafeInt(source) else source.readInt()
             source.readUnsignedByte() // status flags
             val formatFlags = source.readUnsignedByte()
 
             if (frameSize <= 0 || source.position + frameSize > endPos) break
 
-            if ((frameId == "USLT" || frameId == "TXXX" || frameId == "SYLT") &&
-                frameSize <= MAX_LYRIC_BYTES
-            ) {
+            if ((isUslt || isTxxx || isSylt) && frameSize <= MAX_LYRIC_BYTES) {
                 val rawPayload = ByteArray(frameSize)
                 source.readFully(rawPayload)
                 val hasDataLengthIndicator = versionMajor >= 4 && (formatFlags and 0x01) != 0
@@ -289,12 +398,12 @@ object EmbeddedLyricsReader {
                     payload = deunsynchronize(payload)
                 }
 
-                when (frameId) {
-                    "USLT" -> decodeUsltPayload(payload)?.let { out.add(TagCandidate("USLT", it)) }
-                    "TXXX" -> decodeTxxxPayload(payload)?.let { (desc, value) ->
+                when {
+                    isUslt -> decodeUsltPayload(payload)?.let { out.add(TagCandidate("USLT", it)) }
+                    isTxxx -> decodeTxxxPayload(payload)?.let { (desc, value) ->
                         maybeAddTxxxCandidate(desc, value, out)
                     }
-                    "SYLT" -> decodeSyltPayload(payload)?.let { (isVerbatim, text) ->
+                    else -> decodeSyltPayload(payload)?.let { (isVerbatim, text) ->
                         val key = if (isVerbatim) "VERBATIM" else "SYLT"
                         out.add(TagCandidate(key, text, priorityBias = 5))
                     }
@@ -578,12 +687,11 @@ object EmbeddedLyricsReader {
         out: MutableList<TagCandidate>
     ) {
         var pos = start
+        val typeBytes = ByteArray(4)
         while (pos + 8 <= end) {
             source.position = pos
             val rawSize = source.readInt().toLong() and 0xFFFFFFFFL
-            val typeBytes = ByteArray(4)
             source.readFully(typeBytes)
-            val boxType = String(typeBytes, StandardCharsets.ISO_8859_1)
 
             var headerSize = 8L
             var boxSize = rawSize
@@ -601,12 +709,16 @@ object EmbeddedLyricsReader {
             val contentStart = pos + headerSize
             val contentEnd = pos + boxSize
 
-            when (boxType) {
-                "moov", "udta" -> scanMp4Containers(source, contentStart, contentEnd, out)
-                "meta" -> if (contentStart + 4 <= contentEnd) {
-                    scanMp4Containers(source, contentStart + 4L, contentEnd, out)
-                }
-                "ilst" -> readMp4Ilst(source, contentStart, contentEnd, out)
+            when {
+                isFourCc(typeBytes, 'm', 'o', 'o', 'v') ||
+                    isFourCc(typeBytes, 'u', 'd', 't', 'a') ->
+                    scanMp4Containers(source, contentStart, contentEnd, out)
+                isFourCc(typeBytes, 'm', 'e', 't', 'a') ->
+                    if (contentStart + 4 <= contentEnd) {
+                        scanMp4Containers(source, contentStart + 4L, contentEnd, out)
+                    }
+                isFourCc(typeBytes, 'i', 'l', 's', 't') ->
+                    readMp4Ilst(source, contentStart, contentEnd, out)
             }
             pos = contentEnd
         }
@@ -619,10 +731,10 @@ object EmbeddedLyricsReader {
         out: MutableList<TagCandidate>
     ) {
         var pos = start
+        val typeBytes = ByteArray(4)
         while (pos + 8 <= end) {
             source.position = pos
             val boxSize = source.readInt().toLong() and 0xFFFFFFFFL
-            val typeBytes = ByteArray(4)
             source.readFully(typeBytes)
             if (boxSize < 8L || pos + boxSize > end) break
             val contentStart = pos + 8L
@@ -632,7 +744,7 @@ object EmbeddedLyricsReader {
                 typeBytes[1] == 'l'.code.toByte() &&
                 typeBytes[2] == 'y'.code.toByte() &&
                 typeBytes[3] == 'r'.code.toByte()
-            val isFreeform = String(typeBytes, StandardCharsets.US_ASCII) == "----"
+            val isFreeform = !isLyr && isFourCc(typeBytes, '-', '-', '-', '-')
 
             if (isLyr) {
                 readMp4DataAtoms(source, contentStart, contentEnd)?.let { text ->
@@ -652,14 +764,13 @@ object EmbeddedLyricsReader {
 
     private fun readMp4DataAtoms(source: SeekableByteSource, start: Long, end: Long): String? {
         var pos = start
+        val typeBytes = ByteArray(4)
         while (pos + 8 <= end) {
             source.position = pos
             val boxSize = source.readInt().toLong() and 0xFFFFFFFFL
-            val typeBytes = ByteArray(4)
             source.readFully(typeBytes)
             if (boxSize < 8L || pos + boxSize > end) break
-            val boxType = String(typeBytes, StandardCharsets.US_ASCII)
-            if (boxType == "data" && boxSize > 16L && boxSize - 16L <= MAX_LYRIC_BYTES) {
+            if (isFourCc(typeBytes, 'd', 'a', 't', 'a') && boxSize > 16L && boxSize - 16L <= MAX_LYRIC_BYTES) {
                 val typeIndicator = source.readInt() and 0x00FFFFFF
                 source.readInt() // locale
                 val dataLen = (boxSize - 16L).toInt()
@@ -681,19 +792,18 @@ object EmbeddedLyricsReader {
         var pos = start
         var name: String? = null
         var value: String? = null
+        val typeBytes = ByteArray(4)
         while (pos + 8 <= end) {
             source.position = pos
             val boxSize = source.readInt().toLong() and 0xFFFFFFFFL
-            val typeBytes = ByteArray(4)
             source.readFully(typeBytes)
             if (boxSize < 8L || pos + boxSize > end) break
-            val boxType = String(typeBytes, StandardCharsets.US_ASCII)
-            if (boxType == "name" && boxSize > 12L && boxSize <= 1024L) {
+            if (isFourCc(typeBytes, 'n', 'a', 'm', 'e') && boxSize > 12L && boxSize <= 1024L) {
                 source.readInt() // version + flags
                 val payload = ByteArray((boxSize - 12L).toInt())
                 source.readFully(payload)
                 name = String(payload, StandardCharsets.UTF_8).trim()
-            } else if (boxType == "data" && boxSize > 16L && boxSize - 16L <= MAX_LYRIC_BYTES) {
+            } else if (isFourCc(typeBytes, 'd', 'a', 't', 'a') && boxSize > 16L && boxSize - 16L <= MAX_LYRIC_BYTES) {
                 val typeIndicator = source.readInt() and 0x00FFFFFF
                 source.readInt() // locale
                 val payload = ByteArray((boxSize - 16L).toInt())
