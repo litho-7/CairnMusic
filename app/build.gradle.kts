@@ -55,12 +55,12 @@ android {
     productFlavors {
         create("store") {
             dimension = "edition"
+            versionNameSuffix = "-store"
             buildConfigField("boolean", "IS_FULL", "false")
         }
         create("full") {
             dimension = "edition"
             applicationIdSuffix = ".full"
-            versionNameSuffix = "-full"
             buildConfigField("boolean", "IS_FULL", "true")
         }
     }

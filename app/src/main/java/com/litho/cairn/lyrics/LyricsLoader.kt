@@ -65,6 +65,7 @@ class LyricsLoader(
         val sidecarMap = LinkedHashMap<String, ByteArray>()
         if (baseName.isNotEmpty()) {
             collectDirectSidecars(parent, baseName, sidecarMap)
+            val directKeys = sidecarMap.keys.joinToString(",")
             if (sidecarMap.isEmpty() && context != null) {
                 collectMediaStoreSidecars(parent?.absolutePath, baseName, sidecarMap)
             }
@@ -76,6 +77,10 @@ class LyricsLoader(
                     sidecarMap.putIfAbsent(ext, bytes)
                 }
             }
+            CairnLogger.d(
+                "LyricsLoader",
+                "Local sidecars track=${track.id} base=$baseName direct=[$directKeys] all=${sidecarMap.keys}"
+            )
         }
 
         val lrcRaw = sidecarMap["lrc"]?.let { readTextWithCharsetDetection(it) }

@@ -12,6 +12,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
+import android.provider.Settings
 import android.text.format.Formatter
 import android.view.View
 import androidx.activity.result.contract.ActivityResultContracts
@@ -235,6 +236,7 @@ class SettingsActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         refreshDiagnosticsSummary()
+        updateLyricFoldersSummary()
         if (locator.flavorCapabilities.isOnlineEnabled) {
             lifecycleScope.launch {
                 locator.flavorCapabilities.onlineSourceEngine.reloadPlugins()
@@ -321,20 +323,47 @@ class SettingsActivity : AppCompatActivity() {
 
     private fun updateLyricFoldersSummary() {
         val trees = locator.localLyricStorage.getAuthorizedTreeUris()
-        binding.textLyricFoldersSummary.text = if (trees.isEmpty()) {
-            getString(R.string.settings_lyric_folders_empty)
-        } else {
-            val preview = trees.joinToString("、") { locator.localLyricStorage.describeAuthorizedTree(it) }
-            "已授权 ${trees.size} 个目录：$preview"
+        val hasAllFiles = locator.localLyricStorage.hasAllFilesAccess()
+        binding.textLyricFoldersSummary.text = when {
+            hasAllFiles && trees.isEmpty() -> "已开启所有文件访问权限（自动读取全部目录 .yrc / .lrc）"
+            hasAllFiles -> "已开启所有文件权限 · 另授权 ${trees.size} 个目录"
+            trees.isEmpty() -> getString(R.string.settings_lyric_folders_empty)
+            else -> {
+                val preview = trees.joinToString("、") { locator.localLyricStorage.describeAuthorizedTree(it) }
+                "已授权 ${trees.size} 个目录：$preview"
+            }
         }
     }
 
     private fun showLyricFoldersDialog() {
         val trees = locator.localLyricStorage.getAuthorizedTreeUris()
-        if (trees.isEmpty()) {
+        val canRequestAllFiles = locator.localLyricStorage.supportsAllFilesAccessRequest() &&
+            !locator.localLyricStorage.hasAllFilesAccess()
+
+        if (trees.isEmpty() && canRequestAllFiles) {
             CairnAlertDialogBuilder(this)
                 .setTitle(R.string.settings_lyric_folders_title)
-                .setMessage("受 Android 存储权限限制，读取同目录 .yrc / .qrc / .krc / .lrc 歌词文件需要授权对应的音乐或歌词文件夹。")
+                .setMessage("受 Android 存储权限限制，读取同目录 .yrc / .qrc / .krc / .lrc 外挂歌词需要开启「所有文件访问权限」或授权指定音乐文件夹。")
+                .setNeutralButton("授权指定目录") { _, _ ->
+                    lyricFolderTreeLauncher.launch(null)
+                }
+                .setNegativeButton(R.string.action_cancel, null)
+                .setPositiveButton("开启所有文件权限") { _, _ ->
+                    openAllFilesAccessSettings()
+                }
+                .show()
+            return
+        }
+
+        if (trees.isEmpty()) {
+            val statusMsg = if (locator.localLyricStorage.hasAllFilesAccess()) {
+                "当前已拥有所有文件访问权限，软件会自动读取音频同目录下的 .yrc / .qrc / .krc / .lrc 文件。你也可以额外指定目录："
+            } else {
+                "受 Android 存储权限限制，读取同目录 .yrc / .qrc / .krc / .lrc 歌词文件需要授权对应的音乐或歌词文件夹。"
+            }
+            CairnAlertDialogBuilder(this)
+                .setTitle(R.string.settings_lyric_folders_title)
+                .setMessage(statusMsg)
                 .setNegativeButton(R.string.action_cancel, null)
                 .setPositiveButton("选择目录") { _, _ ->
                     lyricFolderTreeLauncher.launch(null)
@@ -345,7 +374,7 @@ class SettingsActivity : AppCompatActivity() {
         val names = trees.joinToString("\n• ", prefix = "• ") {
             locator.localLyricStorage.describeAuthorizedTree(it)
         }
-        CairnAlertDialogBuilder(this)
+        val builder = CairnAlertDialogBuilder(this)
             .setTitle(R.string.settings_lyric_folders_title)
             .setMessage("当前已授权以下目录读取同目录逐字/普通歌词：\n\n$names")
             .setNeutralButton("清空授权") { _, _ ->
@@ -358,7 +387,18 @@ class SettingsActivity : AppCompatActivity() {
             .setPositiveButton("添加目录") { _, _ ->
                 lyricFolderTreeLauncher.launch(null)
             }
-            .show()
+        builder.show()
+    }
+
+    private fun openAllFilesAccessSettings() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
+        val pkgIntent = Intent(
+            Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+            Uri.parse("package:$packageName")
+        )
+        runCatching { startActivity(pkgIntent) }.onFailure {
+            runCatching { startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)) }
+        }
     }
 
     private fun showWaveformModeDialog() {

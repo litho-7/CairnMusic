@@ -3,7 +3,10 @@ package com.litho.cairn.lyrics
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
+import android.os.Environment
 import android.provider.DocumentsContract
+import com.litho.cairn.BuildConfig
 import com.litho.cairn.data.model.Track
 import com.litho.cairn.diagnostics.CairnLogger
 import java.io.File
@@ -19,6 +22,18 @@ class LocalLyricStorage(context: Context) {
     private val appContext = context.applicationContext
     private val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     private val importedDir = File(appContext.filesDir, IMPORTED_DIR_NAME)
+
+    fun hasAllFilesAccess(): Boolean {
+        return Build.VERSION.SDK_INT < Build.VERSION_CODES.R || Environment.isExternalStorageManager()
+    }
+
+    fun supportsAllFilesAccessRequest(): Boolean {
+        return BuildConfig.IS_FULL && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+    }
+
+    fun hasAnySidecarAccess(): Boolean {
+        return hasAllFilesAccess() || getAuthorizedTreeUris().isNotEmpty()
+    }
 
     fun getAuthorizedTreeUris(): List<Uri> {
         val raw = prefs.getStringSet(KEY_TREE_URIS, emptySet()).orEmpty()
@@ -76,6 +91,20 @@ class LocalLyricStorage(context: Context) {
         val docId = runCatching { DocumentsContract.getTreeDocumentId(uri) }.getOrNull().orEmpty()
         val cleaned = docId.substringAfter(':', docId).trim('/')
         return cleaned.ifEmpty { uri.lastPathSegment ?: "已授权目录" }
+    }
+
+    fun buildInitialTreeUriForTrack(track: Track?): Uri? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || track == null) return null
+        val audioFolder = track.filePath?.let { File(it).parent } ?: track.folderPath
+        if (audioFolder.isNullOrBlank()) return null
+        val relPath = extractStorageRelativePath(audioFolder).trim('/')
+        if (relPath.isEmpty()) return null
+        return runCatching {
+            DocumentsContract.buildDocumentUri(
+                "com.android.externalstorage.documents",
+                "primary:$relPath"
+            )
+        }.getOrNull()
     }
 
     fun importLyricForTrack(trackId: String, sourceUri: Uri): String? {
@@ -148,7 +177,7 @@ class LocalLyricStorage(context: Context) {
             if (children.isEmpty()) continue
 
             for (child in children) {
-                if (child.isDirectory || child.size !in 1..MAX_LYRIC_BYTES) continue
+                if (child.isDirectory || child.size > MAX_LYRIC_BYTES) continue
                 val matchedExt = matchCandidateExtension(child.name, candidateNames, targetExtensions) ?: continue
                 if (out.containsKey(matchedExt)) continue
                 val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, child.docId)
@@ -174,30 +203,57 @@ class LocalLyricStorage(context: Context) {
         val audioFolder = track.filePath?.let { File(it).parent } ?: track.folderPath
         if (audioFolder.isNullOrBlank()) return treeRootId
 
-        val rootName = treeRootId.substringAfter(':', treeRootId).trim('/').substringAfterLast('/')
-        val normalizedFolder = audioFolder.replace('\\', '/').trim('/')
-        val segments = normalizedFolder.split('/').filter { it.isNotEmpty() }
+        val treeRelPath = treeRootId.substringAfter(':', treeRootId).trim('/')
+        val audioRelPath = extractStorageRelativePath(audioFolder)
+        val audioSegments = audioRelPath.split('/').filter { it.isNotEmpty() }
 
-        // If the granted tree points to an ancestor directory (e.g. "Music"), walk down the remaining segments
-        if (rootName.isNotEmpty()) {
-            val idx = segments.indexOfLast { it.equals(rootName, ignoreCase = true) }
-            if (idx >= 0) {
-                var currentDocId = treeRootId
-                var walked = true
-                for (i in (idx + 1) until segments.size) {
-                    val seg = segments[i]
-                    val childDir = listChildren(treeUri, currentDocId)
-                        .firstOrNull { it.isDirectory && it.name.equals(seg, ignoreCase = true) }
-                    if (childDir == null) {
-                        walked = false
-                        break
-                    }
-                    currentDocId = childDir.docId
-                }
-                if (walked) return currentDocId
+        val remainingSegments: List<String>? = when {
+            treeRelPath.isEmpty() -> audioSegments
+            audioRelPath.equals(treeRelPath, ignoreCase = true) -> emptyList()
+            audioRelPath.startsWith("$treeRelPath/", ignoreCase = true) -> {
+                audioRelPath.substring(treeRelPath.length + 1).split('/').filter { it.isNotEmpty() }
+            }
+            else -> {
+                val rootName = treeRelPath.substringAfterLast('/')
+                val idx = audioSegments.indexOfLast { it.equals(rootName, ignoreCase = true) }
+                if (idx >= 0) audioSegments.subList(idx + 1, audioSegments.size) else null
             }
         }
+
+        if (remainingSegments != null) {
+            var currentDocId = treeRootId
+            var walked = true
+            for (seg in remainingSegments) {
+                val childDir = listChildren(treeUri, currentDocId)
+                    .firstOrNull { it.isDirectory && it.name.equals(seg, ignoreCase = true) }
+                if (childDir == null) {
+                    walked = false
+                    break
+                }
+                currentDocId = childDir.docId
+            }
+            if (walked) return currentDocId
+        }
         return treeRootId
+    }
+
+    private fun extractStorageRelativePath(rawFolderPath: String): String {
+        val normalized = rawFolderPath.replace('\\', '/').trim('/')
+        if (normalized.startsWith("storage/emulated/")) {
+            val parts = normalized.split('/')
+            if (parts.size > 3) {
+                return parts.drop(3).joinToString("/")
+            }
+            return ""
+        }
+        if (normalized.startsWith("storage/")) {
+            val parts = normalized.split('/')
+            if (parts.size > 2) {
+                return parts.drop(2).joinToString("/")
+            }
+            return ""
+        }
+        return normalized
     }
 
     private fun listChildren(treeUri: Uri, parentDocId: String): List<SafChild> {

@@ -369,17 +369,36 @@
                         android:requiresFadingEdge="vertical"
                         android:scrollbars="none" />
 
-                    <TextView
-                        android:id="@+id/textNoLyrics"
+                    <LinearLayout
+                        android:id="@+id/emptyLyricsContainer"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_gravity="center"
                         android:gravity="center"
+                        android:orientation="vertical"
                         android:paddingHorizontal="32dp"
-                        android:text="@string/no_lyrics"
-                        android:textAppearance="?attr/textAppearanceBody2"
-                        android:textColor="@color/cairn_text_secondary"
-                        android:visibility="gone" />
+                        android:visibility="gone">
+
+                        <TextView
+                            android:id="@+id/textNoLyrics"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:gravity="center"
+                            android:minHeight="48dp"
+                            android:text="@string/no_lyrics"
+                            android:textAppearance="?attr/textAppearanceBody2"
+                            android:textColor="@color/cairn_text_secondary" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnAuthorizeLyrics"
+                            style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="16dp"
+                            android:text="授权读取 .yrc / .lrc 歌词"
+                            android:textColor="@color/cairn_primary"
+                            android:visibility="gone" />
+                    </LinearLayout>
 
                     <!-- Manual Scroll Center Seek Guideline -->
                     <LinearLayout

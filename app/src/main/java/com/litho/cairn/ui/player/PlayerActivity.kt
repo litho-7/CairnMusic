@@ -18,6 +18,7 @@ import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.view.Choreographer
 import android.view.MotionEvent
 import android.view.VelocityTracker
@@ -265,6 +266,7 @@ class PlayerActivity : AppCompatActivity() {
         updateFavoriteButton(currentState.currentTrack?.id, locator.repository.favoriteIds.value)
         val lyricsTintRes = if (showingLyrics) R.color.cairn_secondary else R.color.cairn_text_secondary
         binding.btnToggleLyrics.imageTintList = CairnTheme.colorStateList(this, lyricsTintRes)
+        binding.btnAuthorizeLyrics.setTextColor(CairnTheme.color(this, R.color.cairn_primary))
         if (::lyricsAdapter.isInitialized) lyricsAdapter.notifyDataSetChanged()
     }
 
@@ -326,6 +328,13 @@ class PlayerActivity : AppCompatActivity() {
         syncVerbatimFrameLoop()
         if (pendingSwipeDirection == 0 && !isCoverDragging && !isCoverSettling) {
             syncAdjacentCovers(locator.playbackController.state.value)
+        }
+        val state = locator.playbackController.state.value
+        if (state.currentTrack?.isLocal == true && state.lyrics.isEmpty) {
+            updateEmptyLyricsPrompt(state)
+            if (locator.localLyricStorage.hasAnySidecarAccess()) {
+                locator.playbackController.reloadLyrics()
+            }
         }
     }
 
@@ -983,6 +992,9 @@ class PlayerActivity : AppCompatActivity() {
 
         binding.textNoLyrics.setOnClickListener {
             if (!isClosing && showingLyrics) toggleLyricsPanel()
+        }
+        binding.btnAuthorizeLyrics.setOnClickListener {
+            showLocalLyricAccessDialog()
         }
 
         binding.btnSeekLyricLine.setOnClickListener {
@@ -1849,7 +1861,9 @@ class PlayerActivity : AppCompatActivity() {
                 }
             }
             menu.addItem("授权本地歌词目录") {
-                authorizeLyricFolderLauncher.launch(null)
+                authorizeLyricFolderLauncher.launch(
+                    locator.localLyricStorage.buildInitialTreeUriForTrack(currentTrack)
+                )
             }
         }
         menu.show()
@@ -2040,7 +2054,9 @@ class PlayerActivity : AppCompatActivity() {
             lastRenderedLyrics = state.lyrics
             lastAppliedActiveIndex = -1
             lyricsAdapter.submitLyrics(state.lyrics.lines)
-            binding.textNoLyrics.visibility = if (state.lyrics.isEmpty) View.VISIBLE else View.GONE
+            updateEmptyLyricsPrompt(state)
+        } else if (state.lyrics.isEmpty) {
+            updateEmptyLyricsPrompt(state)
         }
 
         val effectivePos = (state.positionMs + locator.playerPreferences.lyricOffsetMs.value).coerceAtLeast(0L)
@@ -2053,6 +2069,70 @@ class PlayerActivity : AppCompatActivity() {
         state.lastError?.let { error ->
             CairnFeedback.show(this, error)
             locator.playbackController.clearError()
+        }
+    }
+
+    private fun updateEmptyLyricsPrompt(state: PlaybackUiState) {
+        if (!state.lyrics.isEmpty) {
+            binding.emptyLyricsContainer.visibility = View.GONE
+            return
+        }
+        binding.emptyLyricsContainer.visibility = View.VISIBLE
+        val track = state.currentTrack
+        val needsSidecarPerm = track != null && track.isLocal && !locator.localLyricStorage.hasAnySidecarAccess()
+        if (needsSidecarPerm) {
+            binding.textNoLyrics.text = "暂未读取到同目录歌词\nAndroid 存储权限默认限制读取 .yrc / .lrc 外挂文件"
+            binding.btnAuthorizeLyrics.visibility = View.VISIBLE
+            binding.btnAuthorizeLyrics.setTextColor(CairnTheme.color(this, R.color.cairn_primary))
+        } else {
+            binding.textNoLyrics.setText(R.string.no_lyrics)
+            binding.btnAuthorizeLyrics.visibility = View.GONE
+        }
+    }
+
+    private fun showLocalLyricAccessDialog() {
+        val track = locator.playbackController.state.value.currentTrack
+        val items = ArrayList<Pair<String, () -> Unit>>()
+        if (locator.localLyricStorage.supportsAllFilesAccessRequest() &&
+            !locator.localLyricStorage.hasAllFilesAccess()
+        ) {
+            items += "开启所有文件访问权限（自动读取全部目录 .yrc / .lrc）" to {
+                openAllFilesAccessSettings()
+            }
+        }
+        items += "授权本地歌词目录（选择音乐文件夹）" to {
+            authorizeLyricFolderLauncher.launch(
+                locator.localLyricStorage.buildInitialTreeUriForTrack(track)
+            )
+        }
+        if (track != null && track.isLocal) {
+            items += "手动导入本首歌词文件 (.yrc / .lrc)" to {
+                pendingImportTrackId = track.id
+                importLyricLauncher.launch(arrayOf("*/*"))
+            }
+        }
+        val labels = items.map { it.first }.toTypedArray()
+        CairnAlertDialogBuilder(this)
+            .setTitle("读取本地外挂歌词")
+            .setItems(labels) { _, which ->
+                items.getOrNull(which)?.second?.invoke()
+            }
+            .setNegativeButton(R.string.action_cancel, null)
+            .show()
+    }
+
+    private fun openAllFilesAccessSettings() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
+        val pkgIntent = Intent(
+            Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+            Uri.parse("package:$packageName")
+        )
+        runCatching { startActivity(pkgIntent) }.onFailure {
+            runCatching {
+                startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+            }.onFailure {
+                CairnFeedback.show(this, "无法打开系统权限设置，请改用目录授权")
+            }
         }
     }
 
