@@ -83,6 +83,7 @@ class ArtworkLoader(
         track: Track?,
         sizePx: Int = 160,
         placeholderRes: Int = R.drawable.ic_album_placeholder,
+        clearOnPendingLoad: Boolean = true,
         onBitmapLoaded: ((Bitmap?) -> Unit)? = null
     ) {
         loadInto(
@@ -91,6 +92,7 @@ class ArtworkLoader(
             fallbackContentUri = track?.contentUri,
             sizePx = sizePx,
             placeholderRes = placeholderRes,
+            clearOnPendingLoad = clearOnPendingLoad,
             onBitmapLoaded = onBitmapLoaded
         )
     }
@@ -101,6 +103,7 @@ class ArtworkLoader(
         fallbackContentUri: String? = null,
         sizePx: Int = 160,
         placeholderRes: Int = R.drawable.ic_album_placeholder,
+        clearOnPendingLoad: Boolean = true,
         onBitmapLoaded: ((Bitmap?) -> Unit)? = null
     ) {
         (imageView.getTag(R.id.tag_artwork_job) as? Job)?.cancel()
@@ -131,9 +134,10 @@ class ArtworkLoader(
             .mapNotNull { memoryCache.get("$key#$it") }
             .firstOrNull { !it.isRecycled }
         if (previewCached != null) {
-            imageView.setImageBitmap(previewCached)
-            onBitmapLoaded?.invoke(previewCached)
-        } else {
+            if ((imageView.drawable as? BitmapDrawable)?.bitmap !== previewCached) {
+                imageView.setImageBitmap(previewCached)
+            }
+        } else if (clearOnPendingLoad) {
             imageView.setImageResource(placeholderRes)
         }
 
@@ -145,9 +149,13 @@ class ArtworkLoader(
             withContext(Dispatchers.Main.immediate) {
                 if (imageView.getTag(R.id.tag_artwork_key) == cacheKey) {
                     if (bitmap != null && !bitmap.isRecycled) {
-                        imageView.setImageBitmap(bitmap)
+                        if ((imageView.drawable as? BitmapDrawable)?.bitmap !== bitmap) {
+                            imageView.setImageBitmap(bitmap)
+                        }
                         onBitmapLoaded?.invoke(bitmap)
-                    } else if (previewCached == null || previewCached.isRecycled) {
+                    } else if (previewCached != null && !previewCached.isRecycled) {
+                        onBitmapLoaded?.invoke(previewCached)
+                    } else {
                         imageView.setImageResource(placeholderRes)
                         onBitmapLoaded?.invoke(null)
                     }

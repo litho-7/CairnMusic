@@ -82,6 +82,9 @@ object CairnTheme {
     var coverEnabled: Boolean = false
         private set
     private var coverSeed: Int? = null
+    private var lastRequestedCoverTrackId: String? = null
+    private var lastRequestedCoverHadBitmap: Boolean = false
+    private var playerForegroundRef: WeakReference<Activity>? = null
     private var coverRequest = 0
     private var captureRequest = 0
     private val pendingMutations = ArrayList<() -> Unit>()
@@ -239,16 +242,38 @@ object CairnTheme {
         }
     }
 
+    /** Tracks whether PlayerActivity is foregrounded so background MiniPlayer binders don't trigger duplicate transitions. */
+    fun setPlayerForeground(activity: Activity, active: Boolean) {
+        if (active) {
+            playerForegroundRef = WeakReference(activity)
+        } else if (playerForegroundRef?.get() === activity) {
+            playerForegroundRef = null
+        }
+    }
+
     /** Feed the artwork of the current track; no-op unless cover coloring is enabled (but remembered). */
-    fun onCoverBitmap(bitmap: Bitmap?) {
+    fun onCoverBitmap(bitmap: Bitmap?, trackId: String? = null, fromPlayer: Boolean = false) {
+        if (!fromPlayer) {
+            val player = playerForegroundRef?.get()
+            if (player != null && !player.isFinishing && !player.isDestroyed) {
+                return
+            }
+        }
+        val safeBitmap = bitmap?.takeIf { !it.isRecycled }
+        val hasBitmap = safeBitmap != null
+        if (trackId != null && trackId == lastRequestedCoverTrackId && hasBitmap == lastRequestedCoverHadBitmap) {
+            return
+        }
+        lastRequestedCoverTrackId = trackId
+        lastRequestedCoverHadBitmap = hasBitmap
         val request = ++coverRequest
-        if (bitmap == null || bitmap.isRecycled) {
+        if (safeBitmap == null) {
             main.post { if (request == coverRequest) applyCoverSeed(null) }
             return
         }
         worker.execute {
             val seed = runCatching {
-                CoverColorExtractor.extractAccentColor(bitmap, COVER_FALLBACK)
+                CoverColorExtractor.extractAccentColor(safeBitmap, COVER_FALLBACK)
             }.onFailure {
                 CairnLogger.w("CairnTheme", "Cover color extraction failed", it)
             }.getOrDefault(COVER_FALLBACK)

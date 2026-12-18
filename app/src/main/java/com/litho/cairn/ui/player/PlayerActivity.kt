@@ -427,6 +427,7 @@ class PlayerActivity : AppCompatActivity() {
 
     override fun onStart() {
         super.onStart()
+        CairnTheme.setPlayerForeground(this, true)
         syncWaveformObserver()
         syncVerbatimFrameLoop()
         if (pendingSwipeDirection == 0 && !isCoverDragging && !isCoverSettling) {
@@ -442,6 +443,7 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     override fun onStop() {
+        CairnTheme.setPlayerForeground(this, false)
         finishCoverSwipeImmediately()
         CairnTheme.setCoverTransitionsDeferred(false)
         clearAdjacentCoverViews()
@@ -1093,11 +1095,16 @@ class PlayerActivity : AppCompatActivity() {
         val state = locator.playbackController.state.value
         val currentTrack = state.currentTrack
         lastLoadedTrackId = currentTrack?.id
+        locator.artworkLoader.cancelLoad(binding.miniHeaderCover)
         locator.artworkLoader.loadInto(
             imageView = binding.playerCover,
             track = currentTrack,
-            sizePx = COVER_ARTWORK_SIZE_PX
+            sizePx = COVER_ARTWORK_SIZE_PX,
+            clearOnPendingLoad = false
         ) { bitmap ->
+            if (lastLoadedTrackId == currentTrack?.id) {
+                applyMiniHeaderCover(bitmap)
+            }
             extractColorForCover(currentTrack?.id, bitmap)
         }
         syncAdjacentCovers(state)
@@ -1172,11 +1179,16 @@ class PlayerActivity : AppCompatActivity() {
         val state = locator.playbackController.state.value
         val currentTrack = state.currentTrack
         lastLoadedTrackId = currentTrack?.id
+        locator.artworkLoader.cancelLoad(binding.miniHeaderCover)
         locator.artworkLoader.loadInto(
             imageView = binding.playerCover,
             track = currentTrack,
-            sizePx = COVER_ARTWORK_SIZE_PX
+            sizePx = COVER_ARTWORK_SIZE_PX,
+            clearOnPendingLoad = false
         ) { bitmap ->
+            if (lastLoadedTrackId == currentTrack?.id) {
+                applyMiniHeaderCover(bitmap)
+            }
             extractColorForCover(currentTrack?.id, bitmap)
         }
         syncAdjacentCovers(state)
@@ -2397,7 +2409,12 @@ class PlayerActivity : AppCompatActivity() {
         if (trackId != lastLoadedTrackId) {
             lastAppliedActiveIndex = -1
             if (isPendingTarget) {
-                locator.artworkLoader.loadInto(binding.miniHeaderCover, track, sizePx = COVER_ARTWORK_SIZE_PX)
+                locator.artworkLoader.loadInto(
+                    imageView = binding.miniHeaderCover,
+                    track = track,
+                    sizePx = COVER_ARTWORK_SIZE_PX,
+                    clearOnPendingLoad = false
+                )
                 val previewView = if (pendingSwipeDirection == -1) binding.playerCoverNext else binding.playerCoverPrev
                 if (previewView.drawable == null) {
                     locator.artworkLoader.loadInto(previewView, track, sizePx = COVER_ARTWORK_SIZE_PX)
@@ -2405,12 +2422,18 @@ class PlayerActivity : AppCompatActivity() {
             } else {
                 lastLoadedTrackId = trackId
                 extractedAccentColor = null
-                locator.artworkLoader.loadInto(binding.miniHeaderCover, track, sizePx = COVER_ARTWORK_SIZE_PX)
+                locator.artworkLoader.cancelLoad(binding.miniHeaderCover)
+                var loadedCallbackRan = false
                 locator.artworkLoader.loadInto(
                     imageView = binding.playerCover,
                     track = track,
-                    sizePx = COVER_ARTWORK_SIZE_PX
+                    sizePx = COVER_ARTWORK_SIZE_PX,
+                    clearOnPendingLoad = false
                 ) { bitmap ->
+                    loadedCallbackRan = true
+                    if (lastLoadedTrackId == trackId) {
+                        applyMiniHeaderCover(bitmap)
+                    }
                     if (bitmap != null && !bitmap.isRecycled &&
                         binding.heroTransitionLayer.visibility == View.VISIBLE &&
                         !isClosing
@@ -2418,6 +2441,13 @@ class PlayerActivity : AppCompatActivity() {
                         binding.heroTransitionImage.setImageBitmap(bitmap)
                     }
                     extractColorForCover(trackId, bitmap)
+                }
+                // Mirror any cached preview bitmap synchronously so header cover matches title immediately.
+                if (!loadedCallbackRan) {
+                    val preview = (binding.playerCover.drawable as? BitmapDrawable)?.bitmap
+                    if (preview != null && !preview.isRecycled) {
+                        applyMiniHeaderCover(preview)
+                    }
                 }
             }
         }
@@ -2817,8 +2847,18 @@ class PlayerActivity : AppCompatActivity() {
         }
     }
 
+    private fun applyMiniHeaderCover(bitmap: android.graphics.Bitmap?) {
+        if (bitmap != null && !bitmap.isRecycled) {
+            if ((binding.miniHeaderCover.drawable as? BitmapDrawable)?.bitmap !== bitmap) {
+                binding.miniHeaderCover.setImageBitmap(bitmap)
+            }
+        } else {
+            binding.miniHeaderCover.setImageResource(R.drawable.ic_album_placeholder)
+        }
+    }
+
     private fun extractColorForCover(trackId: String?, bitmap: android.graphics.Bitmap?) {
-        CairnTheme.onCoverBitmap(bitmap)
+        CairnTheme.onCoverBitmap(bitmap, trackId = trackId, fromPlayer = true)
         colorExtractionJob?.cancel()
         if (bitmap == null || bitmap.isRecycled) {
             extractedAccentColor = null
@@ -3579,6 +3619,7 @@ class PlayerActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         Choreographer.getInstance().removeFrameCallback(coverSpringFrameCallback)
+        CairnTheme.setPlayerForeground(this, false)
         CairnTheme.setCoverTransitionsDeferred(false)
         CairnTheme.removeListener(themeListener)
         CairnMotion.isPlayerTransitionRunning = false

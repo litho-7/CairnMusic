@@ -84,8 +84,11 @@ class MiniPlayerBinder(
                 val animateSwap = lastCoverTrackId != null
                 lastCoverTrackId = resolving.id
                 locator.artworkLoader.loadInto(
-                    binding.miniCover, resolving, sizePx = 128,
-                    onBitmapLoaded = { CairnTheme.onCoverBitmap(it) }
+                    imageView = binding.miniCover,
+                    track = resolving,
+                    sizePx = 128,
+                    clearOnPendingLoad = false,
+                    onBitmapLoaded = { CairnTheme.onCoverBitmap(it, trackId = resolving.id, fromPlayer = false) }
                 )
                 if (animateSwap) CairnMotion.pulseContentCrossfade(binding.miniCover)
             }
@@ -141,8 +144,11 @@ class MiniPlayerBinder(
             val animateSwap = lastCoverTrackId != null
             lastCoverTrackId = track.id
             locator.artworkLoader.loadInto(
-                binding.miniCover, track, sizePx = 128,
-                onBitmapLoaded = { CairnTheme.onCoverBitmap(it) }
+                imageView = binding.miniCover,
+                track = track,
+                sizePx = 128,
+                clearOnPendingLoad = false,
+                onBitmapLoaded = { CairnTheme.onCoverBitmap(it, trackId = track.id, fromPlayer = false) }
             )
             if (animateSwap) CairnMotion.pulseContentCrossfade(binding.miniCover)
         }
