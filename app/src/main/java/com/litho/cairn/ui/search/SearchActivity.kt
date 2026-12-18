@@ -1,6 +1,7 @@
 package com.litho.cairn.ui.search
 
 import android.content.Context
+import android.content.res.ColorStateList
 import android.os.Bundle
 import android.text.Editable
 import android.text.TextWatcher
@@ -18,6 +19,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.SimpleItemAnimator
+import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.chip.Chip
 import com.google.android.material.chip.ChipDrawable
 import com.litho.cairn.R
@@ -25,7 +27,9 @@ import com.litho.cairn.core.CairnServiceLocator
 import com.litho.cairn.data.model.MusicPlatform
 import com.litho.cairn.data.model.Track
 import com.litho.cairn.databinding.ActivitySearchBinding
+import com.litho.cairn.databinding.SheetSearchFilterBinding
 import com.litho.cairn.theme.CairnTheme
+import com.litho.cairn.theme.cairnThemed
 import com.litho.cairn.ui.common.CairnFeedback
 import com.litho.cairn.ui.common.CairnMotion
 import com.litho.cairn.ui.common.MiniPlayerBinder
@@ -49,8 +53,8 @@ class SearchActivity : AppCompatActivity() {
     private lateinit var miniPlayerBinder: MiniPlayerBinder
 
     private var searchJob: Job? = null
-    private var currentResults: List<Track> = emptyList()
     private var selectedPlatform: String? = null
+    private var enabledPlatforms: Set<String> = emptySet()
     private var isShowingResults = false
     private var isImeAnimating = false
     private var navBarBottom = 0
@@ -120,11 +124,11 @@ class SearchActivity : AppCompatActivity() {
 
         adapter = TrackAdapter(
             artworkLoader = locator.artworkLoader,
-            onTrackClick = { track, index, coverView ->
+            onTrackClick = { track, _, coverView ->
                 val keyword = binding.editSearch.text?.toString()?.trim().orEmpty()
                 if (keyword.isNotEmpty()) saveHistoryKeyword(keyword)
                 hideKeyboard()
-                locator.playbackController.playTracks(currentResults, index)
+                locator.playbackController.playTracks(listOf(track), 0)
                 if (track.isLocal) {
                     TrackActionsHelper.openPlayer(this, coverView)
                 }
@@ -177,7 +181,27 @@ class SearchActivity : AppCompatActivity() {
         }
 
         if (locator.flavorCapabilities.isOnlineEnabled) {
-            setupPlatformFilters()
+            setupPlatformFilterButton()
+            lifecycleScope.launch {
+                repeatOnLifecycle(Lifecycle.State.STARTED) {
+                    locator.flavorCapabilities.onlineSourceEngine.plugins.collect { plugins ->
+                        val active = plugins
+                            .asSequence()
+                            .filter { it.enabled }
+                            .flatMap { it.supportedPlatforms.asSequence() }
+                            .mapNotNull { MusicPlatform.normalizeCode(it) }
+                            .toSet()
+                        enabledPlatforms = active
+                        if (selectedPlatform != null &&
+                            selectedPlatform != PLATFORM_LOCAL &&
+                            selectedPlatform !in enabledPlatforms
+                        ) {
+                            selectedPlatform = null
+                        }
+                        updateFilterButtonAppearance()
+                    }
+                }
+            }
             lifecycleScope.launch {
                 locator.flavorCapabilities.onlineSourceEngine.reloadPlugins()
             }
@@ -230,7 +254,6 @@ class SearchActivity : AppCompatActivity() {
             }
             binding.resultsContainer.visibility = View.GONE
             binding.historyContainer.visibility = View.VISIBLE
-            currentResults = emptyList()
             adapter.submitList(emptyList())
             renderHistory()
             return
@@ -243,12 +266,18 @@ class SearchActivity : AppCompatActivity() {
         binding.historyContainer.visibility = View.GONE
         binding.resultsContainer.visibility = View.VISIBLE
 
-        val localMatches = locator.repository.searchLocalTracks(query)
-        currentResults = localMatches
+        val localMatches = if (selectedPlatform == null || selectedPlatform == PLATFORM_LOCAL) {
+            locator.repository.searchLocalTracks(query)
+        } else {
+            emptyList()
+        }
         adapter.submitList(localMatches)
         updateEmptyResultState(query, localMatches, isSearchingOnline = false)
 
-        if (!locator.flavorCapabilities.isOnlineEnabled) return
+        if (!locator.flavorCapabilities.isOnlineEnabled || selectedPlatform == PLATFORM_LOCAL) {
+            CairnMotion.setAlphaVisible(binding.searchProgress, visible = false, animate = true)
+            return
+        }
 
         searchJob = lifecycleScope.launch {
             if (!immediateOnline) delay(400)
@@ -258,7 +287,6 @@ class SearchActivity : AppCompatActivity() {
                 platform = selectedPlatform
             )
             val merged = (localMatches + report.tracks).distinctBy { it.id }
-            currentResults = merged
             adapter.submitList(merged)
             CairnMotion.setAlphaVisible(binding.searchProgress, visible = false, animate = true)
             updateEmptyResultState(query, merged, isSearchingOnline = false)
@@ -272,16 +300,50 @@ class SearchActivity : AppCompatActivity() {
         }
     }
 
-    private fun setupPlatformFilters() {
-        binding.platformFilterScroll.visibility = View.VISIBLE
-        binding.chipGroupPlatforms.removeAllViews()
-        val options = listOf<Pair<String?, String>>(
-            null to "全部",
-            MusicPlatform.WY to MusicPlatform.displayName(MusicPlatform.WY),
-            MusicPlatform.TX to MusicPlatform.displayName(MusicPlatform.TX),
-            MusicPlatform.KW to MusicPlatform.displayName(MusicPlatform.KW)
-        )
-        options.forEachIndexed { idx, (code, label) ->
+    private fun setupPlatformFilterButton() {
+        binding.btnFilter.visibility = View.VISIBLE
+        updateFilterButtonAppearance()
+        binding.btnFilter.setOnClickListener {
+            hideKeyboard()
+            showPlatformFilterSheet()
+        }
+    }
+
+    private fun updateFilterButtonAppearance() {
+        val activeCode = selectedPlatform
+        val tintColor = if (activeCode != null) {
+            CairnTheme.color(this, R.color.cairn_primary)
+        } else {
+            CairnTheme.color(this, R.color.cairn_text_secondary)
+        }
+        binding.btnFilter.imageTintList = ColorStateList.valueOf(tintColor)
+        binding.btnFilter.contentDescription = if (activeCode != null) {
+            "${getString(R.string.cd_search_filter)}：${platformDisplayName(activeCode)}"
+        } else {
+            getString(R.string.cd_search_filter)
+        }
+    }
+
+    private fun platformDisplayName(code: String): String =
+        if (code == PLATFORM_LOCAL) getString(R.string.search_filter_local) else MusicPlatform.displayName(code)
+
+    private fun showPlatformFilterSheet() {
+        val sheet = BottomSheetDialog(this).cairnThemed()
+        val sheetBinding = SheetSearchFilterBinding.inflate(layoutInflater)
+        sheet.setContentView(sheetBinding.root)
+
+        val options = buildList<Pair<String?, String>> {
+            add(null to "全部")
+            add(PLATFORM_LOCAL to getString(R.string.search_filter_local))
+            for (code in MusicPlatform.BUILTIN_PLATFORMS) {
+                if (code in enabledPlatforms) {
+                    add(code to MusicPlatform.displayName(code))
+                }
+            }
+        }
+
+        sheetBinding.chipGroupPlatforms.removeAllViews()
+        options.forEach { (code, label) ->
             val chip = Chip(this).apply {
                 id = View.generateViewId()
                 setChipDrawable(
@@ -294,17 +356,25 @@ class SearchActivity : AppCompatActivity() {
                 )
                 text = label
                 isCheckable = true
-                isChecked = idx == 0
+                isChecked = code == selectedPlatform
                 setOnClickListener {
-                    selectedPlatform = code
-                    val query = binding.editSearch.text?.toString()?.trim().orEmpty()
-                    if (query.isNotEmpty()) {
-                        onQueryChanged(query, immediateOnline = true)
+                    if (selectedPlatform != code) {
+                        selectedPlatform = code
+                        updateFilterButtonAppearance()
+                        val query = binding.editSearch.text?.toString()?.trim().orEmpty()
+                        if (query.isNotEmpty()) {
+                            onQueryChanged(query, immediateOnline = true)
+                        }
                     }
+                    sheet.dismiss()
                 }
             }
-            binding.chipGroupPlatforms.addView(chip)
+            sheetBinding.chipGroupPlatforms.addView(chip)
         }
+
+        sheetBinding.textFilterHint.visibility =
+            if (enabledPlatforms.isEmpty()) View.VISIBLE else View.GONE
+        sheet.show()
     }
 
     private fun updateEmptyResultState(query: String, results: List<Track>, isSearchingOnline: Boolean) {
@@ -406,5 +476,6 @@ class SearchActivity : AppCompatActivity() {
     companion object {
         private const val KEY_SEARCH_HISTORY = "search_history"
         private const val MAX_HISTORY_ITEMS = 12
+        private const val PLATFORM_LOCAL = "local"
     }
 }

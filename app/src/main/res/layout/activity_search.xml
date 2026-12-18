@@ -14,7 +14,7 @@
         android:clipToPadding="false"
         android:orientation="vertical">
 
-    <!-- Top Search Bar (AppBarLayout carries Surface elevation overlay + optional platform filter strip) -->
+    <!-- Top Search Bar (AppBarLayout carries Surface elevation overlay) -->
     <com.google.android.material.appbar.AppBarLayout
         android:id="@+id/appBarLayout"
         style="@style/Widget.MaterialComponents.AppBarLayout.Surface"
@@ -63,26 +63,17 @@
                 android:src="@drawable/ic_close"
                 android:visibility="gone"
                 app:tint="@color/cairn_text_secondary" />
+
+            <ImageButton
+                android:id="@+id/btnFilter"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:background="@drawable/ripple_circle_bounded"
+                android:contentDescription="@string/cd_search_filter"
+                android:src="@drawable/ic_filter_list"
+                android:visibility="gone"
+                app:tint="@color/cairn_text_secondary" />
         </LinearLayout>
-
-        <HorizontalScrollView
-            android:id="@+id/platformFilterScroll"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:clipToPadding="false"
-            android:paddingHorizontal="16dp"
-            android:paddingBottom="8dp"
-            android:scrollbars="none"
-            android:visibility="gone">
-
-            <com.google.android.material.chip.ChipGroup
-                android:id="@+id/chipGroupPlatforms"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                app:chipSpacingHorizontal="8dp"
-                app:selectionRequired="true"
-                app:singleSelection="true" />
-        </HorizontalScrollView>
     </com.google.android.material.appbar.AppBarLayout>
 
     <com.google.android.material.progressindicator.LinearProgressIndicator
