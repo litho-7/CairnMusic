@@ -1,6 +1,7 @@
 package com.litho.cairn.plugin
 
 import com.litho.cairn.theme.CairnAlertDialogBuilder
+import com.litho.cairn.theme.CairnBottomSheetDialog
 import com.litho.cairn.theme.cairnThemed
 
 import android.net.Uri
@@ -152,7 +153,7 @@ class PluginManagerActivity : AppCompatActivity() {
     private fun showSourceHubSheet(engine: OnlineSourceEngine) {
         val fullEngine = engine as? FullOnlineSourceEngine ?: return
         val hubRepo = fullEngine.createSourceHubRepository()
-        val sheet = BottomSheetDialog(this).cairnThemed()
+        val sheet = CairnBottomSheetDialog(this).cairnThemed()
         val sheetBinding = SheetSourceHubBinding.inflate(layoutInflater)
         sheet.setContentView(sheetBinding.root)
 

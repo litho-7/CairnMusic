@@ -29,6 +29,7 @@ import com.litho.cairn.data.model.Track
 import com.litho.cairn.databinding.ActivitySearchBinding
 import com.litho.cairn.databinding.SheetSearchFilterBinding
 import com.litho.cairn.theme.CairnTheme
+import com.litho.cairn.theme.CairnBottomSheetDialog
 import com.litho.cairn.theme.cairnThemed
 import com.litho.cairn.ui.common.CairnFeedback
 import com.litho.cairn.ui.common.CairnMotion
@@ -367,7 +368,7 @@ class SearchActivity : AppCompatActivity() {
         if (code == PLATFORM_LOCAL) getString(R.string.search_filter_local) else MusicPlatform.displayName(code)
 
     private fun showPlatformFilterSheet() {
-        val sheet = BottomSheetDialog(this).cairnThemed()
+        val sheet = CairnBottomSheetDialog(this).cairnThemed()
         val sheetBinding = SheetSearchFilterBinding.inflate(layoutInflater)
         sheet.setContentView(sheetBinding.root)
 

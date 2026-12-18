@@ -20,6 +20,7 @@
         <item name="toolbarNavigationButtonStyle">@style/Widget.Cairn.Toolbar.NavigationButton</item>
         <item name="android:windowActivityTransitions">true</item>
         <item name="android:windowAnimationStyle">@style/Cairn.WindowAnimation</item>
+        <item name="bottomSheetDialogTheme">@style/ThemeOverlay.Cairn.BottomSheetDialog</item>
         <item name="android:windowBackground">@color/cairn_background</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
@@ -42,6 +43,11 @@
         <item name="android:activityOpenExitAnimation">@anim/cairn_page_exit</item>
         <item name="android:activityCloseEnterAnimation">@anim/cairn_page_pop_enter</item>
         <item name="android:activityCloseExitAnimation">@anim/cairn_page_pop_exit</item>
+    </style>
+
+    <style name="ThemeOverlay.Cairn.BottomSheetDialog" parent="ThemeOverlay.MaterialComponents.BottomSheetDialog">
+        <item name="android:windowAnimationStyle">@null</item>
+        <item name="android:backgroundDimEnabled">false</item>
     </style>
 
     <style name="ShapeAppearance.Cairn.Small" parent="ShapeAppearance.MaterialComponents.SmallComponent">

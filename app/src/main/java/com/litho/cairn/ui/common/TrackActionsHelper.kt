@@ -1,6 +1,7 @@
 package com.litho.cairn.ui.common
 
 import com.litho.cairn.theme.CairnAlertDialogBuilder
+import com.litho.cairn.theme.CairnBottomSheetDialog
 import com.litho.cairn.theme.cairnThemed
 
 import android.content.Context
@@ -13,7 +14,6 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.SimpleItemAnimator
-import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.textfield.TextInputEditText
 import com.google.android.material.textfield.TextInputLayout
@@ -228,7 +228,7 @@ object TrackActionsHelper {
         onPlayAll: ((List<Track>, Int) -> Unit)? = null
     ) {
         val locator = CairnServiceLocator.get(context)
-        val dialog = BottomSheetDialog(context).cairnThemed()
+        val dialog = CairnBottomSheetDialog(context).cairnThemed()
         val binding = SheetTrackListBinding.inflate(LayoutInflater.from(context))
         dialog.setContentView(binding.root)
 

@@ -33,6 +33,7 @@ import androidx.interpolator.view.animation.LinearOutSlowInInterpolator
 import androidx.recyclerview.widget.LinearSmoothScroller
 import androidx.recyclerview.widget.RecyclerView
 import androidx.transition.TransitionManager
+import com.litho.cairn.theme.CairnBottomSheetDialog
 import com.google.android.material.card.MaterialCardView
 import com.google.android.material.elevation.ElevationOverlayProvider
 import com.google.android.material.transition.MaterialFade
@@ -173,8 +174,12 @@ object CairnMotion {
         val dialog = originDialogRef?.get()
         originDialogRef = null
         if (dialog != null && dialog.isShowing) {
-            dialog.window?.setWindowAnimations(0)
-            runCatching { dialog.dismiss() }
+            if (dialog is CairnBottomSheetDialog) {
+                dialog.dismissSilently()
+            } else {
+                dialog.window?.setWindowAnimations(0)
+                runCatching { dialog.dismiss() }
+            }
         }
     }
 
