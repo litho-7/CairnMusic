@@ -2,12 +2,15 @@ package com.litho.cairn.player
 
 import android.content.ComponentName
 import android.content.Context
+import android.os.Looper
+import android.os.SystemClock
 import androidx.core.content.ContextCompat
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
+import androidx.media3.common.Tracks
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
@@ -36,6 +39,13 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
+data class PlaybackAudioFormat(
+    val mimeType: String? = null,
+    val sampleRateHz: Int = 0,
+    val bitrateKbps: Int = 0,
+    val bitDepth: Int = 0
+)
+
 data class PlaybackUiState(
     val currentTrack: Track? = null,
     val previousTrack: Track? = null,
@@ -51,6 +61,7 @@ data class PlaybackUiState(
     val repeatMode: Int = Player.REPEAT_MODE_OFF,
     val shuffleEnabled: Boolean = false,
     val lyrics: ParsedLyrics = ParsedLyrics(),
+    val audioFormat: PlaybackAudioFormat? = null,
     val lastError: String? = null
 ) {
     val isResolving: Boolean get() = resolvingTrack != null
@@ -74,6 +85,8 @@ class PlaybackController(
 
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private var mediaController: MediaController? = null
+    @Volatile
+    private var servicePlayer: Player? = null
     private var pendingAction: ((MediaController) -> Unit)? = null
     private var progressJob: Job? = null
     private var lyricLoadJob: Job? = null
@@ -82,9 +95,13 @@ class PlaybackController(
     private var loadingLyricsTrackId: String? = null
     private var cachedQueueTimeline: Timeline? = null
     private var cachedQueue: List<Track> = emptyList()
-    private var monotonicFloorTrackId: String? = null
-    private var monotonicFloorIndex: Int = -1
-    private var monotonicFloorPositionMs: Long = 0L
+    private var smoothAnchorTrackId: String? = null
+    private var smoothAnchorIndex: Int = -1
+    private var smoothAnchorMediaMs: Long = 0L
+    private var smoothAnchorRealtimeMs: Long = 0L
+    private var smoothLastRawPosMs: Long = -1L
+    private var smoothLastEmittedMs: Long = 0L
+    private var smoothClockInitialized: Boolean = false
 
     private val _sleepTimerMinutesRemaining = MutableStateFlow(0)
     val sleepTimerMinutesRemaining: StateFlow<Int> = _sleepTimerMinutesRemaining.asStateFlow()
@@ -97,6 +114,11 @@ class PlaybackController(
             if (events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION)) {
                 loadLyricsIfNeeded(_state.value.currentTrack)
             }
+        }
+
+        override fun onTracksChanged(tracks: Tracks) {
+            val extracted = extractAudioFormat(tracks)
+            _state.update { it.copy(audioFormat = extracted) }
         }
 
         override fun onPositionDiscontinuity(
@@ -446,41 +468,88 @@ class PlaybackController(
         }
     }
 
+    internal fun attachServicePlayer(player: Player) {
+        servicePlayer = player
+    }
+
+    internal fun detachServicePlayer(player: Player) {
+        if (servicePlayer === player) {
+            servicePlayer = null
+        }
+    }
+
     fun currentPositionExactMs(): Long {
-        val controller = mediaController
-        return if (controller != null && controller.isConnected) {
-            resolveMonotonicPosition(controller)
+        val livePlayer = activeMainThreadPlayer()
+        return if (livePlayer != null) {
+            resolveSmoothPosition(livePlayer)
         } else {
             _state.value.positionMs
         }
     }
 
-    private fun resetMonotonicPosition(trackId: String?, mediaItemIndex: Int, positionMs: Long) {
-        monotonicFloorTrackId = trackId
-        monotonicFloorIndex = mediaItemIndex
-        monotonicFloorPositionMs = positionMs.coerceAtLeast(0L)
+    private fun activeMainThreadPlayer(): Player? {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            servicePlayer?.let { return it }
+        }
+        return mediaController?.takeIf { it.isConnected }
     }
 
-    private fun resolveMonotonicPosition(player: Player): Long {
+    private fun resetMonotonicPosition(trackId: String?, mediaItemIndex: Int, positionMs: Long) {
+        val clamped = positionMs.coerceAtLeast(0L)
+        smoothAnchorTrackId = trackId
+        smoothAnchorIndex = mediaItemIndex
+        smoothAnchorMediaMs = clamped
+        smoothAnchorRealtimeMs = SystemClock.elapsedRealtime()
+        smoothLastRawPosMs = clamped
+        smoothLastEmittedMs = clamped
+        smoothClockInitialized = true
+    }
+
+    /**
+     * Phase-locks a smooth [SystemClock.elapsedRealtime] visual clock onto the live [Player]
+     * audio position so 60/120fps verbatim lyric sweeps neither lag behind audio nor stutter
+     * from discrete AudioTrack HAL timestamp quantization steps.
+     */
+    private fun resolveSmoothPosition(player: Player): Long {
         val rawPos = player.currentPosition.coerceAtLeast(0L)
         val trackId = player.currentMediaItem?.mediaId
         val itemIndex = player.currentMediaItemIndex
-        if (trackId != monotonicFloorTrackId || itemIndex != monotonicFloorIndex) {
-            monotonicFloorTrackId = trackId
-            monotonicFloorIndex = itemIndex
-            monotonicFloorPositionMs = rawPos
+        val nowMs = SystemClock.elapsedRealtime()
+
+        if (!smoothClockInitialized ||
+            trackId != smoothAnchorTrackId ||
+            itemIndex != smoothAnchorIndex ||
+            !player.isPlaying ||
+            player.playbackState == Player.STATE_BUFFERING
+        ) {
+            resetMonotonicPosition(trackId, itemIndex, rawPos)
             return rawPos
         }
-        // Reset on large backward jumps (e.g. external seek or single-track repeat loop) while
-        // clamping small MediaController IPC position resync jitter during continuous playback.
-        if (!player.isPlaying || rawPos + 600L < monotonicFloorPositionMs) {
-            monotonicFloorPositionMs = rawPos
+
+        val speed = player.playbackParameters.speed.coerceIn(0.25f, 4f)
+        val elapsedMs = (nowMs - smoothAnchorRealtimeMs).coerceAtLeast(0L)
+        val predicted = smoothAnchorMediaMs + (elapsedMs * speed).toLong()
+        val errorMs = rawPos - predicted
+
+        // Only hard-reset immediately on forward catch-ups > 280ms or true large backward jumps
+        // (e.g. seek or repeat loop > 650ms). Minor negative drift never flashes lyrics backward.
+        if (errorMs > 280L || errorMs < -650L) {
+            resetMonotonicPosition(trackId, itemIndex, rawPos)
             return rawPos
         }
-        if (rawPos > monotonicFloorPositionMs) {
-            monotonicFloorPositionMs = rawPos
+
+        if (rawPos != smoothLastRawPosMs) {
+            smoothLastRawPosMs = rawPos
+            val gain = if (errorMs >= -220L) 0.28f else 0.14f
+            smoothAnchorMediaMs = predicted + (errorMs * gain).toLong()
+            smoothAnchorRealtimeMs = nowMs
         }
-        return monotonicFloorPositionMs
+
+        val rawPredicted = smoothAnchorMediaMs + ((nowMs - smoothAnchorRealtimeMs).coerceAtLeast(0L) * speed).toLong()
+        val clampedLead = if (rawPos in 1L..Long.MAX_VALUE) minOf(rawPredicted, rawPos + 220L) else rawPredicted
+        val visualPos = clampedLead.coerceAtLeast(smoothLastEmittedMs)
+        smoothLastEmittedMs = visualPos
+        return visualPos
     }
 
     fun switchOnlineQuality(newQuality: String, onFinished: ((Boolean) -> Unit)? = null) {
@@ -577,7 +646,8 @@ class PlaybackController(
         val playWhenReady = player.playWhenReady
         val isBuffering = player.playbackState == Player.STATE_BUFFERING && playWhenReady
 
-        val syncedPos = resolveMonotonicPosition(player)
+        val syncedPos = resolveSmoothPosition(activeMainThreadPlayer() ?: player)
+        val liveFormat = extractAudioFormat(player.currentTracks)
         _state.update { prev ->
             if (player.mediaItemCount == 0 && prev.isBuffering && prev.currentTrack != null) {
                 return@update prev
@@ -596,9 +666,39 @@ class PlaybackController(
                 durationMs = rawDuration,
                 repeatMode = player.repeatMode,
                 shuffleEnabled = player.shuffleModeEnabled,
-                lyrics = if (keepLyrics) prev.lyrics else ParsedLyrics()
+                lyrics = if (keepLyrics) prev.lyrics else ParsedLyrics(),
+                audioFormat = liveFormat ?: if (keepLyrics) prev.audioFormat else null
             )
         }
+    }
+
+    private fun extractAudioFormat(tracks: Tracks): PlaybackAudioFormat? {
+        for (group in tracks.groups) {
+            if (group.type != C.TRACK_TYPE_AUDIO) continue
+            for (i in 0 until group.length) {
+                if (!group.isTrackSelected(i)) continue
+                val fmt = group.getTrackFormat(i)
+                val mime = fmt.sampleMimeType ?: fmt.containerMimeType
+                val sampleRate = fmt.sampleRate.takeIf { it > 0 } ?: 0
+                val bitrate = fmt.bitrate.takeIf { it > 0 }?.div(1000) ?: 0
+                val bitDepth = when (fmt.pcmEncoding) {
+                    C.ENCODING_PCM_8BIT -> 8
+                    C.ENCODING_PCM_16BIT -> 16
+                    C.ENCODING_PCM_24BIT, C.ENCODING_PCM_24BIT_BIG_ENDIAN -> 24
+                    C.ENCODING_PCM_32BIT, C.ENCODING_PCM_32BIT_BIG_ENDIAN, C.ENCODING_PCM_FLOAT -> 32
+                    else -> 0
+                }
+                if (mime != null || sampleRate > 0 || bitrate > 0 || bitDepth > 0) {
+                    return PlaybackAudioFormat(
+                        mimeType = mime,
+                        sampleRateHz = sampleRate,
+                        bitrateKbps = bitrate,
+                        bitDepth = bitDepth
+                    )
+                }
+            }
+        }
+        return null
     }
 
     fun ensureLyricsLoaded() {
@@ -659,9 +759,9 @@ class PlaybackController(
         if (progressJob?.isActive == true) return
         progressJob = scope.launch {
             while (isActive) {
-                val controller = mediaController
+                val controller = activeMainThreadPlayer()
                 if (controller != null && controller.isPlaying) {
-                    val pos = resolveMonotonicPosition(controller)
+                    val pos = resolveSmoothPosition(controller)
                     val dur = controller.duration.takeIf { it > 0L } ?: _state.value.durationMs
                     _state.update { it.copy(positionMs = pos, durationMs = dur) }
                 }

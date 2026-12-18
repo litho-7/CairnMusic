@@ -1,7 +1,9 @@
 package com.litho.cairn.data.local
 
+import android.media.AudioFormat
 import android.media.MediaExtractor
 import android.media.MediaFormat
+import android.os.Build
 import com.litho.cairn.data.model.MusicPlatform
 import com.litho.cairn.data.model.Track
 import java.io.ByteArrayOutputStream
@@ -140,6 +142,7 @@ data class AudioTechnicalInfo(
     val sampleRateHz: Int = 0,
     val channelCount: Int = 0,
     val bitrateKbps: Int = 0,
+    val bitDepth: Int = 0,
     val mimeType: String? = null,
     val marker: CairnOnlineMarker? = null
 )
@@ -160,6 +163,7 @@ object CairnTrackMetadataTag {
         var sampleRate = 0
         var channels = 0
         var bitrate = 0
+        var bitDepth = 0
         var mime: String? = null
         val extractor = MediaExtractor()
         try {
@@ -178,6 +182,11 @@ object CairnTrackMetadataTag {
                     if (format.containsKey(MediaFormat.KEY_BIT_RATE)) {
                         bitrate = (format.getInteger(MediaFormat.KEY_BIT_RATE) / 1000).coerceAtLeast(0)
                     }
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N &&
+                        format.containsKey(MediaFormat.KEY_PCM_ENCODING)
+                    ) {
+                        bitDepth = pcmEncodingToBits(format.getInteger(MediaFormat.KEY_PCM_ENCODING))
+                    }
                     break
                 }
             }
@@ -185,14 +194,51 @@ object CairnTrackMetadataTag {
         } finally {
             runCatching { extractor.release() }
         }
+        if (bitDepth == 0 && (mime?.contains("flac", ignoreCase = true) == true || file.extension.equals("flac", ignoreCase = true))) {
+            bitDepth = readFlacBitDepth(file)
+        }
         return AudioTechnicalInfo(
             fileSizeBytes = size,
             sampleRateHz = sampleRate,
             channelCount = channels,
             bitrateKbps = bitrate,
+            bitDepth = bitDepth,
             mimeType = mime,
             marker = marker
         )
+    }
+
+    private fun pcmEncodingToBits(encoding: Int): Int = when (encoding) {
+        AudioFormat.ENCODING_PCM_8BIT -> 8
+        AudioFormat.ENCODING_PCM_16BIT -> 16
+        AudioFormat.ENCODING_PCM_FLOAT -> 32
+        21 -> 24 // AudioFormat.ENCODING_PCM_24BIT_PACKED (API 31)
+        22 -> 32 // AudioFormat.ENCODING_PCM_32BIT (API 31)
+        else -> 0
+    }
+
+    private fun readFlacBitDepth(file: File): Int {
+        return runCatching {
+            RandomAccessFile(file, "r").use { raf ->
+                if (raf.length() < 26) return@runCatching 0
+                val header = ByteArray(26)
+                raf.readFully(header)
+                if (header[0] != 'f'.code.toByte() ||
+                    header[1] != 'L'.code.toByte() ||
+                    header[2] != 'a'.code.toByte() ||
+                    header[3] != 'C'.code.toByte()
+                ) {
+                    return@runCatching 0
+                }
+                val blockType = header[4].toInt() and 0x7F
+                if (blockType != 0) return@runCatching 0
+                // STREAMINFO starts at offset 8; bytes 18..21 pack sampleRate(20b), ch-1(3b), bps-1(5b), samples(4b)
+                val b12 = header[20].toInt() and 0xFF
+                val b13 = header[21].toInt() and 0xFF
+                val bpsMinus1 = ((b12 and 0x01) shl 4) or ((b13 ushr 4) and 0x0F)
+                (bpsMinus1 + 1).coerceIn(4, 32)
+            }
+        }.getOrDefault(0)
     }
 
     fun readCairnMarker(file: File): CairnOnlineMarker? {

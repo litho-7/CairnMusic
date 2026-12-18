@@ -60,6 +60,8 @@ class CairnPlaybackService : MediaSessionService() {
     private var lyricTickerJob: Job? = null
     private var currentTrackId: String? = null
     private var currentLyrics: ParsedLyrics = ParsedLyrics()
+    private var cachedTickerSourceLyrics: ParsedLyrics? = null
+    private var cachedTickerDisplayLyrics: ParsedLyrics = ParsedLyrics()
     private var lastPublishedLine: String? = null
     private val lastRetryTimestamps = HashMap<String, Long>()
 
@@ -247,6 +249,7 @@ class CairnPlaybackService : MediaSessionService() {
             .setCallback(sessionCallback)
             .setSessionActivity(sessionIntent)
             .build()
+        locator.playbackController.attachServicePlayer(player)
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? {
@@ -265,6 +268,7 @@ class CairnPlaybackService : MediaSessionService() {
         stopStatusBarLyricTicker(clearNotification = true)
         serviceScope.cancel()
         mediaSession?.run {
+            CairnServiceLocator.get(this@CairnPlaybackService).playbackController.detachServicePlayer(player)
             player.release()
             release()
         }
@@ -277,6 +281,8 @@ class CairnPlaybackService : MediaSessionService() {
         if (mediaItem == null) {
             currentTrackId = null
             currentLyrics = ParsedLyrics()
+            cachedTickerSourceLyrics = null
+            cachedTickerDisplayLyrics = ParsedLyrics()
             lastPublishedLine = null
             CairnServiceLocator.get(this).statusBarLyricController.clear()
             return
@@ -285,6 +291,8 @@ class CairnPlaybackService : MediaSessionService() {
         if (track.id == currentTrackId) return
         currentTrackId = track.id
         currentLyrics = ParsedLyrics()
+        cachedTickerSourceLyrics = null
+        cachedTickerDisplayLyrics = ParsedLyrics()
         lastPublishedLine = null
 
         val locator = CairnServiceLocator.get(this)
@@ -309,10 +317,20 @@ class CairnPlaybackService : MediaSessionService() {
                     } else {
                         currentLyrics
                     }
-                    val active = effectiveLyrics.getActiveLine(player.currentPosition)?.text
-                    if (!active.isNullOrBlank() && active != lastPublishedLine) {
-                        lastPublishedLine = active
-                        locator.statusBarLyricController.showLine(active)
+                    if (effectiveLyrics !== cachedTickerSourceLyrics) {
+                        cachedTickerSourceLyrics = effectiveLyrics
+                        cachedTickerDisplayLyrics = effectiveLyrics.withInterludes()
+                    }
+                    val activeLine = cachedTickerDisplayLyrics.getActiveLine(player.currentPosition)
+                    val active = activeLine?.takeUnless { it.isInterlude }?.text
+                    if (!active.isNullOrBlank()) {
+                        if (active != lastPublishedLine) {
+                            lastPublishedLine = active
+                            locator.statusBarLyricController.showLine(active)
+                        }
+                    } else if (lastPublishedLine != null) {
+                        lastPublishedLine = null
+                        locator.statusBarLyricController.clear()
                     }
                 } else if (lastPublishedLine != null) {
                     lastPublishedLine = null
