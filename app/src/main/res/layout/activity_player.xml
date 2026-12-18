@@ -8,36 +8,65 @@
     android:clipToPadding="false"
     android:transitionGroup="false">
 
-    <!-- Opaque backdrop that slides up/down independently of the flying cover -->
+    <!-- Subtle depth scrim behind the morphing player sheet during enter/collapse -->
     <View
-        android:id="@+id/playerBackdrop"
+        android:id="@+id/playerScrim"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:background="@color/cairn_background" />
+        android:alpha="0"
+        android:background="@android:color/black"
+        android:clickable="false"
+        android:focusable="false"
+        android:importantForAccessibility="no" />
 
-    <!-- Optional ambient cover-tinted gradient layer (enabled in Settings) -->
-    <View
-        android:id="@+id/dynamicBackgroundView"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:visibility="gone" />
-
-    <!-- Bottom-anchored blurred bell-curve audio waveform (configurable in Cover/Lyrics/Both) -->
-    <com.litho.cairn.ui.player.WaveformView
-        android:id="@+id/waveformView"
-        android:layout_width="match_parent"
-        android:layout_height="184dp"
-        android:layout_gravity="bottom"
-        android:visibility="gone" />
-
-    <LinearLayout
-        android:id="@+id/playerContentContainer"
+    <FrameLayout
+        android:id="@+id/playerSheet"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:clipChildren="false"
-        android:clipToPadding="false"
-        android:orientation="vertical"
-        android:transitionGroup="true">
+        android:clipToPadding="false">
+
+        <!-- Opaque backdrop that slides up/down independently of the flying cover -->
+        <View
+            android:id="@+id/playerBackdrop"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@color/cairn_background" />
+
+        <!-- Optional ambient cover-tinted gradient layer (enabled in Settings) -->
+        <View
+            android:id="@+id/dynamicBackgroundView"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:visibility="gone" />
+
+        <!-- Blends sheet surface smoothly into MiniPlayer cairn_surface when docking/undocking -->
+        <View
+            android:id="@+id/sheetSurfaceOverlay"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:alpha="0"
+            android:background="@color/cairn_surface"
+            android:clickable="false"
+            android:focusable="false"
+            android:importantForAccessibility="no" />
+
+        <!-- Bottom-anchored blurred bell-curve audio waveform (configurable in Cover/Lyrics/Both) -->
+        <com.litho.cairn.ui.player.WaveformView
+            android:id="@+id/waveformView"
+            android:layout_width="match_parent"
+            android:layout_height="184dp"
+            android:layout_gravity="bottom"
+            android:visibility="gone" />
+
+        <LinearLayout
+            android:id="@+id/playerContentContainer"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:clipChildren="false"
+            android:clipToPadding="false"
+            android:orientation="vertical"
+            android:transitionGroup="true">
 
         <!-- Adaptive Top Bar: Collapse + (Source Label / Compact Lyrics Header) + Symmetric Spacer -->
         <LinearLayout
@@ -87,7 +116,6 @@
                     android:layout_width="match_parent"
                     android:layout_height="48dp"
                     android:layout_gravity="center_vertical"
-                    android:background="?attr/selectableItemBackground"
                     android:clickable="true"
                     android:clipChildren="false"
                     android:clipToPadding="false"
@@ -244,6 +272,43 @@
                             android:contentDescription="@null"
                             android:scaleType="centerCrop"
                             android:src="@drawable/ic_album_placeholder" />
+
+                        <LinearLayout
+                            android:id="@+id/coverAudioBadge"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_gravity="bottom|start"
+                            android:layout_marginStart="8dp"
+                            android:layout_marginBottom="8dp"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal"
+                            android:visibility="gone">
+
+                            <TextView
+                                android:id="@+id/textCoverAudioTier"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:fontFamily="sans-serif-medium"
+                                android:includeFontPadding="false"
+                                android:paddingHorizontal="6dp"
+                                android:paddingVertical="2dp"
+                                android:textAppearance="?attr/textAppearanceOverline"
+                                android:textColor="@color/cairn_on_secondary" />
+
+                            <TextView
+                                android:id="@+id/textCoverAudioSpec"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:ellipsize="end"
+                                android:fontFamily="sans-serif-medium"
+                                android:includeFontPadding="false"
+                                android:maxLines="1"
+                                android:paddingStart="6dp"
+                                android:paddingEnd="8dp"
+                                android:paddingVertical="2dp"
+                                android:textAppearance="?attr/textAppearanceOverline"
+                                android:textColor="@color/cairn_on_primary" />
+                        </LinearLayout>
                     </com.google.android.material.card.MaterialCardView>
                 </com.litho.cairn.ui.player.SquareCoverFrameLayout>
 
@@ -681,7 +746,8 @@
                 android:src="@drawable/ic_more_horiz"
                 app:tint="@color/cairn_text_secondary" />
         </LinearLayout>
-    </LinearLayout>
+        </LinearLayout>
+    </FrameLayout>
 
     <!-- Top-level hero overlay for cover zoom transitions without translationZ shadow jumps -->
     <FrameLayout
@@ -711,6 +777,43 @@
                 android:contentDescription="@null"
                 android:scaleType="centerCrop"
                 android:src="@drawable/ic_album_placeholder" />
+
+            <LinearLayout
+                android:id="@+id/heroTransitionAudioBadge"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="bottom|start"
+                android:layout_marginStart="8dp"
+                android:layout_marginBottom="8dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:visibility="gone">
+
+                <TextView
+                    android:id="@+id/heroTextCoverAudioTier"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="sans-serif-medium"
+                    android:includeFontPadding="false"
+                    android:paddingHorizontal="6dp"
+                    android:paddingVertical="2dp"
+                    android:textAppearance="?attr/textAppearanceOverline"
+                    android:textColor="@color/cairn_on_secondary" />
+
+                <TextView
+                    android:id="@+id/heroTextCoverAudioSpec"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:fontFamily="sans-serif-medium"
+                    android:includeFontPadding="false"
+                    android:maxLines="1"
+                    android:paddingStart="6dp"
+                    android:paddingEnd="8dp"
+                    android:paddingVertical="2dp"
+                    android:textAppearance="?attr/textAppearanceOverline"
+                    android:textColor="@color/cairn_on_primary" />
+            </LinearLayout>
         </FrameLayout>
     </FrameLayout>
 </FrameLayout>
