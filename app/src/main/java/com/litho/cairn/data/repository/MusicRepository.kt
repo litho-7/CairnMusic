@@ -294,17 +294,23 @@ class MusicRepository(
 }
 
 /**
- * Pure multi-token local track search with relevance ranking.
- * Matches across title, artist, album, file name, and folder name.
+ * Pure multi-token local track search with relevance ranking and pinyin matching.
+ * Matches across title, artist, album, file name, and folder name (direct text, full pinyin,
+ * and pinyin initials).
  */
 internal object LocalTrackSearch {
     private val WHITESPACE_REGEX = Regex("\\s+")
 
-    fun search(tracks: List<Track>, query: String): List<Track> {
+    fun search(
+        tracks: List<Track>,
+        query: String,
+        pinyinMatcher: PinyinMatcher = PinyinMatcher.Default
+    ): List<Track> {
         val normalized = query.trim().lowercase().replace(WHITESPACE_REGEX, " ")
         if (normalized.isEmpty()) return tracks
         val tokens = normalized.split(' ').filter { it.isNotEmpty() }
         if (tokens.isEmpty()) return tracks
+        val compact = normalized.replace(" ", "")
 
         return tracks.mapNotNull { track ->
             val title = track.title.lowercase()
@@ -321,25 +327,65 @@ internal object LocalTrackSearch {
                 ?.lowercase()
                 .orEmpty()
 
+            var allDirectMatched = true
+            var titlePinyin: PinyinField? = null
+            var artistPinyin: PinyinField? = null
+            var albumPinyin: PinyinField? = null
+            var fileNamePinyin: PinyinField? = null
+            var folderNamePinyin: PinyinField? = null
+            var pinyinLoaded = false
+
+            fun ensurePinyinLoaded() {
+                if (pinyinLoaded) return
+                pinyinLoaded = true
+                titlePinyin = pinyinMatcher.fieldFor(title)
+                artistPinyin = pinyinMatcher.fieldFor(artist)
+                albumPinyin = pinyinMatcher.fieldFor(album)
+                fileNamePinyin = pinyinMatcher.fieldFor(fileName)
+                folderNamePinyin = pinyinMatcher.fieldFor(folderName)
+            }
+
             val allTokensMatched = tokens.all { token ->
-                title.contains(token) ||
+                val directHit = title.contains(token) ||
                     artist.contains(token) ||
                     album.contains(token) ||
                     fileName.contains(token) ||
                     folderName.contains(token)
+                if (directHit) return@all true
+                allDirectMatched = false
+                ensurePinyinLoaded()
+                titlePinyin?.matches(token) == true ||
+                    artistPinyin?.matches(token) == true ||
+                    albumPinyin?.matches(token) == true ||
+                    fileNamePinyin?.matches(token) == true ||
+                    folderNamePinyin?.matches(token) == true
             }
             if (!allTokensMatched) return@mapNotNull null
 
-            val score = when {
-                title == normalized -> 0
-                title.startsWith(normalized) -> 10
-                title.contains(normalized) -> 20
-                artist == normalized -> 30
-                artist.startsWith(normalized) -> 40
-                artist.contains(normalized) -> 50
-                album.contains(normalized) -> 60
-                tokens.any { title.contains(it) } -> 70
-                else -> 80
+            val score = if (allDirectMatched) {
+                when {
+                    title == normalized -> 0
+                    title.startsWith(normalized) -> 10
+                    title.contains(normalized) -> 20
+                    artist == normalized -> 30
+                    artist.startsWith(normalized) -> 40
+                    artist.contains(normalized) -> 50
+                    album.contains(normalized) -> 60
+                    tokens.any { title.contains(it) } -> 70
+                    else -> 80
+                }
+            } else {
+                when {
+                    titlePinyin?.isExact(compact) == true -> 100
+                    titlePinyin?.isPrefix(compact) == true -> 110
+                    titlePinyin?.matches(compact) == true -> 120
+                    artistPinyin?.isExact(compact) == true -> 130
+                    artistPinyin?.isPrefix(compact) == true -> 140
+                    artistPinyin?.matches(compact) == true -> 150
+                    albumPinyin?.matches(compact) == true -> 160
+                    tokens.any { titlePinyin?.matches(it) == true } -> 170
+                    else -> 180
+                }
             }
             ScoredTrack(track = track, score = score, titleKey = title)
         }.sortedWith(compareBy<ScoredTrack> { it.score }.thenBy { it.titleKey })
