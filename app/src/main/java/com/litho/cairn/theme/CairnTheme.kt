@@ -19,6 +19,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.view.PixelCopy
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
@@ -82,6 +83,8 @@ object CairnTheme {
         private set
     private var coverSeed: Int? = null
     private var coverRequest = 0
+    private var captureRequest = 0
+    private val pendingMutations = ArrayList<() -> Unit>()
     private var coverTransitionsDeferred = false
     private var hasPendingCoverSeed = false
     private var pendingCoverSeed: Int? = null
@@ -287,28 +290,108 @@ object CairnTheme {
 
     private fun update(activity: Activity?, originX: Float, originY: Float, transition: Transition, mutate: () -> Unit) {
         val host = activity ?: resumed?.get()
-        val decor = host?.takeIf { !it.isFinishing && !it.isDestroyed }?.window?.decorView
-        (decor as? ViewGroup)?.let { removeOverlays(it) }
-        val before = decor?.let { palette(it.context) }
-        val snapshot = if (transition != Transition.NONE &&
+        val liveHost = host?.takeIf { !it.isFinishing && !it.isDestroyed }
+        val window = liveHost?.window
+        val decor = window?.decorView
+        val shouldAnimate = transition != Transition.NONE &&
             !CairnMotion.isPlayerTransitionRunning &&
+            liveHost != null &&
+            window != null &&
             decor != null &&
+            decor.isAttachedToWindow &&
+            decor.width > 0 &&
+            decor.height > 0 &&
             animationsEnabled(decor.context)
-        ) {
-            capture(decor)
-        } else {
-            null
+
+        pendingMutations.add(mutate)
+        if (!shouldAnimate) {
+            captureRequest++
+            (decor as? ViewGroup)?.let { removeOverlays(it) }
+            commitUpdate(decor, transition, originX, originY, snapshot = null)
+            return
         }
 
-        mutate()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val req = ++captureRequest
+            val targetHost = liveHost!!
+            val targetWindow = window!!
+            val targetDecor = decor!!
+            (targetDecor as? ViewGroup)?.let { removeOverlays(it) }
+            val bitmap = try {
+                Bitmap.createBitmap(targetDecor.width, targetDecor.height, Bitmap.Config.ARGB_8888)
+            } catch (_: OutOfMemoryError) {
+                commitUpdate(targetDecor, transition, originX, originY, snapshot = null)
+                return
+            }
+            val accepted = runCatching {
+                PixelCopy.request(
+                    targetWindow,
+                    bitmap,
+                    { result ->
+                        if (req != captureRequest) {
+                            if (!bitmap.isRecycled) bitmap.recycle()
+                            return@request
+                        }
+                        val alive = !targetHost.isFinishing &&
+                            !targetHost.isDestroyed &&
+                            targetDecor.isAttachedToWindow
+                        val snapshot = if (result == PixelCopy.SUCCESS && alive) {
+                            bitmap
+                        } else {
+                            if (!bitmap.isRecycled) bitmap.recycle()
+                            null
+                        }
+                        commitUpdate(
+                            decor = targetDecor.takeIf { alive },
+                            transition = transition,
+                            originX = originX,
+                            originY = originY,
+                            snapshot = snapshot
+                        )
+                    },
+                    main
+                )
+            }.isSuccess
+            if (!accepted) {
+                if (!bitmap.isRecycled) bitmap.recycle()
+                if (req == captureRequest) {
+                    commitUpdate(targetDecor, transition, originX, originY, snapshot = null)
+                }
+            }
+            return
+        }
+
+        // Software decor.draw() ignores hardware clipToOutline (e.g. MaterialCardView cover corners),
+        // so skip the snapshot below API 26 rather than flashing square cover corners.
+        captureRequest++
+        (decor as? ViewGroup)?.let { removeOverlays(it) }
+        commitUpdate(decor, transition, originX, originY, snapshot = null)
+    }
+
+    private fun commitUpdate(
+        decor: View?,
+        transition: Transition,
+        originX: Float,
+        originY: Float,
+        snapshot: Bitmap?
+    ) {
+        val before = decor?.let { palette(it.context) }
+        val mutations = ArrayList(pendingMutations)
+        pendingMutations.clear()
+        for (mutation in mutations) mutation()
         active = true
         syncAll()
 
         if (snapshot != null && decor != null) {
             if (before === palette(decor.context)) {
-                snapshot.recycle()
+                if (!snapshot.isRecycled) snapshot.recycle()
             } else {
-                ThemeOverlay(decor.context, snapshot).show(decor as ViewGroup, transition, originX, originY)
+                (decor as? ViewGroup)?.let {
+                    removeOverlays(it)
+                    ThemeOverlay(decor.context, snapshot).show(it, transition, originX, originY)
+                } ?: run {
+                    if (!snapshot.isRecycled) snapshot.recycle()
+                }
             }
         }
         for (listener in listeners) listener.onThemeChanged()
@@ -389,17 +472,6 @@ object CairnTheme {
 
     private fun animationsEnabled(context: Context): Boolean =
         Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f
-
-    private fun capture(decor: View): Bitmap? {
-        if (!decor.isAttachedToWindow || decor.width <= 0 || decor.height <= 0) return null
-        return try {
-            Bitmap.createBitmap(decor.width, decor.height, Bitmap.Config.ARGB_8888).also {
-                decor.draw(Canvas(it))
-            }
-        } catch (_: OutOfMemoryError) {
-            null
-        }
-    }
 
     // endregion
 
