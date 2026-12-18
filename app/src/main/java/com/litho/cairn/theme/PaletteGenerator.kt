@@ -20,15 +20,65 @@ object PaletteGenerator {
     private const val HUE_SHIFT = 0.42 // ~24 degrees: primary sits next to the seed hue like the brand palette
 
     fun generate(base: CairnPalette, seed: Int, night: Boolean): CairnPalette {
+        val opaqueSeed = seed or 0xFF000000.toInt()
         val lab = DoubleArray(3)
-        CairnColorMath.colorToLab(seed or 0xFF000000.toInt(), lab)
-        val hue = atan2(lab[2], lab[1])
+        CairnColorMath.colorToLab(opaqueSeed, lab)
+        val rawHue = atan2(lab[2], lab[1])
         val seedChroma = hypot(lab[1], lab[2])
         // Near-gray seeds stay neutral; everything else is lifted to a vivid, usable chroma.
         val isNeutral = seedChroma < 10.0
         val chroma = if (isNeutral) seedChroma else seedChroma.coerceIn(28.0, 72.0)
+        val (hue, primaryHueShift) = adjustBlueHue(opaqueSeed, rawHue)
 
-        return if (night) dark(base, hue, chroma, isNeutral) else light(base, hue, chroma, isNeutral)
+        return if (night) {
+            dark(base, hue, primaryHueShift, chroma, isNeutral)
+        } else {
+            light(base, hue, chroma, isNeutral)
+        }
+    }
+
+    /**
+     * Compensates for CIE-LAB's blue-to-purple Abney shift when lightness is changed on saturated
+     * sRGB blues (e.g. #0000FF has LAB hue ~306 deg, which lifts to lavender #D2B8FD).
+     * True purples (sRGB HSV hue > 255 deg) are left untouched.
+     */
+    private fun adjustBlueHue(seed: Int, rawLabHueRad: Double): Pair<Double, Double> {
+        val hsvHue = srgbHueDeg(seed)
+        var labHueDeg = Math.toDegrees(rawLabHueRad)
+        if (labHueDeg < 0.0) labHueDeg += 360.0
+
+        var adjustedDeg = labHueDeg
+        var shiftRad = HUE_SHIFT
+        if (hsvHue in 195.0..255.0 && labHueDeg > 265.0 && labHueDeg < 316.0) {
+            val weight = if (hsvHue <= 242.0) {
+                ((hsvHue - 195.0) / 25.0).coerceIn(0.0, 1.0)
+            } else {
+                ((255.0 - hsvHue) / 13.0).coerceIn(0.0, 1.0)
+            }
+            val targetDeg = 262.0 + ((hsvHue - 195.0) / 45.0) * 10.0
+            adjustedDeg = labHueDeg + (targetDeg - labHueDeg) * weight
+            shiftRad = -HUE_SHIFT
+        } else if (hsvHue in 190.0..250.0) {
+            shiftRad = -HUE_SHIFT
+        }
+        return Math.toRadians(adjustedDeg) to shiftRad
+    }
+
+    private fun srgbHueDeg(color: Int): Double {
+        val r = CairnColorMath.red(color) / 255.0
+        val g = CairnColorMath.green(color) / 255.0
+        val b = CairnColorMath.blue(color) / 255.0
+        val mx = max(r, max(g, b))
+        val mn = min(r, min(g, b))
+        val d = mx - mn
+        if (d == 0.0) return 0.0
+        var h = when (mx) {
+            r -> 60.0 * (((g - b) / d) % 6.0)
+            g -> 60.0 * ((b - r) / d + 2.0)
+            else -> 60.0 * ((r - g) / d + 4.0)
+        }
+        if (h < 0.0) h += 360.0
+        return h
     }
 
     private fun light(base: CairnPalette, hue: Double, chroma: Double, isNeutral: Boolean): CairnPalette {
@@ -105,7 +155,7 @@ object PaletteGenerator {
         )
     }
 
-    private fun dark(base: CairnPalette, hue: Double, chroma: Double, isNeutral: Boolean): CairnPalette {
+    private fun dark(base: CairnPalette, hue: Double, primaryHueShift: Double, chroma: Double, isNeutral: Boolean): CairnPalette {
         val textSecondary = base[Role.TEXT_SECONDARY]
         val textChecks = intArrayOf(textSecondary)
 
@@ -129,8 +179,8 @@ object PaletteGenerator {
 
         val surfaces = intArrayOf(background, surface, surfaceElevated)
 
-        val primary = ensureContrast(tone(75.0, min(chroma * 0.45, 30.0), hue + HUE_SHIFT), surfaces, 4.5, lighter = true)
-        val primaryVariant = tone(56.0, min(chroma * 0.4, 28.0), hue + HUE_SHIFT)
+        val primary = ensureContrast(tone(75.0, min(chroma * 0.45, 30.0), hue + primaryHueShift), surfaces, 4.5, lighter = true)
+        val primaryVariant = tone(56.0, min(chroma * 0.4, 28.0), hue + primaryHueShift)
         val secondary = ensureContrast(tone(79.0, min(chroma * 0.55, 38.0), hue), surfaces, 4.5, lighter = true)
         val secondaryVariant = tone(61.0, min(chroma * 0.45, 32.0), hue)
         val onAccent = tone(10.0, 6.0, hue)

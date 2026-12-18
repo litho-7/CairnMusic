@@ -118,6 +118,44 @@ class PaletteGeneratorTest {
         }
     }
 
+    @Test
+    fun pureBlueSeedsStayBlueInsteadOfShiftingPurple() {
+        val pureBlues = listOf(
+            0xFF0000FF.toInt(),
+            0xFF0033FF.toInt(),
+            0xFF0066FF.toInt(),
+            0xFF0088FF.toInt()
+        )
+        for (seed in pureBlues) {
+            val dark = PaletteGenerator.generate(darkBase, seed, night = true)
+            val secondary = dark[Role.SECONDARY]
+            val primary = dark[Role.PRIMARY]
+            val bg = dark[Role.BACKGROUND]
+            assertTrue(
+                "Dark secondary for ${hex(seed)} should stay blue, not lavender (got ${hex(secondary)})",
+                CairnColorMath.blue(secondary) > CairnColorMath.red(secondary) &&
+                    CairnColorMath.green(secondary) > CairnColorMath.red(secondary)
+            )
+            assertTrue(
+                "Dark primary for ${hex(seed)} should stay cool blue (got ${hex(primary)})",
+                CairnColorMath.blue(primary) > CairnColorMath.red(primary) &&
+                    CairnColorMath.green(primary) > CairnColorMath.red(primary)
+            )
+            assertTrue(
+                "Dark background for ${hex(seed)} should stay blue-tinted (got ${hex(bg)})",
+                CairnColorMath.blue(bg) >= CairnColorMath.green(bg) &&
+                    CairnColorMath.green(bg) >= CairnColorMath.red(bg)
+            )
+        }
+
+        val purple = PaletteGenerator.generate(darkBase, 0xFF8E24AA.toInt(), night = true)[Role.SECONDARY]
+        assertTrue(
+            "True purple seed should remain purple (got ${hex(purple)})",
+            CairnColorMath.red(purple) > CairnColorMath.green(purple) &&
+                CairnColorMath.blue(purple) > CairnColorMath.green(purple)
+        )
+    }
+
     private fun deltaE(c1: Int, c2: Int): Double {
         val lab1 = DoubleArray(3)
         val lab2 = DoubleArray(3)
