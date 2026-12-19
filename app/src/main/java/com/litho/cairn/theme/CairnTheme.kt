@@ -19,6 +19,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.view.MotionEvent
 import android.view.PixelCopy
 import android.view.View
 import android.view.ViewGroup
@@ -678,7 +679,14 @@ object CairnTheme {
             setTag(R.id.cairn_theme_skip, true)
             setLayerType(LAYER_TYPE_HARDWARE, null)
             importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+            isClickable = false
+            isFocusable = false
+            isFocusableInTouchMode = false
         }
+
+        override fun dispatchTouchEvent(ev: MotionEvent?): Boolean = false
+
+        override fun onTouchEvent(event: MotionEvent?): Boolean = false
 
         fun show(decor: ViewGroup, transition: Transition, screenX: Float, screenY: Float) {
             elevation = 1000f * resources.displayMetrics.density

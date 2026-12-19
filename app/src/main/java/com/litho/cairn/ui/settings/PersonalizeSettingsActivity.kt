@@ -63,6 +63,7 @@ class PersonalizeSettingsActivity : AppCompatActivity() {
 
         binding.personalizePager.adapter = PersonalizePagerAdapter(this)
         binding.personalizePager.offscreenPageLimit = 2
+        binding.personalizePager.isSaveEnabled = false
         tabMediator = TabLayoutMediator(binding.personalizeTabs, binding.personalizePager) { tab, position ->
             tab.text = when (position) {
                 TAB_THEME -> getString(R.string.settings_tab_theme)
@@ -77,11 +78,19 @@ class PersonalizeSettingsActivity : AppCompatActivity() {
             }
         })
 
-        val initialTab = intent.getIntExtra(EXTRA_INITIAL_TAB, TAB_THEME).coerceIn(TAB_THEME, TAB_LYRICS)
-        if (initialTab != TAB_THEME) {
-            binding.personalizePager.setCurrentItem(initialTab, false)
-            previewController.onTabChanged(initialTab, animate = false)
+        val initialTab = (savedInstanceState?.getInt(STATE_CURRENT_TAB)
+            ?: intent.getIntExtra(EXTRA_INITIAL_TAB, TAB_THEME))
+            .coerceIn(TAB_THEME, TAB_LYRICS)
+        binding.personalizePager.setCurrentItem(initialTab, false)
+        binding.personalizeTabs.getTabAt(initialTab)?.select()
+        previewController.onTabChanged(initialTab, animate = false)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        if (::binding.isInitialized) {
+            outState.putInt(STATE_CURRENT_TAB, binding.personalizePager.currentItem)
         }
+        super.onSaveInstanceState(outState)
     }
 
     override fun onResume() {
@@ -123,6 +132,7 @@ class PersonalizeSettingsActivity : AppCompatActivity() {
         const val TAB_PLAYER = 1
         const val TAB_LYRICS = 2
         const val EXTRA_INITIAL_TAB = "extra_initial_tab"
+        private const val STATE_CURRENT_TAB = "state_current_tab"
 
         fun createIntent(context: Context, initialTab: Int = TAB_THEME): Intent =
             Intent(context, PersonalizeSettingsActivity::class.java)

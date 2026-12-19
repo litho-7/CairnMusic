@@ -8,6 +8,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
+import androidx.core.graphics.ColorUtils
 import androidx.interpolator.view.animation.FastOutSlowInInterpolator
 import com.litho.cairn.R
 import com.litho.cairn.core.CairnServiceLocator
@@ -349,9 +350,7 @@ internal class PhonePreviewController(
         val textSecondary = palette[Role.TEXT_SECONDARY]
         val divider = palette[Role.DIVIDER]
 
-        val barStrong = blendColor(bg, textSecondary, 0.34f)
-        val barSoft = blendColor(bg, textSecondary, 0.18f)
-        val coverBlock = blendColor(bg, textSecondary, 0.22f)
+        val (barStrong, barSoft, coverBlock) = placeholderColors(bg, textSecondary, divider)
 
         home.phoneHomeRoot.setBackgroundColor(bg)
         home.phoneHomeStatusBar.setBackgroundColor(surface)
@@ -417,9 +416,7 @@ internal class PhonePreviewController(
         val textSecondary = palette[Role.TEXT_SECONDARY]
         val divider = palette[Role.DIVIDER]
 
-        val barStrong = blendColor(bg, textSecondary, 0.34f)
-        val barSoft = blendColor(bg, textSecondary, 0.18f)
-        val coverBlock = blendColor(bg, textSecondary, 0.22f)
+        val (barStrong, barSoft, coverBlock) = placeholderColors(bg, textSecondary, divider)
 
         val dynamicBgOn = prefs.dynamicBackground.value
         val pullOn = prefs.pullToDismissEnabled.value
@@ -512,6 +509,7 @@ internal class PhonePreviewController(
         player.phoneActionMore.setColorFilter(textSecondary)
 
         val compactLyrics = activeMode == Mode.PLAYER_LYRICS && compactOn
+        player.phoneSeekSection.visibility = if (compactLyrics) View.GONE else View.VISIBLE
         player.phoneBottomActionBar.visibility = if (compactLyrics) View.GONE else View.VISIBLE
         player.phoneTransportSection.visibility = if (compactLyrics) View.GONE else View.VISIBLE
 
@@ -561,6 +559,23 @@ internal class PhonePreviewController(
         cornerRadius = radiusDp * activity.resources.displayMetrics.density
         setColor(Color.TRANSPARENT)
         setStroke((activity.resources.displayMetrics.density * 1f).toInt().coerceAtLeast(1), strokeColor)
+    }
+
+    private fun placeholderColors(bg: Int, textSecondary: Int, divider: Int): Triple<Int, Int, Int> {
+        val isLight = ColorUtils.calculateLuminance(bg) > 0.5
+        return if (isLight) {
+            Triple(
+                blendColor(bg, divider, 0.90f),
+                blendColor(bg, divider, 0.50f),
+                blendColor(bg, divider, 0.72f)
+            )
+        } else {
+            Triple(
+                blendColor(bg, textSecondary, 0.34f),
+                blendColor(bg, textSecondary, 0.18f),
+                blendColor(bg, textSecondary, 0.22f)
+            )
+        }
     }
 
     private fun blendColor(base: Int, overlay: Int, ratio: Float): Int {
