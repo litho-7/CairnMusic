@@ -58,7 +58,8 @@ data class CairnConfigSnapshot(
 
 data class ConfigBackupBundle(
     val snapshot: CairnConfigSnapshot,
-    val plugins: List<PluginBackupEntry> = emptyList()
+    val plugins: List<PluginBackupEntry> = emptyList(),
+    val userData: UserDataBackup? = null
 )
 
 data class ConfigImportResult(
@@ -74,6 +75,7 @@ data class ConfigImportResult(
 object CairnConfigBackupManager {
 
     private const val ZIP_ENTRY_CONFIG = "config.json"
+    private const val ZIP_ENTRY_USER_DATA = "user_data.json"
     private const val ZIP_ENTRY_PLUGIN_MANIFEST = "plugins/manifest.json"
     private const val ZIP_PLUGIN_PREFIX = "plugins/"
     private const val MAX_ZIP_ENTRY_BYTES = 2 * 1024 * 1024
@@ -122,21 +124,25 @@ object CairnConfigBackupManager {
         )
     }
 
-    fun captureBundle(context: Context, locator: CairnServiceLocator): ConfigBackupBundle {
+    internal fun parseJsonObject(jsonText: String): Map<String, Any?>? =
+        SimpleJsonParser(jsonText).parseRootObject()
+
+    suspend fun captureBundle(context: Context, locator: CairnServiceLocator): ConfigBackupBundle {
         val snapshot = captureSnapshot(context, locator)
         val plugins = if (locator.flavorCapabilities.isOnlineEnabled) {
             locator.flavorCapabilities.onlineSourceEngine.exportInstalledPluginsBackup()
         } else {
             emptyList()
         }
-        return ConfigBackupBundle(snapshot = snapshot, plugins = plugins)
+        val userData = locator.repository.exportUserDataBackup().takeIf { !it.isEmpty }
+        return ConfigBackupBundle(snapshot = snapshot, plugins = plugins, userData = userData)
     }
 
     fun exportToJson(context: Context, locator: CairnServiceLocator): String {
         return encodeSnapshot(captureSnapshot(context, locator))
     }
 
-    fun exportToZipBytes(context: Context, locator: CairnServiceLocator): ByteArray {
+    suspend fun exportToZipBytes(context: Context, locator: CairnServiceLocator): ByteArray {
         return encodeZipBundle(captureBundle(context, locator))
     }
 
@@ -147,6 +153,15 @@ object CairnConfigBackupManager {
             zos.putNextEntry(ZipEntry(ZIP_ENTRY_CONFIG))
             zos.write(configBytes)
             zos.closeEntry()
+
+            bundle.userData?.takeIf { !it.isEmpty }?.let { userData ->
+                val userDataBytes = UserDataBackupCodec.encode(userData).toByteArray(Charsets.UTF_8)
+                if (userDataBytes.size <= MAX_ZIP_ENTRY_BYTES) {
+                    zos.putNextEntry(ZipEntry(ZIP_ENTRY_USER_DATA))
+                    zos.write(userDataBytes)
+                    zos.closeEntry()
+                }
+            }
 
             if (bundle.plugins.isNotEmpty()) {
                 val manifestEntries = ArrayList<String>(bundle.plugins.size)
@@ -192,6 +207,7 @@ object CairnConfigBackupManager {
 
     fun decodeZipBundle(zipBytes: ByteArray): Result<ConfigBackupBundle> = runCatching {
         var configJson: String? = null
+        var userDataJson: String? = null
         var manifestJson: String? = null
         val scriptFiles = LinkedHashMap<String, ByteArray>()
         var totalBytes = 0L
@@ -214,6 +230,7 @@ object CairnConfigBackupManager {
                 }
                 when {
                     name == ZIP_ENTRY_CONFIG -> configJson = String(entryBytes, Charsets.UTF_8)
+                    name == ZIP_ENTRY_USER_DATA -> userDataJson = String(entryBytes, Charsets.UTF_8)
                     name == ZIP_ENTRY_PLUGIN_MANIFEST -> manifestJson = String(entryBytes, Charsets.UTF_8)
                     name.startsWith(ZIP_PLUGIN_PREFIX) &&
                         name.endsWith(".js", ignoreCase = true) &&
@@ -268,7 +285,10 @@ object CairnConfigBackupManager {
                 )
             )
         }
-        ConfigBackupBundle(snapshot = snapshot, plugins = plugins)
+        val userData = userDataJson?.let { raw ->
+            UserDataBackupCodec.decode(raw).getOrNull()
+        }
+        ConfigBackupBundle(snapshot = snapshot, plugins = plugins, userData = userData)
     }
 
     suspend fun applyBundle(
@@ -277,17 +297,28 @@ object CairnConfigBackupManager {
         bundle: ConfigBackupBundle
     ): ConfigImportResult {
         val base = applySnapshot(context, locator, bundle.snapshot)
-        if (bundle.plugins.isEmpty()) return base
-        if (!locator.flavorCapabilities.isOnlineEnabled) {
-            return base.copy(skippedOnlineSection = true)
-        }
-        val importedCount = locator.flavorCapabilities.onlineSourceEngine.importInstalledPluginsBackup(bundle.plugins)
         val sections = base.appliedSections.toMutableList()
-        if (importedCount > 0 && "音源插件" !in sections) {
-            sections.add("音源插件($importedCount)")
+        var skippedOnline = base.skippedOnlineSection
+        var importedCount = 0
+
+        bundle.userData?.takeIf { !it.isEmpty }?.let { userData ->
+            locator.repository.importUserDataBackup(userData)
+            sections.add("听歌数据与歌单")
+        }
+
+        if (bundle.plugins.isNotEmpty()) {
+            if (!locator.flavorCapabilities.isOnlineEnabled) {
+                skippedOnline = true
+            } else {
+                importedCount = locator.flavorCapabilities.onlineSourceEngine.importInstalledPluginsBackup(bundle.plugins)
+                if (importedCount > 0 && "音源插件" !in sections) {
+                    sections.add("音源插件($importedCount)")
+                }
+            }
         }
         return base.copy(
             appliedSections = sections,
+            skippedOnlineSection = skippedOnline,
             importedPluginCount = importedCount
         )
     }

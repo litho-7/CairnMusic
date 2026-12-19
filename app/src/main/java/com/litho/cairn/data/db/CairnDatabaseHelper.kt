@@ -13,6 +13,11 @@ import com.litho.cairn.data.model.PluginLyricResult
 import com.litho.cairn.data.model.Track
 import com.litho.cairn.data.model.TrackPlayStats
 import com.litho.cairn.data.model.TrackSourceType
+import com.litho.cairn.data.settings.PlayStatsBackupEntry
+import com.litho.cairn.data.settings.PlaylistBackupItem
+import com.litho.cairn.data.settings.PlaylistTrackBackupEntry
+import com.litho.cairn.data.settings.UserDataBackup
+import com.litho.cairn.data.settings.UserDataImportSummary
 import com.litho.cairn.diagnostics.CairnLogger
 import org.json.JSONArray
 import org.json.JSONObject
@@ -507,6 +512,201 @@ class CairnDatabaseHelper(context: Context) : SQLiteOpenHelper(
     }
 
     // --- Track play statistics for personalized shuffle ---
+
+    fun exportUserDataBackup(): UserDataBackup {
+        val db = readableDatabase
+        val playStats = ArrayList<PlayStatsBackupEntry>()
+        db.rawQuery(
+            "SELECT track_id, complete_count, skip_count, last_played_at FROM track_play_stats",
+            null
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                playStats.add(
+                    PlayStatsBackupEntry(
+                        trackId = cursor.getString(0),
+                        completeCount = cursor.getInt(1),
+                        skipCount = cursor.getInt(2),
+                        lastPlayedAt = cursor.getLong(3)
+                    )
+                )
+            }
+        }
+
+        val playlists = ArrayList<PlaylistBackupItem>()
+        val referencedTrackIds = LinkedHashSet<String>()
+        val rawPlaylists = ArrayList<Triple<Long, String, Pair<Long, Boolean>>>()
+        db.rawQuery(
+            "SELECT id, name, created_at, is_system_favorites FROM playlists ORDER BY is_system_favorites DESC, created_at ASC, id ASC",
+            null
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                rawPlaylists.add(
+                    Triple(
+                        cursor.getLong(0),
+                        cursor.getString(1),
+                        cursor.getLong(2) to (cursor.getInt(3) == 1)
+                    )
+                )
+            }
+        }
+
+        for ((id, name, meta) in rawPlaylists) {
+            val entries = ArrayList<PlaylistTrackBackupEntry>()
+            db.rawQuery(
+                "SELECT track_id, position, added_at FROM playlist_tracks WHERE playlist_id = ? ORDER BY position ASC, added_at DESC",
+                arrayOf(id.toString())
+            ).use { cursor ->
+                while (cursor.moveToNext()) {
+                    val trackId = cursor.getString(0)
+                    referencedTrackIds.add(trackId)
+                    entries.add(
+                        PlaylistTrackBackupEntry(
+                            trackId = trackId,
+                            position = cursor.getInt(1),
+                            addedAt = cursor.getLong(2)
+                        )
+                    )
+                }
+            }
+            if (meta.second || entries.isNotEmpty() || name.isNotBlank()) {
+                playlists.add(
+                    PlaylistBackupItem(
+                        name = name,
+                        createdAt = meta.first,
+                        isSystemFavorites = meta.second,
+                        entries = entries
+                    )
+                )
+            }
+        }
+
+        val tracks = ArrayList<Track>(referencedTrackIds.size)
+        if (referencedTrackIds.isNotEmpty()) {
+            for (chunk in referencedTrackIds.chunked(DELETE_CHUNK_SIZE)) {
+                val placeholders = buildPlaceholders(chunk.size)
+                db.rawQuery(
+                    "SELECT * FROM tracks WHERE id IN ($placeholders)",
+                    chunk.toTypedArray()
+                ).use { cursor ->
+                    if (cursor.moveToFirst()) {
+                        val cols = TrackColumns(cursor)
+                        do {
+                            tracks.add(cols.readTrack(cursor))
+                        } while (cursor.moveToNext())
+                    }
+                }
+            }
+        }
+
+        return UserDataBackup(
+            formatVersion = UserDataBackup.CURRENT_FORMAT_VERSION,
+            playStats = playStats,
+            playlists = playlists,
+            tracks = tracks
+        )
+    }
+
+    fun importUserDataBackup(backup: UserDataBackup): UserDataImportSummary {
+        if (backup.isEmpty) return UserDataImportSummary()
+        val db = writableDatabase
+        var mergedStats = 0
+        var mergedPlaylists = 0
+        var mergedLinks = 0
+
+        db.beginTransaction()
+        try {
+            // 1. Seed referenced tracks without overwriting newer local metadata.
+            for (track in backup.tracks) {
+                db.insertWithOnConflict(
+                    "tracks",
+                    null,
+                    track.toContentValues(),
+                    SQLiteDatabase.CONFLICT_IGNORE
+                )
+            }
+
+            // 2. Merge listening statistics using max() to avoid losing plays or skips.
+            for (stat in backup.playStats) {
+                if (stat.trackId.isBlank()) continue
+                db.execSQL(
+                    """
+                    INSERT INTO track_play_stats (track_id, complete_count, skip_count, last_played_at)
+                    VALUES (?, ?, ?, ?)
+                    ON CONFLICT(track_id) DO UPDATE SET
+                        complete_count = MAX(complete_count, excluded.complete_count),
+                        skip_count = MAX(skip_count, excluded.skip_count),
+                        last_played_at = MAX(last_played_at, excluded.last_played_at)
+                    """.trimIndent(),
+                    arrayOf<Any>(stat.trackId, stat.completeCount, stat.skipCount, stat.lastPlayedAt)
+                )
+                mergedStats++
+            }
+
+            // 3. Build existing track ID lookup so foreign key constraints are always satisfied.
+            val existingTrackIds = HashSet<String>()
+            db.rawQuery("SELECT id FROM tracks", null).use { cursor ->
+                while (cursor.moveToNext()) {
+                    existingTrackIds.add(cursor.getString(0))
+                }
+            }
+
+            val existingPlaylistIdsByName = HashMap<String, Long>()
+            db.rawQuery("SELECT id, name FROM playlists WHERE is_system_favorites = 0", null).use { cursor ->
+                while (cursor.moveToNext()) {
+                    existingPlaylistIdsByName[cursor.getString(1).trim().lowercase()] = cursor.getLong(0)
+                }
+            }
+
+            // 4. Restore favorites and custom playlists by merging track links.
+            for (playlist in backup.playlists) {
+                val targetPlaylistId = if (playlist.isSystemFavorites) {
+                    Playlist.FAVORITES_ID
+                } else {
+                    val key = playlist.name.trim().lowercase()
+                    if (key.isEmpty()) continue
+                    existingPlaylistIdsByName[key] ?: run {
+                        val values = ContentValues().apply {
+                            put("name", playlist.name.trim())
+                            put("created_at", if (playlist.createdAt > 0L) playlist.createdAt else System.currentTimeMillis())
+                            put("is_system_favorites", 0)
+                        }
+                        val createdId = db.insert("playlists", null, values)
+                        existingPlaylistIdsByName[key] = createdId
+                        createdId
+                    }
+                }
+                if (playlist.entries.isNotEmpty() || !playlist.isSystemFavorites) {
+                    mergedPlaylists++
+                }
+                var nextPos = db.rawQuery(
+                    "SELECT COALESCE(MAX(position), -1) + 1 FROM playlist_tracks WHERE playlist_id = ?",
+                    arrayOf(targetPlaylistId.toString())
+                ).use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
+
+                for (entry in playlist.entries.sortedBy { it.position }) {
+                    if (entry.trackId !in existingTrackIds) continue
+                    val link = ContentValues().apply {
+                        put("playlist_id", targetPlaylistId)
+                        put("track_id", entry.trackId)
+                        put("position", nextPos++)
+                        put("added_at", if (entry.addedAt > 0L) entry.addedAt else System.currentTimeMillis())
+                    }
+                    val inserted = db.insertWithOnConflict("playlist_tracks", null, link, SQLiteDatabase.CONFLICT_IGNORE)
+                    if (inserted != -1L) mergedLinks++
+                }
+            }
+
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+
+        return UserDataImportSummary(
+            mergedStatsCount = mergedStats,
+            mergedPlaylistCount = mergedPlaylists,
+            mergedTrackLinkCount = mergedLinks
+        )
+    }
 
     fun getTrackPlayStats(trackIds: Collection<String>): Map<String, TrackPlayStats> {
         if (trackIds.isEmpty()) return emptyMap()

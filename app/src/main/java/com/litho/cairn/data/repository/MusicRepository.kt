@@ -13,6 +13,8 @@ import com.litho.cairn.data.model.FolderGroup
 import com.litho.cairn.data.model.Playlist
 import com.litho.cairn.data.model.Track
 import com.litho.cairn.data.model.TrackPlayStats
+import com.litho.cairn.data.settings.UserDataBackup
+import com.litho.cairn.data.settings.UserDataImportSummary
 import com.litho.cairn.diagnostics.CairnLogger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -224,6 +226,16 @@ class MusicRepository(
     private fun refreshPlaylistsLocked() {
         _playlists.value = db.getPlaylists()
         _favoriteIds.value = db.getFavoriteTrackIds()
+    }
+
+    suspend fun exportUserDataBackup(): UserDataBackup = withContext(Dispatchers.IO) {
+        db.exportUserDataBackup()
+    }
+
+    suspend fun importUserDataBackup(backup: UserDataBackup): UserDataImportSummary = withContext(Dispatchers.IO) {
+        val summary = db.importUserDataBackup(backup)
+        refreshPlaylistsLocked()
+        summary
     }
 
     fun setSortOrder(order: SortOrder) {

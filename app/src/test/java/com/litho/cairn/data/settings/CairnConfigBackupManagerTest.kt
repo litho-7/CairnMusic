@@ -1,5 +1,7 @@
 package com.litho.cairn.data.settings
 
+import com.litho.cairn.data.model.Track
+import com.litho.cairn.data.model.TrackSourceType
 import com.litho.cairn.flavor.PluginBackupEntry
 import java.io.ByteArrayOutputStream
 import java.util.zip.ZipEntry
@@ -141,5 +143,73 @@ class CairnConfigBackupManagerTest {
             zos.closeEntry()
         }
         assertTrue(CairnConfigBackupManager.decodeBackupBytes(out.toByteArray()).isFailure)
+    }
+
+    @Test
+    fun zipBundleRoundTripPreservesUserDataStatsAndPlaylists() {
+        val sampleTrack = Track(
+            id = "plugin:demo:1001",
+            sourceType = TrackSourceType.PLUGIN,
+            pluginId = "demo",
+            sourceTrackId = "1001",
+            title = "Night \"Rain\"",
+            artist = "Cairn",
+            album = "Demo",
+            durationMs = 215000L
+        )
+        val userData = UserDataBackup(
+            playStats = listOf(
+                PlayStatsBackupEntry(
+                    trackId = sampleTrack.id,
+                    completeCount = 7,
+                    skipCount = 1,
+                    lastPlayedAt = 1700000000000L
+                )
+            ),
+            playlists = listOf(
+                PlaylistBackupItem(
+                    name = "我喜欢的音乐",
+                    createdAt = 1700000000000L,
+                    isSystemFavorites = true,
+                    entries = listOf(
+                        PlaylistTrackBackupEntry(
+                            trackId = sampleTrack.id,
+                            position = 0,
+                            addedAt = 1700000001000L
+                        )
+                    )
+                ),
+                PlaylistBackupItem(
+                    name = "夜晚歌单",
+                    createdAt = 1700000002000L,
+                    isSystemFavorites = false,
+                    entries = listOf(
+                        PlaylistTrackBackupEntry(
+                            trackId = sampleTrack.id,
+                            position = 0,
+                            addedAt = 1700000003000L
+                        )
+                    )
+                )
+            ),
+            tracks = listOf(sampleTrack)
+        )
+        val bundle = ConfigBackupBundle(
+            snapshot = CairnConfigSnapshot(edition = "full"),
+            userData = userData
+        )
+
+        val zipBytes = CairnConfigBackupManager.encodeZipBundle(bundle)
+        val decoded = CairnConfigBackupManager.decodeBackupBytes(zipBytes).getOrNull()
+        assertNotNull(decoded)
+        val restored = decoded!!.userData
+        assertNotNull(restored)
+        assertEquals(1, restored!!.playStats.size)
+        assertEquals(7, restored.playStats.first().completeCount)
+        assertEquals(2, restored.playlists.size)
+        assertTrue(restored.playlists.first().isSystemFavorites)
+        assertEquals("夜晚歌单", restored.playlists[1].name)
+        assertEquals(1, restored.tracks.size)
+        assertEquals("Night \"Rain\"", restored.tracks.first().title)
     }
 }
