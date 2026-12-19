@@ -87,7 +87,7 @@ class PlaybackController(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     private val _state = MutableStateFlow(
-        initialUiStateFromPreferences(playerPreferences.playMode.value)
+        initialPlaybackUiState(playerPreferences.playMode.value)
     )
     val state: StateFlow<PlaybackUiState> = _state.asStateFlow()
 
@@ -105,13 +105,7 @@ class PlaybackController(
     private var loadingLyricsTrackId: String? = null
     private var cachedQueueTimeline: Timeline? = null
     private var cachedQueue: List<Track> = emptyList()
-    private var smoothAnchorTrackId: String? = null
-    private var smoothAnchorIndex: Int = -1
-    private var smoothAnchorMediaMs: Long = 0L
-    private var smoothAnchorRealtimeMs: Long = 0L
-    private var smoothLastRawPosMs: Long = -1L
-    private var smoothLastEmittedMs: Long = 0L
-    private var smoothClockInitialized: Boolean = false
+    private val smoothClock = SmoothPositionClock()
 
     private val _sleepTimerMinutesRemaining = MutableStateFlow(0)
     val sleepTimerMinutesRemaining: StateFlow<Int> = _sleepTimerMinutesRemaining.asStateFlow()
@@ -129,7 +123,7 @@ class PlaybackController(
         override fun onTracksChanged(tracks: Tracks) {
             val extracted = extractAudioFormat(tracks)
             _state.update { prev ->
-                val merged = mergeAudioFormats(prev.audioFormat, extracted)
+                val merged = mergePlaybackAudioFormats(prev.audioFormat, extracted)
                 prev.copy(audioFormat = merged)
             }
         }
@@ -392,14 +386,7 @@ class PlaybackController(
         withController { controller ->
             val currentItem = controller.currentMediaItem
             if (currentItem != null) {
-                val pos = controller.currentPosition.coerceAtLeast(0L)
-                val dur = controller.duration.takeIf { it > 0L } ?: 0L
-                val isEarlySkip = if (dur > 0L) {
-                    pos < (dur * 0.30).toLong()
-                } else {
-                    pos < 20_000L
-                }
-                if (isEarlySkip && pos >= 1_000L) {
+                if (isEarlyTrackSkip(controller.currentPosition, controller.duration)) {
                     val skippedId = currentItem.mediaId
                     scope.launch { repository.recordTrackSkip(skippedId) }
                 }
@@ -557,18 +544,7 @@ class PlaybackController(
     }
 
     private fun persistPlayMode(repeatMode: Int, shuffleEnabled: Boolean) {
-        val mode = when {
-            shuffleEnabled -> PlayMode.SHUFFLE
-            repeatMode == Player.REPEAT_MODE_ONE -> PlayMode.SINGLE_REPEAT
-            else -> PlayMode.LIST_REPEAT
-        }
-        playerPreferences.setPlayMode(mode)
-    }
-
-    private fun initialUiStateFromPreferences(mode: PlayMode): PlaybackUiState = when (mode) {
-        PlayMode.LIST_REPEAT -> PlaybackUiState(repeatMode = Player.REPEAT_MODE_ALL, shuffleEnabled = false)
-        PlayMode.SINGLE_REPEAT -> PlaybackUiState(repeatMode = Player.REPEAT_MODE_ONE, shuffleEnabled = false)
-        PlayMode.SHUFFLE -> PlaybackUiState(repeatMode = Player.REPEAT_MODE_ALL, shuffleEnabled = true)
+        playerPreferences.setPlayMode(resolvePlayMode(repeatMode, shuffleEnabled))
     }
 
     internal fun attachServicePlayer(player: Player) {
@@ -598,14 +574,7 @@ class PlaybackController(
     }
 
     private fun resetMonotonicPosition(trackId: String?, mediaItemIndex: Int, positionMs: Long) {
-        val clamped = positionMs.coerceAtLeast(0L)
-        smoothAnchorTrackId = trackId
-        smoothAnchorIndex = mediaItemIndex
-        smoothAnchorMediaMs = clamped
-        smoothAnchorRealtimeMs = SystemClock.elapsedRealtime()
-        smoothLastRawPosMs = clamped
-        smoothLastEmittedMs = clamped
-        smoothClockInitialized = true
+        smoothClock.reset(trackId, mediaItemIndex, positionMs, SystemClock.elapsedRealtime())
     }
 
     /**
@@ -614,45 +583,15 @@ class PlaybackController(
      * from discrete AudioTrack HAL timestamp quantization steps.
      */
     private fun resolveSmoothPosition(player: Player): Long {
-        val rawPos = player.currentPosition.coerceAtLeast(0L)
-        val trackId = player.currentMediaItem?.mediaId
-        val itemIndex = player.currentMediaItemIndex
-        val nowMs = SystemClock.elapsedRealtime()
-
-        if (!smoothClockInitialized ||
-            trackId != smoothAnchorTrackId ||
-            itemIndex != smoothAnchorIndex ||
-            !player.isPlaying ||
-            player.playbackState == Player.STATE_BUFFERING
-        ) {
-            resetMonotonicPosition(trackId, itemIndex, rawPos)
-            return rawPos
-        }
-
-        val speed = player.playbackParameters.speed.coerceIn(0.25f, 4f)
-        val elapsedMs = (nowMs - smoothAnchorRealtimeMs).coerceAtLeast(0L)
-        val predicted = smoothAnchorMediaMs + (elapsedMs * speed).toLong()
-        val errorMs = rawPos - predicted
-
-        // Only hard-reset immediately on forward catch-ups > 280ms or true large backward jumps
-        // (e.g. seek or repeat loop > 650ms). Minor negative drift never flashes lyrics backward.
-        if (errorMs > 280L || errorMs < -650L) {
-            resetMonotonicPosition(trackId, itemIndex, rawPos)
-            return rawPos
-        }
-
-        if (rawPos != smoothLastRawPosMs) {
-            smoothLastRawPosMs = rawPos
-            val gain = if (errorMs >= -220L) 0.28f else 0.14f
-            smoothAnchorMediaMs = predicted + (errorMs * gain).toLong()
-            smoothAnchorRealtimeMs = nowMs
-        }
-
-        val rawPredicted = smoothAnchorMediaMs + ((nowMs - smoothAnchorRealtimeMs).coerceAtLeast(0L) * speed).toLong()
-        val clampedLead = if (rawPos in 1L..Long.MAX_VALUE) minOf(rawPredicted, rawPos + 220L) else rawPredicted
-        val visualPos = clampedLead.coerceAtLeast(smoothLastEmittedMs)
-        smoothLastEmittedMs = visualPos
-        return visualPos
+        return smoothClock.resolve(
+            trackId = player.currentMediaItem?.mediaId,
+            mediaItemIndex = player.currentMediaItemIndex,
+            rawPositionMs = player.currentPosition,
+            isPlaying = player.isPlaying,
+            isBuffering = player.playbackState == Player.STATE_BUFFERING,
+            playbackSpeed = player.playbackParameters.speed,
+            nowMs = SystemClock.elapsedRealtime()
+        )
     }
 
     fun switchOnlineQuality(newQuality: String, onFinished: ((Boolean) -> Unit)? = null) {
@@ -697,7 +636,7 @@ class PlaybackController(
                 bitrateKbps = info.bitrateKbps,
                 bitDepth = info.bitDepth
             )
-            prev.copy(audioFormat = mergeAudioFormats(prev.audioFormat, probed))
+            prev.copy(audioFormat = mergePlaybackAudioFormats(prev.audioFormat, probed))
         }
     }
 
@@ -718,20 +657,6 @@ class PlaybackController(
                 syncStateFromPlayer(controller)
             }
         }
-    }
-
-    private fun mergeAudioFormats(
-        existing: PlaybackAudioFormat?,
-        incoming: PlaybackAudioFormat?
-    ): PlaybackAudioFormat? {
-        if (incoming == null) return existing
-        if (existing == null) return incoming
-        return PlaybackAudioFormat(
-            mimeType = incoming.mimeType ?: existing.mimeType,
-            sampleRateHz = incoming.sampleRateHz.takeIf { it > 0 } ?: existing.sampleRateHz,
-            bitrateKbps = incoming.bitrateKbps.takeIf { it > 0 } ?: existing.bitrateKbps,
-            bitDepth = incoming.bitDepth.takeIf { it > 0 } ?: existing.bitDepth
-        )
     }
 
     fun clearError() {
@@ -817,7 +742,7 @@ class PlaybackController(
                 repeatMode = player.repeatMode,
                 shuffleEnabled = player.shuffleModeEnabled,
                 lyrics = if (keepLyrics) prev.lyrics else ParsedLyrics(),
-                audioFormat = if (keepLyrics) mergeAudioFormats(prev.audioFormat, liveFormat) else liveFormat
+                audioFormat = if (keepLyrics) mergePlaybackAudioFormats(prev.audioFormat, liveFormat) else liveFormat
             )
         }
     }

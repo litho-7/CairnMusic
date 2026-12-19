@@ -4,6 +4,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import androidx.appcompat.app.AppCompatActivity
@@ -68,14 +69,32 @@ class AboutActivity : AppCompatActivity() {
 
         SettingsUi.addDivider(container)
         SettingsUi.addHeader(container, "项目与支持")
-        SettingsUi.addRow(
+        val githubRow = SettingsUi.addRow(
             container = container,
             iconRes = R.drawable.ic_explore,
             title = "GitHub 仓库",
-            summary = "待配置链接",
+            summary = GITHUB_URL,
             showChevron = true
         ) {
-            CairnFeedback.show(this, "GitHub 链接待配置")
+            openExternalUrl(GITHUB_URL)
+        }
+        githubRow.root.setOnLongClickListener {
+            copyText("github", GITHUB_URL)
+            true
+        }
+
+        val afdianRow = SettingsUi.addRow(
+            container = container,
+            iconRes = R.drawable.ic_favorite_border,
+            title = "爱发电",
+            summary = AFDIAN_URL,
+            showChevron = true
+        ) {
+            openExternalUrl(AFDIAN_URL)
+        }
+        afdianRow.root.setOnLongClickListener {
+            copyText("afdian", AFDIAN_URL)
+            true
         }
 
         SettingsUi.addRow(
@@ -104,6 +123,15 @@ class AboutActivity : AppCompatActivity() {
         }
     }
 
+    private fun openExternalUrl(url: String) {
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+        runCatching {
+            startActivity(intent)
+        }.onFailure {
+            copyText("url", url)
+        }
+    }
+
     private fun copyText(label: String, text: String) {
         val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
         cm?.setPrimaryClip(ClipData.newPlainText(label, text))
@@ -116,6 +144,9 @@ class AboutActivity : AppCompatActivity() {
     }
 
     companion object {
+        private const val GITHUB_URL = "https://github.com/litho-7/CairnMusic"
+        private const val AFDIAN_URL = "https://ifdian.net/a/litho_7"
+
         fun createIntent(context: Context): Intent =
             Intent(context, AboutActivity::class.java)
     }

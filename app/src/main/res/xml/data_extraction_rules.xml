@@ -14,6 +14,11 @@
         <exclude domain="file" path="logs" />
         <exclude domain="file" path="crashes" />
     </cloud-backup>
+    <!--
+       Direct device-to-device transfer intentionally keeps cairn_prefs.xml,
+       the database, and lx_sources so user settings, playlists, and imported
+       plugins migrate to the new device; transient logs and crashes are excluded.
+    -->
     <device-transfer>
         <exclude domain="file" path="logs" />
         <exclude domain="file" path="crashes" />

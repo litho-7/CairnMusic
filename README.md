@@ -143,10 +143,10 @@ Cairn 专注于流畅的本地听歌体验与克制的 Material Design 2 视觉�
 运行时注入的 `ctx` 对象包含：
 
 - 元信息：`ctx.name`、`ctx.provider`、`ctx.baseUrl`、`ctx.headers`
-- 网络请求：`ctx.fetch(url, options)` — 受 `NetworkUrlValidator` 安全校验保护，自动注入当前卡片 `headers`；支持 `GET` / `POST` / `PUT` / `PATCH` / `DELETE` / `HEAD`，返回 `{ ok, status, headers, body }`（失败时含 `error`），单次响应上限 4 MB。
+- 网络请求：`ctx.fetch(url, options)` — 受 `NetworkUrlValidator` 安全校验保护，自动注入当前卡片 `headers`；支持 `GET` / `POST` / `PUT` / `PATCH` / `DELETE` / `HEAD`，返回 `{ ok, status, headers, body }`（失败时含 `error`），元数据脚本单次响应上限 **4 MB**（LX 音源插件 HTTP 响应上限为 **2 MB**）。
 - 加密与压缩：`ctx.crypto.hash`、`ctx.crypto.aes`、`ctx.crypto.rsaEncryptHex`、`ctx.crypto.randomBytesHex`、`ctx.crypto.zlibInflateHex`、`ctx.crypto.zlibDeflateHex`。
 
-安全与限制：单次脚本执行超时 **15 秒**，且 `console` 日志输出会经过 `LogSanitizer` 脱敏处理。
+安全与限制：元数据脚本单次执行超时 **15 秒**（LX 音源插件初始化超时 **15 秒**、单次请求超时 **18 秒**），且 `console` 日志输出会经过 `LogSanitizer` 脱敏处理。
 
 </details>
 
@@ -166,6 +166,11 @@ Cairn 专注于流畅的本地听歌体验与克制的 Material Design 2 视觉�
 
 **Q：遇到闪退或异常怎么提交反馈？**
 崩溃时应用会自动拉起独立的异常报告页，也可随时在「设置 → 运行日志与崩溃诊断」中导出脱敏后的 ZIP 诊断包，便于定位问题。
+
+## 支持与入驻
+
+- GitHub 仓库：[litho-7/CairnMusic](https://github.com/litho-7/CairnMusic)
+- 爱发电：本项目作者已入驻 [爱发电](https://ifdian.net/a/litho_7)，欢迎关注或支持项目持续维护。
 
 ## 免责声明与许可
 

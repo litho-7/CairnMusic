@@ -23,5 +23,41 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
-      - name: Run unit tests and assemble both flavors
-        run: ./gradlew testFullDebugUnitTest testStoreDebugUnitTest assembleFullDebug assembleStoreDebug --no-daemon
+      - name: Run unit tests, lint, and assemble debug and release builds
+        run: ./gradlew testFullDebugUnitTest testStoreDebugUnitTest lintFullDebug assembleFullDebug assembleStoreDebug assembleFullRelease assembleStoreRelease --no-daemon
+
+      - name: Verify store APK excludes network permissions
+        run: |
+          APK="app/build/outputs/apk/store/debug/app-store-debug.apk"
+          if [ ! -f "$APK" ]; then
+            echo "Store debug APK not found at $APK" >&2
+            exit 1
+          fi
+
+          SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          APKANALYZER="$(command -v apkanalyzer || true)"
+          if [ -z "$APKANALYZER" ] && [ -n "$SDK_DIR" ]; then
+            APKANALYZER="$(find "$SDK_DIR/cmdline-tools" -type f -name apkanalyzer 2>/dev/null | sort -V | tail -n 1 || true)"
+          fi
+
+          AAPT2="$(command -v aapt2 || true)"
+          if [ -z "$AAPT2" ] && [ -n "$SDK_DIR" ]; then
+            AAPT2="$(find "$SDK_DIR/build-tools" -type f -name aapt2 2>/dev/null | sort -V | tail -n 1 || true)"
+          fi
+
+          if [ -n "$APKANALYZER" ]; then
+            echo "Inspecting permissions with $APKANALYZER"
+            PERMS="$("$APKANALYZER" manifest permissions "$APK")"
+          elif [ -n "$AAPT2" ]; then
+            echo "Inspecting permissions with $AAPT2"
+            PERMS="$("$AAPT2" dump permissions "$APK")"
+          else
+            echo "Neither apkanalyzer nor aapt2 found in PATH or Android SDK ($SDK_DIR)" >&2
+            exit 1
+          fi
+
+          echo "$PERMS"
+          if echo "$PERMS" | grep -qE 'android\.permission\.(INTERNET|ACCESS_NETWORK_STATE)'; then
+            echo "ERROR: store APK must not declare INTERNET or ACCESS_NETWORK_STATE permission" >&2
+            exit 1
+          fi

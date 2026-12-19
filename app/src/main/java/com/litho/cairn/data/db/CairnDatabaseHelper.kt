@@ -162,64 +162,95 @@ class CairnDatabaseHelper(context: Context) : SQLiteOpenHelper(
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         CairnLogger.i("CairnDatabaseHelper", "Upgrading SQLite schema from v$oldVersion to v$newVersion")
-        if (oldVersion < 2) {
-            runCatching {
-                db.execSQL("ALTER TABLE plugins ADD COLUMN user_variables_json TEXT NOT NULL DEFAULT ''")
-            }
-            db.execSQL(
-                """
-                CREATE TABLE IF NOT EXISTS plugin_env (
-                    plugin_id TEXT NOT NULL,
-                    var_key TEXT NOT NULL,
-                    var_value TEXT NOT NULL,
-                    PRIMARY KEY (plugin_id, var_key),
-                    FOREIGN KEY (plugin_id) REFERENCES plugins(id) ON DELETE CASCADE
+        try {
+            if (oldVersion < 2) {
+                addColumnIfMissing(db, "plugins", "user_variables_json", "TEXT NOT NULL DEFAULT ''")
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS plugin_env (
+                        plugin_id TEXT NOT NULL,
+                        var_key TEXT NOT NULL,
+                        var_value TEXT NOT NULL,
+                        PRIMARY KEY (plugin_id, var_key),
+                        FOREIGN KEY (plugin_id) REFERENCES plugins(id) ON DELETE CASCADE
+                    )
+                    """.trimIndent()
                 )
-                """.trimIndent()
-            )
-            db.execSQL(
-                """
-                CREATE TABLE IF NOT EXISTS lyric_cache (
-                    track_id TEXT PRIMARY KEY NOT NULL,
-                    lrc TEXT,
-                    tlyric TEXT,
-                    updated_at INTEGER NOT NULL
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS lyric_cache (
+                        track_id TEXT PRIMARY KEY NOT NULL,
+                        lrc TEXT,
+                        tlyric TEXT,
+                        updated_at INTEGER NOT NULL
+                    )
+                    """.trimIndent()
                 )
-                """.trimIndent()
-            )
-            db.execSQL("CREATE INDEX IF NOT EXISTS idx_lyric_cache_updated ON lyric_cache(updated_at)")
-        }
-        if (oldVersion < 3) {
-            runCatching {
-                db.execSQL("ALTER TABLE plugins ADD COLUMN capabilities_json TEXT NOT NULL DEFAULT ''")
+                db.execSQL("CREATE INDEX IF NOT EXISTS idx_lyric_cache_updated ON lyric_cache(updated_at)")
             }
-        }
-        if (oldVersion < 4) {
-            runCatching {
-                db.execSQL("ALTER TABLE plugins ADD COLUMN priority INTEGER NOT NULL DEFAULT 0")
+            if (oldVersion < 3) {
+                addColumnIfMissing(db, "plugins", "capabilities_json", "TEXT NOT NULL DEFAULT ''")
             }
-            runCatching {
-                db.execSQL("ALTER TABLE plugins ADD COLUMN source_url TEXT")
+            if (oldVersion < 4) {
+                addColumnIfMissing(db, "plugins", "priority", "INTEGER NOT NULL DEFAULT 0")
+                addColumnIfMissing(db, "plugins", "source_url", "TEXT")
             }
-        }
-        if (oldVersion < 5) {
-            runCatching {
-                db.execSQL("ALTER TABLE lyric_cache ADD COLUMN verbatim TEXT")
+            if (oldVersion < 5) {
+                addColumnIfMissing(db, "lyric_cache", "verbatim", "TEXT")
             }
-        }
-        if (oldVersion < 6) {
-            db.execSQL(
-                """
-                CREATE TABLE IF NOT EXISTS track_play_stats (
-                    track_id TEXT PRIMARY KEY NOT NULL,
-                    complete_count INTEGER NOT NULL DEFAULT 0,
-                    skip_count INTEGER NOT NULL DEFAULT 0,
-                    last_played_at INTEGER NOT NULL DEFAULT 0
+            if (oldVersion < 6) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS track_play_stats (
+                        track_id TEXT PRIMARY KEY NOT NULL,
+                        complete_count INTEGER NOT NULL DEFAULT 0,
+                        skip_count INTEGER NOT NULL DEFAULT 0,
+                        last_played_at INTEGER NOT NULL DEFAULT 0
+                    )
+                    """.trimIndent()
                 )
-                """.trimIndent()
+                db.execSQL("CREATE INDEX IF NOT EXISTS idx_track_play_stats_last_played ON track_play_stats(last_played_at)")
+            }
+        } catch (e: Exception) {
+            CairnLogger.e(
+                "CairnDatabaseHelper",
+                "Failed to upgrade SQLite schema from v$oldVersion to v$newVersion",
+                e
             )
-            db.execSQL("CREATE INDEX IF NOT EXISTS idx_track_play_stats_last_played ON track_play_stats(last_played_at)")
+            throw e
         }
+    }
+
+    private fun addColumnIfMissing(
+        db: SQLiteDatabase,
+        table: String,
+        column: String,
+        columnDefinition: String
+    ) {
+        if (hasColumn(db, table, column)) return
+        try {
+            db.execSQL("ALTER TABLE $table ADD COLUMN $column $columnDefinition")
+        } catch (e: Exception) {
+            CairnLogger.e(
+                "CairnDatabaseHelper",
+                "Failed to add column '$column' ($columnDefinition) to table '$table'",
+                e
+            )
+            throw e
+        }
+    }
+
+    private fun hasColumn(db: SQLiteDatabase, table: String, column: String): Boolean {
+        db.rawQuery("PRAGMA table_info($table)", null).use { cursor ->
+            val nameIdx = cursor.getColumnIndex("name")
+            if (nameIdx < 0) return false
+            while (cursor.moveToNext()) {
+                if (cursor.getString(nameIdx).equals(column, ignoreCase = true)) {
+                    return true
+                }
+            }
+        }
+        return false
     }
 
     fun replaceLocalTracks(tracks: List<Track>) {
