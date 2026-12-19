@@ -54,7 +54,10 @@ class Media3AudioDiskCache(
             .setCache(cache)
             .setUpstreamDataSourceFactory(upstreamFactory)
             .setCacheKeyFactory { dataSpec ->
-                parseCacheKeyFromPluginUri(dataSpec.uri.toString(), qualityProvider())
+                // Prefer the immutable MediaItem customCacheKey (trackId@quality) so changing global
+                // quality mid-stream never mixes chunks across quality tiers or causes duplicate caching.
+                dataSpec.key?.takeIf { it.contains('@') }
+                    ?: parseCacheKeyFromPluginUri(dataSpec.uri.toString(), qualityProvider())
                     ?: dataSpec.key
                     ?: dataSpec.uri.toString()
             }
@@ -67,6 +70,35 @@ class Media3AudioDiskCache(
         val key = buildCacheKey(trackId, quality)
         val len = ContentMetadata.getContentLength(cache.getContentMetadata(key))
         return len > 0L && cache.isCached(key, 0L, len)
+    }
+
+    override fun readCachedPrefix(trackId: String, quality: String, maxBytes: Int): ByteArray? {
+        if (maxBytes <= 0 || (cacheInstance == null && !cacheDir.exists())) return null
+        return runCatching {
+            val cache = getOrCreateCache()
+            val key = buildCacheKey(trackId, quality)
+            val span = cache.startReadWriteNonBlocking(key, 0L, maxBytes.toLong()) ?: return@runCatching null
+            try {
+                if (!span.isCached) return@runCatching null
+                val file = span.file ?: return@runCatching null
+                val count = minOf(maxBytes.toLong(), span.length, file.length()).toInt()
+                if (count <= 0) return@runCatching null
+                val buf = ByteArray(count)
+                file.inputStream().use { input ->
+                    var offset = 0
+                    while (offset < count) {
+                        val read = input.read(buf, offset, count - offset)
+                        if (read <= 0) break
+                        offset += read
+                    }
+                    if (offset == count) buf else buf.copyOf(offset)
+                }
+            } finally {
+                cache.releaseHoleSpan(span)
+            }
+        }.onFailure {
+            CairnLogger.w(TAG, "Failed to read cached prefix for $trackId@$quality", it)
+        }.getOrNull()
     }
 
     override fun getCacheSizeBytes(): Long {

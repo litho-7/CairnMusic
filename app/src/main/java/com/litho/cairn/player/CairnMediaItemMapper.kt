@@ -23,8 +23,9 @@ object CairnMediaItemMapper {
     private const val EXTRA_BITRATE = "cairn.bitrate"
     private const val EXTRA_MIME = "cairn.mime"
     private const val EXTRA_JSON = "cairn.extra_json"
+    const val EXTRA_STREAM_QUALITY = "cairn.stream_quality"
 
-    fun toMediaItem(track: Track): MediaItem {
+    fun toMediaItem(track: Track, streamQuality: String? = null): MediaItem {
         val extras = Bundle().apply {
             putInt(EXTRA_SOURCE_TYPE, track.sourceType.value)
             putString(EXTRA_PLUGIN_ID, track.pluginId)
@@ -38,6 +39,9 @@ object CairnMediaItemMapper {
             putInt(EXTRA_BITRATE, track.bitrateKbps)
             putString(EXTRA_MIME, track.mimeType)
             putString(EXTRA_JSON, track.extraJson)
+            if (!streamQuality.isNullOrBlank()) {
+                putString(EXTRA_STREAM_QUALITY, streamQuality)
+            }
         }
 
         val metadata = MediaMetadata.Builder()
@@ -49,7 +53,7 @@ object CairnMediaItemMapper {
             .build()
 
         val playbackUri = track.toPlaybackUri().takeIf { it.isNotBlank() }?.toUri()
-        return MediaItem.Builder()
+        val builder = MediaItem.Builder()
             .setMediaId(track.id)
             .setUri(playbackUri)
             .setRequestMetadata(
@@ -58,7 +62,10 @@ object CairnMediaItemMapper {
                     .build()
             )
             .setMediaMetadata(metadata)
-            .build()
+        if (track.isOnline && !streamQuality.isNullOrBlank()) {
+            builder.setCustomCacheKey("${track.id}@$streamQuality")
+        }
+        return builder.build()
     }
 
     fun fromMediaItem(mediaItem: MediaItem): Track {

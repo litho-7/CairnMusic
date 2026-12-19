@@ -31,6 +31,8 @@ import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.litho.cairn.MainActivity
 import com.litho.cairn.core.CairnServiceLocator
+import com.litho.cairn.data.local.AudioTechnicalInfo
+import com.litho.cairn.data.local.CairnTrackMetadataTag
 import com.litho.cairn.data.model.MusicPlatform
 import com.litho.cairn.data.model.Track
 import com.litho.cairn.diagnostics.CairnLogger
@@ -93,6 +95,7 @@ class CairnPlaybackService : MediaSessionService() {
                     val (pluginId, sourceTrackId) = parsed
                     val trackId = Track.pluginTrackId(pluginId, sourceTrackId)
 
+                    val keyQuality = dataSpec.key?.substringAfterLast('@', "")?.takeIf { it.isNotBlank() }
                     val resolved = try {
                         runBlocking {
                             val track = locator.repository.getTrackById(trackId)
@@ -106,7 +109,7 @@ class CairnPlaybackService : MediaSessionService() {
                                     artist = "",
                                     album = ""
                                 )
-                            val quality = locator.flavorCapabilities.onlineSourceEngine.getPreferredQuality()
+                            val quality = keyQuality ?: locator.flavorCapabilities.onlineSourceEngine.getPreferredQuality()
                             withTimeoutOrNull(30_000L) {
                                 locator.flavorCapabilities.onlineSourceEngine.resolveStream(track, quality)
                             }
@@ -137,7 +140,12 @@ class CairnPlaybackService : MediaSessionService() {
 
         val mediaDataSourceFactory = SchemeRoutingDataSource.Factory(
             localFactory = localDataSourceFactory,
-            onlineFactory = onlineDataSourceFactory
+            onlineFactory = onlineDataSourceFactory,
+            onOnlineHeaderSniffed = { trackId, info ->
+                serviceScope.launch {
+                    locator.playbackController.updateProbedAudioFormat(trackId, info)
+                }
+            }
         )
 
         val audioAttributes = AudioAttributes.Builder()
@@ -242,10 +250,13 @@ class CairnPlaybackService : MediaSessionService() {
 
                 val resumePos = player.currentPosition.coerceAtLeast(0L)
                 val shouldPlay = player.playWhenReady
-                val quality = locator.flavorCapabilities.onlineSourceEngine.getPreferredQuality()
-                CairnLogger.i(TAG, "Retrying expired online stream for ${track.id} at ${resumePos}ms")
-                locator.flavorCapabilities.onlineSourceEngine.invalidateStreamCache(track.id)
-                locator.flavorCapabilities.audioDiskCache?.remove(track.id, quality)
+                val keyQuality = mediaItem.localConfiguration?.customCacheKey
+                    ?.substringAfterLast('@', "")
+                    ?.takeIf { it.isNotBlank() }
+                    ?: locator.flavorCapabilities.onlineSourceEngine.getPreferredQuality()
+                CairnLogger.i(TAG, "Retrying expired online stream for ${track.id} ($keyQuality) at ${resumePos}ms")
+                locator.flavorCapabilities.onlineSourceEngine.invalidateStreamCache(track.id, keyQuality)
+                locator.flavorCapabilities.audioDiskCache?.remove(track.id, keyQuality)
                 player.seekTo(player.currentMediaItemIndex, resumePos)
                 player.prepare()
                 if (shouldPlay) {
@@ -427,11 +438,16 @@ class CairnPlaybackService : MediaSessionService() {
     @OptIn(UnstableApi::class)
     private class SchemeRoutingDataSource(
         private val localDataSource: DataSource,
-        private val onlineDataSource: DataSource
+        private val onlineDataSource: DataSource,
+        private val onOnlineHeaderSniffed: ((trackId: String, info: AudioTechnicalInfo) -> Unit)? = null
     ) : DataSource {
 
         private var activeDataSource: DataSource? = null
         private val listeners = ArrayList<TransferListener>()
+        private var sniffTrackId: String? = null
+        private var sniffBuf: ByteArray? = null
+        private var sniffFilled: Int = 0
+        private var sniffDone: Boolean = false
 
         override fun addTransferListener(transferListener: TransferListener) {
             listeners.add(transferListener)
@@ -440,17 +456,58 @@ class CairnPlaybackService : MediaSessionService() {
         }
 
         override fun open(dataSpec: DataSpec): Long {
-            val target = if (dataSpec.uri.scheme == Track.PLUGIN_URI_SCHEME) {
+            val isOnline = dataSpec.uri.scheme == Track.PLUGIN_URI_SCHEME
+            val target = if (isOnline) {
                 onlineDataSource
             } else {
                 localDataSource
             }
             activeDataSource = target
+            if (isOnline && dataSpec.position == 0L) {
+                val parsed = Track.parsePluginUri(dataSpec.uri.toString())
+                sniffTrackId = parsed?.let { Track.pluginTrackId(it.first, it.second) }
+                sniffBuf = if (sniffTrackId != null) ByteArray(SNIFF_BUFFER_BYTES) else null
+                sniffFilled = 0
+                sniffDone = sniffTrackId == null
+            } else {
+                sniffTrackId = null
+                sniffBuf = null
+                sniffFilled = 0
+                sniffDone = true
+            }
             return target.open(dataSpec)
         }
 
         override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
-            return activeDataSource?.read(buffer, offset, length) ?: C.RESULT_END_OF_INPUT
+            val read = activeDataSource?.read(buffer, offset, length) ?: C.RESULT_END_OF_INPUT
+            if (read > 0 && !sniffDone) {
+                val buf = sniffBuf
+                val trackId = sniffTrackId
+                if (buf != null && trackId != null) {
+                    val toCopy = minOf(read, buf.size - sniffFilled)
+                    if (toCopy > 0) {
+                        System.arraycopy(buffer, offset, buf, sniffFilled, toCopy)
+                        sniffFilled += toCopy
+                    }
+                    if (sniffFilled >= 26) {
+                        val info = CairnTrackMetadataTag.parseFlacStreamInfo(
+                            if (sniffFilled == buf.size) buf else buf.copyOf(sniffFilled)
+                        )
+                        if (info != null) {
+                            sniffDone = true
+                            sniffBuf = null
+                            onOnlineHeaderSniffed?.invoke(trackId, info)
+                        } else if (sniffFilled >= buf.size ||
+                            !(buf[0] == 'I'.code.toByte() && buf[1] == 'D'.code.toByte() && buf[2] == '3'.code.toByte())
+                        ) {
+                            // Not a FLAC header (and no leading ID3v2 wrapper); stop sniffing immediately.
+                            sniffDone = true
+                            sniffBuf = null
+                        }
+                    }
+                }
+            }
+            return read
         }
 
         override fun getUri(): Uri? = activeDataSource?.uri
@@ -459,6 +516,10 @@ class CairnPlaybackService : MediaSessionService() {
             activeDataSource?.responseHeaders ?: emptyMap()
 
         override fun close() {
+            sniffTrackId = null
+            sniffBuf = null
+            sniffFilled = 0
+            sniffDone = true
             try {
                 activeDataSource?.close()
             } finally {
@@ -468,10 +529,19 @@ class CairnPlaybackService : MediaSessionService() {
 
         class Factory(
             private val localFactory: DataSource.Factory,
-            private val onlineFactory: DataSource.Factory
+            private val onlineFactory: DataSource.Factory,
+            private val onOnlineHeaderSniffed: ((trackId: String, info: AudioTechnicalInfo) -> Unit)? = null
         ) : DataSource.Factory {
             override fun createDataSource(): DataSource =
-                SchemeRoutingDataSource(localFactory.createDataSource(), onlineFactory.createDataSource())
+                SchemeRoutingDataSource(
+                    localFactory.createDataSource(),
+                    onlineFactory.createDataSource(),
+                    onOnlineHeaderSniffed
+                )
+        }
+
+        companion object {
+            private const val SNIFF_BUFFER_BYTES = 128
         }
     }
 }

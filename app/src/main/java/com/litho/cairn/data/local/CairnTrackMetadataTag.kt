@@ -285,7 +285,11 @@ object CairnTrackMetadataTag {
             runCatching { extractor.release() }
         }
         if (bitDepth == 0 && (mime?.contains("flac", ignoreCase = true) == true || file.extension.equals("flac", ignoreCase = true))) {
-            bitDepth = readFlacBitDepth(file)
+            readFlacStreamInfo(file)?.let { flacInfo ->
+                if (sampleRate == 0) sampleRate = flacInfo.sampleRateHz
+                if (channels == 0) channels = flacInfo.channelCount
+                bitDepth = flacInfo.bitDepth
+            }
         }
         return AudioTechnicalInfo(
             fileSizeBytes = size,
@@ -307,28 +311,60 @@ object CairnTrackMetadataTag {
         else -> 0
     }
 
-    private fun readFlacBitDepth(file: File): Int {
+    /**
+     * Parses FLAC STREAMINFO metadata from initial audio bytes (supports optional leading ID3v2 wrapper).
+     */
+    fun parseFlacStreamInfo(header: ByteArray): AudioTechnicalInfo? {
+        if (header.size < 26) return null
+        var offset = 0
+        if (header.size >= 10 &&
+            header[0] == 'I'.code.toByte() &&
+            header[1] == 'D'.code.toByte() &&
+            header[2] == '3'.code.toByte()
+        ) {
+            val tagSize = syncSafeIntFromBytes(header, 6)
+            offset = 10 + tagSize
+            if (offset + 26 > header.size) return null
+        }
+        if (header[offset] != 'f'.code.toByte() ||
+            header[offset + 1] != 'L'.code.toByte() ||
+            header[offset + 2] != 'a'.code.toByte() ||
+            header[offset + 3] != 'C'.code.toByte()
+        ) {
+            return null
+        }
+        val blockType = header[offset + 4].toInt() and 0x7F
+        if (blockType != 0) return null
+        val blockLen = ((header[offset + 5].toInt() and 0xFF) shl 16) or
+            ((header[offset + 6].toInt() and 0xFF) shl 8) or
+            (header[offset + 7].toInt() and 0xFF)
+        if (blockLen < 18) return null
+        // STREAMINFO starts at offset+8; bytes +18..+21 pack sampleRate(20b), channels-1(3b), bps-1(5b)
+        val b10 = header[offset + 18].toInt() and 0xFF
+        val b11 = header[offset + 19].toInt() and 0xFF
+        val b12 = header[offset + 20].toInt() and 0xFF
+        val b13 = header[offset + 21].toInt() and 0xFF
+        val sampleRateHz = (b10 shl 12) or (b11 shl 4) or ((b12 ushr 4) and 0x0F)
+        val channels = ((b12 ushr 1) and 0x07) + 1
+        val bpsMinus1 = ((b12 and 0x01) shl 4) or ((b13 ushr 4) and 0x0F)
+        val bitDepth = (bpsMinus1 + 1).coerceIn(4, 32)
+        return AudioTechnicalInfo(
+            sampleRateHz = sampleRateHz.coerceAtLeast(0),
+            channelCount = channels.coerceIn(1, 8),
+            bitDepth = bitDepth,
+            mimeType = "audio/flac"
+        )
+    }
+
+    private fun readFlacStreamInfo(file: File): AudioTechnicalInfo? {
         return runCatching {
             RandomAccessFile(file, "r").use { raf ->
-                if (raf.length() < 26) return@runCatching 0
+                if (raf.length() < 26) return@runCatching null
                 val header = ByteArray(26)
                 raf.readFully(header)
-                if (header[0] != 'f'.code.toByte() ||
-                    header[1] != 'L'.code.toByte() ||
-                    header[2] != 'a'.code.toByte() ||
-                    header[3] != 'C'.code.toByte()
-                ) {
-                    return@runCatching 0
-                }
-                val blockType = header[4].toInt() and 0x7F
-                if (blockType != 0) return@runCatching 0
-                // STREAMINFO starts at offset 8; bytes 18..21 pack sampleRate(20b), ch-1(3b), bps-1(5b), samples(4b)
-                val b12 = header[20].toInt() and 0xFF
-                val b13 = header[21].toInt() and 0xFF
-                val bpsMinus1 = ((b12 and 0x01) shl 4) or ((b13 ushr 4) and 0x0F)
-                (bpsMinus1 + 1).coerceIn(4, 32)
+                parseFlacStreamInfo(header)
             }
-        }.getOrDefault(0)
+        }.getOrNull()
     }
 
     fun readCairnMarker(file: File): CairnOnlineMarker? {
@@ -345,20 +381,56 @@ object CairnTrackMetadataTag {
         }
     }
 
-    fun writeCairnMarker(file: File, marker: CairnOnlineMarker, track: Track): Boolean {
+    fun writeCairnMarker(
+        file: File,
+        marker: CairnOnlineMarker,
+        track: Track,
+        coverArtBytes: ByteArray? = null,
+        coverMimeType: String? = null
+    ): Boolean {
         if (!file.isFile || !file.canRead() || !file.canWrite() || file.length() < 16) return false
         val comment = marker.toCommentString()
+        val validCoverBytes = coverArtBytes?.takeIf { it.isNotEmpty() }
+        val resolvedCoverMime = coverMimeType?.takeIf { it.isNotBlank() }
+            ?: validCoverBytes?.let(::detectImageMimeType)
         return runCatching {
             val magic = ByteArray(4)
             RandomAccessFile(file, "r").use { it.readFully(magic) }
             val magicStr = String(magic, StandardCharsets.US_ASCII)
             when {
-                magicStr == "fLaC" -> writeFlacCommentTag(file, comment, track)
+                magicStr == "fLaC" -> writeFlacCommentTag(file, comment, track, validCoverBytes, resolvedCoverMime)
                 magicStr.startsWith("ID3") || looksLikeMp3Audio(file, magic) ->
-                    writeId3CommentTag(file, comment, track)
+                    writeId3CommentTag(file, comment, track, validCoverBytes, resolvedCoverMime)
                 else -> false
             }
         }.getOrDefault(false)
+    }
+
+    /**
+     * Detects common raster cover MIME types from magic bytes.
+     */
+    fun detectImageMimeType(bytes: ByteArray): String {
+        if (bytes.size >= 8 &&
+            bytes[0] == 0x89.toByte() &&
+            bytes[1] == 0x50.toByte() &&
+            bytes[2] == 0x4E.toByte() &&
+            bytes[3] == 0x47.toByte()
+        ) {
+            return "image/png"
+        }
+        if (bytes.size >= 12 &&
+            bytes[0] == 'R'.code.toByte() &&
+            bytes[1] == 'I'.code.toByte() &&
+            bytes[2] == 'F'.code.toByte() &&
+            bytes[3] == 'F'.code.toByte() &&
+            bytes[8] == 'W'.code.toByte() &&
+            bytes[9] == 'E'.code.toByte() &&
+            bytes[10] == 'B'.code.toByte() &&
+            bytes[11] == 'P'.code.toByte()
+        ) {
+            return "image/webp"
+        }
+        return "image/jpeg"
     }
 
     private fun looksLikeMp3Audio(file: File, magic: ByteArray): Boolean {
@@ -503,7 +575,13 @@ object CairnTrackMetadataTag {
         return null
     }
 
-    private fun writeId3CommentTag(file: File, comment: String, track: Track): Boolean {
+    private fun writeId3CommentTag(
+        file: File,
+        comment: String,
+        track: Track,
+        coverArtBytes: ByteArray? = null,
+        coverMimeType: String? = null
+    ): Boolean {
         val bytes = ByteArray(4)
         RandomAccessFile(file, "r").use { it.readFully(bytes) }
         val hasId3 = String(bytes, 0, 3, StandardCharsets.US_ASCII) == "ID3"
@@ -514,6 +592,7 @@ object CairnTrackMetadataTag {
         var hasTitle = false
         var hasArtist = false
         var hasAlbum = false
+        val replaceCover = coverArtBytes != null && !coverMimeType.isNullOrBlank()
 
         if (hasId3) {
             RandomAccessFile(file, "r").use { raf ->
@@ -541,7 +620,8 @@ object CairnTrackMetadataTag {
                         raf.readFully(payload)
                         val isCairnComm = frameId == "COMM" &&
                             decodeId3CommentPayload(payload)?.contains(CairnOnlineMarker.MARKER_PREFIX) == true
-                        if (!isCairnComm) {
+                        val dropExistingCover = replaceCover && frameId == "APIC"
+                        if (!isCairnComm && !dropExistingCover) {
                             existingFrames.add(frameId to payload)
                             if (frameId == "TIT2") hasTitle = true
                             if (frameId == "TPE1") hasArtist = true
@@ -562,6 +642,9 @@ object CairnTrackMetadataTag {
             existingFrames.add("TALB" to encodeId3TextPayload(track.album))
         }
         existingFrames.add("COMM" to encodeId3CommPayload(COMM_DESC, comment))
+        if (replaceCover) {
+            existingFrames.add("APIC" to encodeId3ApicPayload(coverMimeType!!, coverArtBytes!!))
+        }
 
         val framesOut = ByteArrayOutputStream()
         for ((frameId, payload) in existingFrames) {
@@ -594,7 +677,13 @@ object CairnTrackMetadataTag {
         return replaceFile(tmp, file)
     }
 
-    private fun writeFlacCommentTag(file: File, comment: String, track: Track): Boolean {
+    private fun writeFlacCommentTag(
+        file: File,
+        comment: String,
+        track: Track,
+        coverArtBytes: ByteArray? = null,
+        coverMimeType: String? = null
+    ): Boolean {
         val blocks = ArrayList<Pair<Int, ByteArray>>()
         var audioOffset = 4L
         RandomAccessFile(file, "r").use { raf ->
@@ -618,13 +707,18 @@ object CairnTrackMetadataTag {
         }
         if (blocks.isEmpty()) return false
 
+        val replaceCover = coverArtBytes != null && !coverMimeType.isNullOrBlank()
         var vendor = "CairnMusic"
         val existingComments = ArrayList<String>()
         val filteredBlocks = ArrayList<Pair<Int, ByteArray>>()
         for ((type, data) in blocks) {
             if (type == 4) {
                 parseExistingVorbisComments(data, existingComments)?.let { vendor = it }
-            } else if (type != 1) { // drop padding to keep tidy
+            } else if (type == 1) {
+                // Drop padding to keep metadata compact
+            } else if (replaceCover && type == 6) {
+                // Replace existing embedded picture blocks with the downloaded artwork
+            } else {
                 filteredBlocks.add(type to data)
             }
         }
@@ -644,6 +738,9 @@ object CairnTrackMetadataTag {
 
         val vorbisBytes = buildVorbisCommentBlock(vendor, cleanedComments)
         filteredBlocks.add(4 to vorbisBytes)
+        if (replaceCover) {
+            filteredBlocks.add(6 to buildFlacPictureBlock(coverMimeType!!, coverArtBytes!!))
+        }
 
         val tmp = File(file.parentFile, "${file.name}.cairntmp")
         FileOutputStream(tmp).use { fos ->
@@ -736,6 +833,34 @@ object CairnTrackMetadataTag {
             write(0xFF)
             write(0xFE)
             write(textUtf16)
+        }.toByteArray()
+    }
+
+    private fun encodeId3ApicPayload(mimeType: String, imageBytes: ByteArray): ByteArray {
+        val mimeBytes = mimeType.toByteArray(StandardCharsets.ISO_8859_1)
+        return ByteArrayOutputStream(mimeBytes.size + imageBytes.size + 4).apply {
+            write(0) // ISO-8859-1 text encoding
+            write(mimeBytes)
+            write(0) // null-terminated MIME type
+            write(3) // Picture type: Front cover
+            write(0) // Empty description terminator
+            write(imageBytes)
+        }.toByteArray()
+    }
+
+    private fun buildFlacPictureBlock(mimeType: String, imageBytes: ByteArray): ByteArray {
+        val mimeBytes = mimeType.toByteArray(StandardCharsets.US_ASCII)
+        return ByteArrayOutputStream(32 + mimeBytes.size + imageBytes.size).apply {
+            write(intToBigEndian(3)) // Picture type: Front cover
+            write(intToBigEndian(mimeBytes.size))
+            write(mimeBytes)
+            write(intToBigEndian(0)) // Description length
+            write(intToBigEndian(0)) // Width (unknown)
+            write(intToBigEndian(0)) // Height (unknown)
+            write(intToBigEndian(0)) // Color depth (unknown)
+            write(intToBigEndian(0)) // Indexed colors count
+            write(intToBigEndian(imageBytes.size))
+            write(imageBytes)
         }.toByteArray()
     }
 

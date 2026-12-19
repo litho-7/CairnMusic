@@ -7,6 +7,7 @@ import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import com.litho.cairn.data.db.CairnDatabaseHelper
+import com.litho.cairn.data.local.AudioTechnicalInfo
 import com.litho.cairn.data.local.CairnOnlineMarker
 import com.litho.cairn.data.local.CairnTrackMetadataTag
 import com.litho.cairn.data.model.DownloadTrackResult
@@ -63,6 +64,14 @@ class FullOnlineSourceEngine(
     private val engineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val inFlightLyrics = ConcurrentHashMap<String, Deferred<PluginLyricResult?>>()
     private val scriptCache = ConcurrentHashMap<String, CachedScript>()
+    private val streamTechInfoCache = ConcurrentHashMap<String, AudioTechnicalInfo>()
+    private val artCacheDir = File(appContext.cacheDir, "cairn_remote_art")
+    @Volatile
+    private var audioDiskCacheRef: com.litho.cairn.flavor.AudioDiskCache? = null
+
+    internal fun attachAudioDiskCache(cache: com.litho.cairn.flavor.AudioDiskCache?) {
+        audioDiskCacheRef = cache
+    }
 
     private data class CachedScript(
         val path: String,
@@ -515,6 +524,14 @@ class FullOnlineSourceEngine(
         prefs.edit().putString(KEY_PREFERRED_QUALITY, safe).apply()
     }
 
+    override fun exportMetadataServicesJson(): String? {
+        return prefs.getString(KEY_METADATA_SERVICES, null)?.takeIf { it.isNotBlank() }
+    }
+
+    override fun importMetadataServicesJsonBackup(rawJson: String): Boolean {
+        return importMetadataServicesJson(rawJson).isSuccess
+    }
+
     override suspend fun downloadTrack(
         track: Track,
         quality: String
@@ -558,9 +575,16 @@ class FullOnlineSourceEngine(
                     tempFile.delete()
                 }
                 try {
-                    CairnTrackMetadataTag.writeCairnMarker(taggedFile, marker, track)
+                    val coverArt = fetchCoverArtForDownload(track.artworkUri)
+                    CairnTrackMetadataTag.writeCairnMarker(
+                        file = taggedFile,
+                        marker = marker,
+                        track = track,
+                        coverArtBytes = coverArt?.first,
+                        coverMimeType = coverArt?.second
+                    )
                     val safeFileName = sanitizeFileName("${track.title} - ${track.artist}") + ".$ext"
-                    saveToPublicMusicFolder(taggedFile, safeFileName, mime, resolvedQuality)
+                    saveToPublicMusicFolder(taggedFile, safeFileName, mime, resolvedQuality, track)
                 } finally {
                     taggedFile.delete()
                 }
@@ -602,11 +626,109 @@ class FullOnlineSourceEngine(
             .ifEmpty { "CairnTrack_${System.currentTimeMillis()}" }
     }
 
+    private fun fetchCoverArtForDownload(artworkUrl: String?): Pair<ByteArray, String>? {
+        val url = artworkUrl?.trim()?.takeIf { it.startsWith("http://") || it.startsWith("https://") }
+            ?: return null
+        if (NetworkUrlValidator.validateUrl(url) !is NetworkUrlValidator.ValidationResult.Allowed) {
+            return null
+        }
+        return runCatching {
+            val cacheFile = File(artCacheDir, sha256Short(url))
+            if (cacheFile.isFile && cacheFile.length() in 1L..MAX_COVER_BYTES) {
+                val cachedBytes = cacheFile.readBytes()
+                return@runCatching cachedBytes to CairnTrackMetadataTag.detectImageMimeType(cachedBytes)
+            }
+            val request = Request.Builder().url(url).get().build()
+            httpClient.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) return@use null
+                val body = response.body ?: return@use null
+                val source = body.source()
+                if (source.request(MAX_COVER_BYTES + 1L)) return@use null
+                val buffer = source.buffer
+                if (buffer.size !in 1L..MAX_COVER_BYTES) return@use null
+                val bytes = buffer.readByteArray()
+                runCatching {
+                    artCacheDir.mkdirs()
+                    cacheFile.writeBytes(bytes)
+                }
+                val headerMime = response.header("Content-Type")
+                    ?.substringBefore(';')
+                    ?.trim()
+                    ?.lowercase()
+                    ?.takeIf { it == "image/jpeg" || it == "image/png" || it == "image/webp" }
+                val mime = headerMime ?: CairnTrackMetadataTag.detectImageMimeType(bytes)
+                bytes to mime
+            }
+        }.onFailure {
+            CairnLogger.w(TAG, "Failed to fetch cover art for download url=$url", it)
+        }.getOrNull()
+    }
+
+    private fun sha256Short(input: String): String {
+        val digest = java.security.MessageDigest.getInstance("SHA-256").digest(input.toByteArray())
+        return buildString(24) {
+            for (i in 0 until minOf(12, digest.size)) {
+                val b = digest[i].toInt() and 0xFF
+                append(HEX_DIGITS[b ushr 4])
+                append(HEX_DIGITS[b and 0x0F])
+            }
+        }
+    }
+
+    override suspend fun probeStreamTechnicalInfo(
+        track: Track,
+        quality: String
+    ): AudioTechnicalInfo? = withContext(Dispatchers.IO) {
+        if (!track.isOnline) return@withContext null
+        val effectiveQuality = quality.takeIf { it in VALID_QUALITIES } ?: getPreferredQuality()
+        val cacheKey = "${track.id}@$effectiveQuality"
+        streamTechInfoCache[cacheKey]?.let { return@withContext it }
+
+        audioDiskCacheRef?.readCachedPrefix(track.id, effectiveQuality, 64)?.let { prefix ->
+            CairnTrackMetadataTag.parseFlacStreamInfo(prefix)?.let { cachedInfo ->
+                streamTechInfoCache[cacheKey] = cachedInfo
+                return@withContext cachedInfo
+            }
+        }
+
+        val resolved = streamCache.get(track.id, effectiveQuality)
+            ?: return@withContext null
+        val reqBuilder = Request.Builder()
+            .url(resolved.url)
+            .header("Range", "bytes=0-63")
+            .get()
+        resolved.headers.forEach { (k, v) ->
+            if (k.isNotBlank() && v.isNotBlank() && !k.equals("Range", ignoreCase = true)) {
+                reqBuilder.header(k, v)
+            }
+        }
+        val probed = runCatching {
+            httpClient.newCall(reqBuilder.build()).execute().use { resp ->
+                if (!resp.isSuccessful && resp.code != 206) return@use null
+                val body = resp.body ?: return@use null
+                val source = body.source()
+                source.request(64L)
+                val available = source.buffer.size.coerceAtMost(64L).toInt()
+                if (available < 26) return@use null
+                val header = source.buffer.readByteArray(available.toLong())
+                CairnTrackMetadataTag.parseFlacStreamInfo(header)
+            }
+        }.onFailure {
+            CairnLogger.w(TAG, "Stream technical probe failed for ${track.id}", it)
+        }.getOrNull()
+
+        if (probed != null) {
+            streamTechInfoCache[cacheKey] = probed
+        }
+        probed
+    }
+
     private fun saveToPublicMusicFolder(
         sourceFile: File,
         displayName: String,
         mimeType: String,
-        quality: String
+        quality: String,
+        track: Track
     ): DownloadTrackResult {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val resolver = appContext.contentResolver
@@ -641,6 +763,9 @@ class FullOnlineSourceEngine(
                 put(MediaStore.Audio.Media.RELATIVE_PATH, relPath)
                 put(MediaStore.Audio.Media.IS_MUSIC, 1)
                 put(MediaStore.Audio.Media.IS_PENDING, 1)
+                if (track.title.isNotBlank()) put(MediaStore.Audio.Media.TITLE, track.title)
+                if (track.artist.isNotBlank()) put(MediaStore.Audio.Media.ARTIST, track.artist)
+                if (track.album.isNotBlank()) put(MediaStore.Audio.Media.ALBUM, track.album)
             }
             val uri = resolver.insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, cv)
                 ?: throw IOException("无法在 Music/Cairn 创建音频文件")
@@ -657,6 +782,14 @@ class FullOnlineSourceEngine(
                     null,
                     null
                 )?.use { c -> if (c.moveToFirst()) c.getString(0) else null } ?: displayName
+                if (resolvedPath.startsWith("/")) {
+                    MediaScannerConnection.scanFile(
+                        appContext,
+                        arrayOf(resolvedPath),
+                        arrayOf(mimeType),
+                        null
+                    )
+                }
                 return DownloadTrackResult(
                     filePath = resolvedPath,
                     contentUri = uri.toString(),
@@ -710,6 +843,7 @@ class FullOnlineSourceEngine(
 
     override fun clearCaches() {
         streamCache.clear()
+        streamTechInfoCache.clear()
         runtimePool.clearCooldowns()
         metadataHub.clearCaches()
         database.clearLyricCache()
@@ -759,6 +893,7 @@ class FullOnlineSourceEngine(
         private val SANITIZE_FILE_NAME_REGEX = Regex("""[\\/:*?"<>|\r\n]+""")
         private const val LYRIC_CACHE_TTL_MS = 7L * 24 * 60 * 60 * 1000L
         private const val MAX_SCRIPT_BYTES = 2 * 1024 * 1024L
+        private const val MAX_COVER_BYTES = 4 * 1024 * 1024L
         private const val KEY_PREFERRED_QUALITY = "preferred_online_quality"
         private const val KEY_METADATA_BASE_URL = "custom_metadata_base_url"
         private const val KEY_METADATA_SERVICES = "custom_metadata_services_json"

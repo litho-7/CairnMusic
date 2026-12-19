@@ -18,6 +18,7 @@ import androidx.media3.exoplayer.source.ShuffleOrder
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
+import com.litho.cairn.data.local.AudioTechnicalInfo
 import com.litho.cairn.data.model.Track
 import com.litho.cairn.data.repository.MusicRepository
 import com.litho.cairn.diagnostics.CairnLogger
@@ -127,7 +128,10 @@ class PlaybackController(
 
         override fun onTracksChanged(tracks: Tracks) {
             val extracted = extractAudioFormat(tracks)
-            _state.update { it.copy(audioFormat = extracted) }
+            _state.update { prev ->
+                val merged = mergeAudioFormats(prev.audioFormat, extracted)
+                prev.copy(audioFormat = merged)
+            }
         }
 
         override fun onPositionDiscontinuity(
@@ -321,7 +325,8 @@ class PlaybackController(
             )
         }
         withController { controller ->
-            val items = tracks.map(CairnMediaItemMapper::toMediaItem)
+            val quality = onlineSourceEngine.getPreferredQuality()
+            val items = tracks.map { CairnMediaItemMapper.toMediaItem(it, if (it.isOnline) quality else null) }
             resetMonotonicPosition(target.id, safeIndex, 0L)
             controller.setMediaItems(items, safeIndex, 0L)
             controller.playWhenReady = true
@@ -345,7 +350,8 @@ class PlaybackController(
             if (track.isOnline) repository.cacheTrack(track)
         }
         withController { controller ->
-            val item = CairnMediaItemMapper.toMediaItem(track)
+            val quality = onlineSourceEngine.getPreferredQuality()
+            val item = CairnMediaItemMapper.toMediaItem(track, if (track.isOnline) quality else null)
             if (controller.mediaItemCount == 0) {
                 controller.setMediaItem(item)
                 controller.prepare()
@@ -666,11 +672,12 @@ class PlaybackController(
             return
         }
         onlineSourceEngine.invalidateStreamCache(track.id, oldQuality)
+        _state.update { it.copy(audioFormat = null, isBuffering = true) }
         val resumePosMs = currentPositionExactMs()
         val shouldPlay = _state.value.isPlaying || _state.value.playWhenReady
         withController { controller ->
             val currentIdx = controller.currentMediaItemIndex.takeIf { it >= 0 } ?: 0
-            val item = CairnMediaItemMapper.toMediaItem(track)
+            val item = CairnMediaItemMapper.toMediaItem(track, newQuality)
             controller.replaceMediaItem(currentIdx, item)
             controller.seekTo(currentIdx, resumePosMs)
             controller.playWhenReady = shouldPlay
@@ -679,6 +686,52 @@ class PlaybackController(
             syncStateFromPlayer(controller)
             onFinished?.invoke(true)
         }
+    }
+
+    fun updateProbedAudioFormat(trackId: String, info: AudioTechnicalInfo) {
+        _state.update { prev ->
+            if (prev.currentTrack?.id != trackId) return@update prev
+            val probed = PlaybackAudioFormat(
+                mimeType = info.mimeType,
+                sampleRateHz = info.sampleRateHz,
+                bitrateKbps = info.bitrateKbps,
+                bitDepth = info.bitDepth
+            )
+            prev.copy(audioFormat = mergeAudioFormats(prev.audioFormat, probed))
+        }
+    }
+
+    fun removeTrackFromQueue(trackId: String) {
+        withController { controller ->
+            var removedAny = false
+            for (i in controller.mediaItemCount - 1 downTo 0) {
+                if (controller.getMediaItemAt(i).mediaId == trackId) {
+                    controller.removeMediaItem(i)
+                    removedAny = true
+                }
+            }
+            if (removedAny) {
+                cachedQueueTimeline = null
+                if (controller.mediaItemCount == 0) {
+                    controller.stop()
+                }
+                syncStateFromPlayer(controller)
+            }
+        }
+    }
+
+    private fun mergeAudioFormats(
+        existing: PlaybackAudioFormat?,
+        incoming: PlaybackAudioFormat?
+    ): PlaybackAudioFormat? {
+        if (incoming == null) return existing
+        if (existing == null) return incoming
+        return PlaybackAudioFormat(
+            mimeType = incoming.mimeType ?: existing.mimeType,
+            sampleRateHz = incoming.sampleRateHz.takeIf { it > 0 } ?: existing.sampleRateHz,
+            bitrateKbps = incoming.bitrateKbps.takeIf { it > 0 } ?: existing.bitrateKbps,
+            bitDepth = incoming.bitDepth.takeIf { it > 0 } ?: existing.bitDepth
+        )
     }
 
     fun clearError() {
@@ -764,7 +817,7 @@ class PlaybackController(
                 repeatMode = player.repeatMode,
                 shuffleEnabled = player.shuffleModeEnabled,
                 lyrics = if (keepLyrics) prev.lyrics else ParsedLyrics(),
-                audioFormat = liveFormat ?: if (keepLyrics) prev.audioFormat else null
+                audioFormat = if (keepLyrics) mergeAudioFormats(prev.audioFormat, liveFormat) else liveFormat
             )
         }
     }

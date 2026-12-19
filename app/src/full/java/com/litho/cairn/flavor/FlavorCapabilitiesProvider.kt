@@ -32,6 +32,7 @@ object FlavorCapabilitiesProvider {
         val engine = FullOnlineSourceEngine(context, database, httpClient)
         val remoteArtwork = OkHttpRemoteArtworkFetcher(context, httpClient)
         val audioDiskCache = Media3AudioDiskCache(context)
+        engine.attachAudioDiskCache(audioDiskCache)
         return FullFlavorCapabilities(engine, remoteArtwork, audioDiskCache)
     }
 }

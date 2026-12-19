@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import androidx.annotation.OptIn
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
+import com.litho.cairn.data.local.AudioTechnicalInfo
 import com.litho.cairn.data.model.DownloadTrackResult
 import com.litho.cairn.data.model.InstalledPlugin
 import com.litho.cairn.data.model.PluginChart
@@ -65,10 +66,19 @@ interface OnlineSourceEngine {
 
     fun setPreferredQuality(quality: String) = Unit
 
+    fun exportMetadataServicesJson(): String? = null
+
+    fun importMetadataServicesJsonBackup(rawJson: String): Boolean = false
+
     suspend fun downloadTrack(
         track: Track,
         quality: String = getPreferredQuality()
     ): Result<DownloadTrackResult> = Result.failure(UnsupportedOperationException("当前版本不支持在线下载"))
+
+    suspend fun probeStreamTechnicalInfo(
+        track: Track,
+        quality: String = getPreferredQuality()
+    ): AudioTechnicalInfo? = null
 
     fun invalidateStreamCache(trackId: String, quality: String? = null) = Unit
 
@@ -97,6 +107,7 @@ interface AudioDiskCache {
     ): DataSource.Factory
 
     fun isFullyCached(trackId: String, quality: String): Boolean
+    fun readCachedPrefix(trackId: String, quality: String, maxBytes: Int = 64): ByteArray? = null
     fun getCacheSizeBytes(): Long
     fun remove(trackId: String, quality: String) = Unit
     fun clear()
