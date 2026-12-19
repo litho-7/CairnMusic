@@ -11,6 +11,15 @@
 
 Cairn 专注于流畅的本地听歌体验与克制的 Material Design 2 视觉秩序，同时通过 Gradle Product Flavors 提供**物理隔离**的纯本地商店版（`store`）与可扩展在线音源版（`full`）。
 
+## 界面预览
+
+<p align="center">
+  <img src="docs/screenshots/home.jpg" width="24%" alt="主页" />
+  <img src="docs/screenshots/player.jpg" width="24%" alt="播放页" />
+  <img src="docs/screenshots/lyrics.jpg" width="24%" alt="歌词页" />
+  <img src="docs/screenshots/theme.jpg" width="24%" alt="个性化设置" />
+</p>
+
 ## 核心亮点
 
 ### 界面与动态主题
