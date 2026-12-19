@@ -128,6 +128,7 @@ class PlaybackController(
             }
         }
 
+        @OptIn(UnstableApi::class)
         override fun onPositionDiscontinuity(
             oldPosition: Player.PositionInfo,
             newPosition: Player.PositionInfo,
@@ -747,6 +748,7 @@ class PlaybackController(
         }
     }
 
+    @OptIn(UnstableApi::class)
     private fun extractAudioFormat(tracks: Tracks): PlaybackAudioFormat? {
         for (group in tracks.groups) {
             if (group.type != C.TRACK_TYPE_AUDIO) continue

@@ -3,6 +3,7 @@ package com.litho.cairn.theme
 import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
+import android.annotation.SuppressLint
 import android.app.Dialog
 import android.content.Context
 import android.content.res.ColorStateList
@@ -267,6 +268,7 @@ fun <T : Dialog> T.cairnThemed(): T {
     return this
 }
 
+@SuppressLint("RestrictedApi")
 private class ThemedCallback(delegate: Window.Callback, private val window: Window) : WindowCallbackWrapper(delegate) {
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()

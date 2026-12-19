@@ -211,7 +211,9 @@ object CairnThemeControls {
         inputLayout.setHelperTextColor(ColorStateList.valueOf(textSecondary))
         inputLayout.setErrorTextColor(ColorStateList.valueOf(error))
         inputLayout.boxStrokeErrorColor = ColorStateList.valueOf(error)
-        inputLayout.cursorColor = ColorStateList.valueOf(primary)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            inputLayout.cursorColor = ColorStateList.valueOf(primary)
+        }
         inputLayout.setEndIconTintList(ColorStateList.valueOf(textSecondary))
 
         editText.setTextColor(textPrimary)

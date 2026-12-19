@@ -314,6 +314,11 @@ object CairnTheme {
             return
         }
 
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+            applyMode()
+            return
+        }
+
         val accepted = runCatching {
             PixelCopy.request(
                 targetWindow,

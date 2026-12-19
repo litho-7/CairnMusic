@@ -9,6 +9,7 @@ import android.graphics.drawable.Drawable
 import android.graphics.drawable.DrawableWrapper
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
+import android.os.Build
 import android.view.View
 import android.widget.AbsListView
 import android.widget.CheckedTextView
@@ -263,7 +264,9 @@ internal class ViewRetinter(
         v.setHelperTextColor(ColorStateList.valueOf(textSecondary))
         v.setErrorTextColor(ColorStateList.valueOf(error))
         v.boxStrokeErrorColor = ColorStateList.valueOf(error)
-        v.cursorColor = ColorStateList.valueOf(primary)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            v.cursorColor = ColorStateList.valueOf(primary)
+        }
     }
 
     private fun button(v: MaterialButton) {

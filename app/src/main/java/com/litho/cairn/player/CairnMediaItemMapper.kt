@@ -1,9 +1,11 @@
 package com.litho.cairn.player
 
 import android.os.Bundle
+import androidx.annotation.OptIn
 import androidx.core.net.toUri
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.util.UnstableApi
 import com.litho.cairn.data.model.Track
 import com.litho.cairn.data.model.TrackSourceType
 
@@ -25,6 +27,7 @@ object CairnMediaItemMapper {
     private const val EXTRA_JSON = "cairn.extra_json"
     const val EXTRA_STREAM_QUALITY = "cairn.stream_quality"
 
+    @OptIn(UnstableApi::class)
     fun toMediaItem(track: Track, streamQuality: String? = null): MediaItem {
         val extras = Bundle().apply {
             putInt(EXTRA_SOURCE_TYPE, track.sourceType.value)
