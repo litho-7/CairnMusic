@@ -1,4 +1,4 @@
-# Cairn Agent Guide (`AGENT.md`)
+# Cairn Agent Guide (`AGENTS.md`)
 
 This document outlines the architecture, conventions, and verification commands for AI agents working in the CairnMusic repository.
 
@@ -17,6 +17,12 @@ This document outlines the architecture, conventions, and verification commands 
   - Always create dialogs with `CairnAlertDialogBuilder(ctx)` and bottom sheets with `BottomSheetDialog(ctx).cairnThemed()` so dialog windows attach to `CairnTheme`.
   - New non-player Activities must call `CairnTheme.markAmbientHost(rootView)` after `setContentView(...)` to receive the subtle top ambient wash when dynamic theming is active; popup surfaces should use `CairnTheme.elevatedSurfaceColor(ctx, elevationPx)` when non-brand palettes are active.
   - Custom-drawn Views using palette colors must implement `CairnThemeAware` (or register/unregister `CairnTheme.addListener` / `removeListener`), and fixed-color preview/swatch Views that must not be remapped should call `setTag(R.id.cairn_theme_skip, true)`.
+- **Tag / Chip, Form Control & Dialog Theming Rules (Lessons Learned)**:
+  - **High-Contrast Chips/Tags & Smooth Ripple Transitions**: Do not rely on default `Widget.MaterialComponents.Chip.Choice`/`Filter` state colors (which often render low-contrast gray fills or untinted icons/checkmarks). Always style selectable Chips via `CairnThemeControls.applyChoiceChipStyle(...)`: **unchecked = outlined (`1dp` `cairn_divider`, transparent fill)**, **checked = solid `cairn_primary` fill with `cairn_on_primary` text/icon**. When toggling preset/tag Chips, animate fill/stroke/text via `CairnThemeControls.animateTagChipStyle(...)` without replacing `rippleColor` so touch ripple feedback plays smoothly alongside the color transition.
+  - **No Flat Outlined AI-Template Cards**: Summary and status cards on secondary pages must use authentic **MD2 elevated cards** (`app:cardElevation="2dp"`, `app:strokeWidth="0dp"`, **do not** override `cardBackgroundColor` with a flat color so dark-theme `MaterialShapeDrawable` elevation overlays render properly). Avoid generic filler headings/subtitles (e.g., `"诊断状态"`, redundant preset captions) and show concise metrics directly.
+  - **Dynamic Controls Must Explicitly Bind `CairnTheme`**: Every `TextInputLayout` (box stroke, hint, helper, error, cursor), `Slider` (active/inactive track, thumb, halo), `MaterialButton` (`OutlinedButton`/`ContainedButton` stroke, text, icon tint, ripple), dynamically inflated list row icon, and `Chip` must be styled with `CairnThemeControls` / `CairnTheme.colorStateList(...)` and refreshed inside a `CairnTheme.Listener`. `ViewRetinter` alone is not a substitute for styling dynamically created widgets.
+  - **Dialog & BottomSheet Surface**: `CairnBottomSheetDialog` and `CairnAlertDialogBuilder` must keep their root `MaterialShapeDrawable` fill synchronized to `CairnTheme.elevatedSurfaceColor(ctx, elevationPx)` so dialog/sheet backgrounds match the active dynamic theme in both light and dark modes.
+  - **Form Layout & Multi-Value Input UX**: Never place an `OutlinedButton`/`MaterialButton` side-by-side with a `TextInputLayout` (causes mismatched heights and cramped width); place action buttons (`应用`/`保存`) on their **own row aligned to the end** (`layout_gravity="end"`). For multi-value text inputs (e.g., excluded keywords), always show a clear `helperText` specifying allowed delimiters (e.g., `,` / `，` / newline), and use preset chips below the input as one-tap append/remove toggles rather than separate hidden state lists.
 
 ## 2. Core Principles
 - **Fast Cold Start**: Keep `CairnApplication.onCreate()` minimal (only lightweight theme preference application). All services in `CairnServiceLocator` must remain strictly lazy (`by lazy`).
@@ -24,7 +30,7 @@ This document outlines the architecture, conventions, and verification commands 
 - **Physical Flavor Isolation (`store` vs `full`)**:
   - `store`: Zero networking libraries, zero JS engine, and zero `INTERNET` permission in manifest.
   - `full`: Includes QuickJS + OkHttp via `"fullImplementation"` and `app/src/full/`.
-  - **UI Parity**: Both flavors display the application name as **Cairn**. `store` and `full` only differ in `applicationId` (`.full` suffix) and optional plugin-backed UI sections (charts, source footer, plugin settings) that appear only when `FlavorCapabilities.isOnlineEnabled` is true and plugins are active.
+  - **UI Parity**: Both flavors display the application name as **Cairn**. `full` is the default flavor (`com.litho.cairn`), while `store` adds the `.store` `applicationId` suffix (`com.litho.cairn.store`, `versionNameSuffix = "-store"`). They also differ in optional plugin-backed UI sections (charts, source footer, plugin settings) that appear only when `FlavorCapabilities.isOnlineEnabled` is true and plugins are active.
 
 ## 3. Navigation & Screen Structure
 - **Stack**: Kotlin + XML Views + ViewBinding + Material Components (`Theme.MaterialComponents.DayNight.NoActionBar`). Do not introduce Compose unless explicitly requested.
@@ -47,8 +53,12 @@ This document outlines the architecture, conventions, and verification commands 
 ## 5. Verification Commands (Windows PowerShell)
 ```powershell
 # Compile both flavors and run unit tests
-.\gradlew.bat testStoreDebugUnitTest testFullDebugUnitTest
+.\gradlew.bat testFullDebugUnitTest testStoreDebugUnitTest
 
-# Assemble debug APKs for both flavors
-.\gradlew.bat assembleStoreDebug assembleFullDebug
+# Assemble debug APKs for both flavors (full is the default flavor)
+.\gradlew.bat assembleFullDebug assembleStoreDebug
 ```
+
+## 6. Keep Documentation & README Up to Date
+- Whenever a change alters user-facing features, navigation/screens, build requirements, product flavor defaults/package IDs/permissions, supported lyric formats, metadata service APIs, or JS script `ctx` capabilities, update [README.md](README.md) in the same task so it stays accurate and free of outdated claims.
+- Keep README claims grounded in actual implemented behavior; avoid unmeasured performance numbers or obsolete checklists.
