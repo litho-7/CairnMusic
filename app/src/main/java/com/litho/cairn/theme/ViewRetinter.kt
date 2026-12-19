@@ -34,6 +34,7 @@ import com.google.android.material.shape.MaterialShapeDrawable
 import com.google.android.material.slider.Slider
 import com.google.android.material.switchmaterial.SwitchMaterial
 import com.google.android.material.tabs.TabLayout
+import com.google.android.material.textfield.TextInputLayout
 import com.litho.cairn.R
 import java.util.IdentityHashMap
 
@@ -112,6 +113,7 @@ internal class ViewRetinter(
             is BaseProgressIndicator<*> -> progress(v)
             is NavigationBarView -> navigation(v)
             is TabLayout -> tabs(v)
+            is TextInputLayout -> textInputLayout(v)
         }
         if (v is CompoundButton) compound(v)
         if (v is CheckedTextView) checkedText(v)
@@ -238,6 +240,30 @@ internal class ViewRetinter(
             is LayerDrawable -> for (i in 0 until d.numberOfLayers) drawable(d.getDrawable(i))
             else -> Unit
         }
+    }
+
+    private fun textInputLayout(v: TextInputLayout) {
+        val primary = to[Role.PRIMARY]
+        val divider = to[Role.DIVIDER]
+        val textSecondary = to[Role.TEXT_SECONDARY]
+        val error = to[Role.ERROR]
+        v.setBoxStrokeColorStateList(
+            ColorStateList(
+                arrayOf(
+                    intArrayOf(android.R.attr.state_focused),
+                    intArrayOf(android.R.attr.state_hovered),
+                    intArrayOf(-android.R.attr.state_enabled),
+                    intArrayOf()
+                ),
+                intArrayOf(primary, primary, ColorUtils.setAlphaComponent(divider, 0x61), divider)
+            )
+        )
+        v.defaultHintTextColor = ColorStateList.valueOf(textSecondary)
+        v.hintTextColor = ColorStateList.valueOf(primary)
+        v.setHelperTextColor(ColorStateList.valueOf(textSecondary))
+        v.setErrorTextColor(ColorStateList.valueOf(error))
+        v.boxStrokeErrorColor = ColorStateList.valueOf(error)
+        v.cursorColor = ColorStateList.valueOf(primary)
     }
 
     private fun button(v: MaterialButton) {

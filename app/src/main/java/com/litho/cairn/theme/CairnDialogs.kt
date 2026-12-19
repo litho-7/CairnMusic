@@ -5,6 +5,7 @@ import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
 import android.app.Dialog
 import android.content.Context
+import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.view.View
@@ -13,12 +14,14 @@ import android.view.WindowManager
 import android.view.animation.Interpolator
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.view.WindowCallbackWrapper
+import androidx.core.view.ViewCompat
 import androidx.core.view.doOnPreDraw
 import androidx.interpolator.view.animation.FastOutLinearInInterpolator
 import androidx.interpolator.view.animation.LinearOutSlowInInterpolator
 import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.google.android.material.shape.MaterialShapeDrawable
 import com.litho.cairn.R
 import com.litho.cairn.ui.common.CairnMotion
 import kotlin.math.roundToInt
@@ -60,6 +63,7 @@ class CairnBottomSheetDialog(context: Context) : BottomSheetDialog(context) {
         enterAnimated = true
 
         val sheet = findViewById<View>(com.google.android.material.R.id.design_bottom_sheet) ?: return
+        applyThemedSheetBackground(sheet)
         val outside = findViewById<View>(com.google.android.material.R.id.touch_outside)
         currentSheet = sheet
         scrimView = outside
@@ -99,6 +103,17 @@ class CairnBottomSheetDialog(context: Context) : BottomSheetDialog(context) {
                 durationMs = ENTER_DURATION_MS,
                 interpolator = enterInterpolator
             )
+        }
+    }
+
+    private fun applyThemedSheetBackground(sheet: View) {
+        val bg = sheet.background
+        val elev = ViewCompat.getElevation(sheet).takeIf { it > 0f }
+            ?: (16f * sheet.resources.displayMetrics.density)
+        val surfaceColor = CairnTheme.elevatedSurfaceColor(sheet.context, elev)
+        if (bg is MaterialShapeDrawable) {
+            bg.fillColor = ColorStateList.valueOf(surfaceColor)
+            sheet.setTag(R.id.cairn_theme_surface_overlay, true)
         }
     }
 
@@ -255,6 +270,23 @@ fun <T : Dialog> T.cairnThemed(): T {
 private class ThemedCallback(delegate: Window.Callback, private val window: Window) : WindowCallbackWrapper(delegate) {
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
+        val decor = window.decorView
+        decor.findViewById<View?>(com.google.android.material.R.id.design_bottom_sheet)?.let { sheet ->
+            val bg = sheet.background
+            if (bg is MaterialShapeDrawable) {
+                val elev = ViewCompat.getElevation(sheet).takeIf { it > 0f }
+                    ?: (16f * sheet.resources.displayMetrics.density)
+                bg.fillColor = ColorStateList.valueOf(CairnTheme.elevatedSurfaceColor(sheet.context, elev))
+                sheet.setTag(R.id.cairn_theme_surface_overlay, true)
+            }
+        }
+        val bg = decor.background
+        if (bg is MaterialShapeDrawable) {
+            val elev = ViewCompat.getElevation(decor).takeIf { it > 0f }
+                ?: (24f * decor.resources.displayMetrics.density)
+            bg.fillColor = ColorStateList.valueOf(CairnTheme.elevatedSurfaceColor(decor.context, elev))
+            decor.setTag(R.id.cairn_theme_surface_overlay, true)
+        }
         CairnTheme.attachWindow(window)
     }
 }

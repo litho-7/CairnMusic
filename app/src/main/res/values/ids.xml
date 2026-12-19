@@ -8,4 +8,5 @@
     <item name="cairn_theme_window" type="id" />
     <item name="cairn_theme_surface_overlay" type="id" />
     <item name="cairn_theme_ambient_host" type="id" />
+    <item name="tag_chip_animator" type="id" />
 </resources>

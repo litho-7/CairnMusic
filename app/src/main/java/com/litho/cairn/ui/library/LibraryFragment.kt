@@ -53,16 +53,6 @@ class LibraryFragment : Fragment() {
             tabMediator = TabLayoutMediator(tabLayout, binding.viewPager) { tab, pos ->
                 tab.text = titles[pos]
             }.also { it.attach() }
-
-            tabSelectedListener = object : TabLayout.OnTabSelectedListener {
-                override fun onTabSelected(tab: TabLayout.Tab) = Unit
-
-                override fun onTabUnselected(tab: TabLayout.Tab) {
-                    tab.view.jumpDrawablesToCurrentState()
-                }
-
-                override fun onTabReselected(tab: TabLayout.Tab) = Unit
-            }.also { tabLayout.addOnTabSelectedListener(it) }
         }
 
         binding.btnGrantPermission.setOnClickListener {

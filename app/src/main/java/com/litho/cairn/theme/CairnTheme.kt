@@ -184,7 +184,8 @@ object CairnTheme {
     }
 
     fun colorStateList(context: Context, @ColorRes res: Int): ColorStateList {
-        val role = Role.fromRes(res) ?: return ContextCompat.getColorStateList(context, res)!!
+        val role = Role.fromRes(res) ?: return ContextCompat.getColorStateList(context, res)
+            ?: ColorStateList.valueOf(ContextCompat.getColor(context, res))
         return ColorStateList.valueOf(palette(context)[role])
     }
 
@@ -295,8 +296,14 @@ object CairnTheme {
             return
         }
 
-        val targetDecor = decor!!
-        val targetWindow = window!!
+        val targetDecor = decor ?: run {
+            applyMode()
+            return
+        }
+        val targetWindow = window ?: run {
+            applyMode()
+            return
+        }
         val sourceHash = System.identityHashCode(activity)
         val sourceClass = activity.javaClass
         val bitmap = try {
@@ -491,9 +498,9 @@ object CairnTheme {
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val req = ++captureRequest
-            val targetHost = liveHost!!
-            val targetWindow = window!!
-            val targetDecor = decor!!
+            val targetHost = liveHost
+            val targetWindow = window
+            val targetDecor = decor
             (targetDecor as? ViewGroup)?.let { removeOverlays(it) }
             val bitmap = try {
                 Bitmap.createBitmap(targetDecor.width, targetDecor.height, Bitmap.Config.ARGB_8888)

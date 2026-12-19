@@ -1,22 +1,73 @@
-<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item>
-        <shape android:shape="rectangle">
-            <solid android:color="@color/cairn_surface_elevated" />
-            <corners android:radius="4dp" />
-        </shape>
-    </item>
-    <item
-        android:width="28dp"
-        android:height="28dp"
-        android:gravity="center">
-        <vector
-            android:width="24dp"
-            android:height="24dp"
-            android:viewportWidth="24"
-            android:viewportHeight="24">
-            <path
-                android:fillColor="@color/cairn_text_secondary"
-                android:pathData="M12,3v10.55c-0.59,-0.34 -1.27,-0.55 -2,-0.55 -2.21,0 -4,1.79 -4,4s1.79,4 4,4 4,-1.79 4,-4V7h4V3h-6z" />
-        </vector>
-    </item>
-</layer-list>
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="120dp"
+    android:height="120dp"
+    android:viewportWidth="120"
+    android:viewportHeight="120">
+
+    <!-- Base elevated surface fills the host rounded clip cleanly -->
+    <path
+        android:fillColor="@color/cairn_surface_elevated"
+        android:pathData="M0,0H120V120H0Z" />
+
+    <!-- Subtle vinyl-inspired tinted disc backdrop -->
+    <path
+        android:fillAlpha="0.05"
+        android:fillColor="@color/cairn_primary"
+        android:pathData="M60,20a40,40 0,1 1,0 80,40 40,0 1,1 0,-80z" />
+
+    <!-- Delicate concentric groove arcs -->
+    <path
+        android:fillColor="@android:color/transparent"
+        android:pathData="M28,60a32,32 0,0 1,24 -31.0"
+        android:strokeAlpha="0.14"
+        android:strokeColor="@color/cairn_text_secondary"
+        android:strokeLineCap="round"
+        android:strokeWidth="1.0" />
+    <path
+        android:fillColor="@android:color/transparent"
+        android:pathData="M92,60a32,32 0,0 1,-24 31.0"
+        android:strokeAlpha="0.14"
+        android:strokeColor="@color/cairn_text_secondary"
+        android:strokeLineCap="round"
+        android:strokeWidth="1.0" />
+
+    <!-- Subtle inner ring framing the centered mark -->
+    <path
+        android:fillAlpha="0.08"
+        android:fillColor="@color/cairn_secondary"
+        android:pathData="M60,38a22,22 0,1 1,0 44,22 22,0 1,1 0,-44z" />
+    <path
+        android:fillColor="@android:color/transparent"
+        android:pathData="M60,38a22,22 0,1 1,0 44,22 22,0 1,1 0,-44z"
+        android:strokeAlpha="0.18"
+        android:strokeColor="@color/cairn_primary"
+        android:strokeWidth="0.9" />
+
+    <!-- Compact Cairn emblem shifted slightly right & down so its optical centroid sits at (60, 60) -->
+    <group
+        android:pivotX="60"
+        android:pivotY="60"
+        android:scaleX="0.62"
+        android:scaleY="0.62"
+        android:translateX="4.5"
+        android:translateY="3.9">
+        <path
+            android:fillAlpha="0.68"
+            android:fillColor="@color/cairn_secondary"
+            android:pathData="M36.81,38.42 L36.90,38.52 L37.25,43.73 L37.45,50.12 L37.40,57.18 L37.25,61.18 L36.90,65.73 L36.90,66.82 L37.12,68.53 L37.45,69.82 L38.21,71.58 L39.09,72.77 L39.73,73.47 L40.87,74.33 L41.92,74.85 L43.87,75.34 L45.10,75.37 L42.73,76.98 L41.52,77.53 L40.62,77.84 L39.27,78.15 L37.73,78.15 L36.27,77.73 L35.42,77.24 L34.28,76.18 L33.73,75.38 L33.32,74.57 L33.03,73.68 L32.75,72.12 L32.75,70.23 L33.00,67.08 L33.20,62.07 L33.20,54.23 L33.00,49.23 L32.75,46.07 L32.75,44.17 L32.97,42.88 L33.25,41.98 L34.16,40.27 L34.93,39.48 L35.48,39.06 Z" />
+
+        <path
+            android:fillAlpha="0.86"
+            android:fillColor="@color/cairn_primary"
+            android:pathData="M38.63,65.23 C39.28,57.30 39.28,47.58 38.63,39.65 C38.04,32.35 43.69,28.65 50.13,33.01 C57.06,37.70 63.36,41.33 72.69,45.99 C79.23,49.27 79.23,55.61 72.69,58.88 C63.36,63.54 57.06,67.18 50.13,71.87 C43.69,76.23 38.04,72.52 38.63,65.23Z" />
+    </group>
+
+    <!-- Subtle outer disc border -->
+    <path
+        android:fillColor="@android:color/transparent"
+        android:pathData="M60,20a40,40 0,1 1,0 80,40 40,0 1,1 0,-80z"
+        android:strokeAlpha="0.12"
+        android:strokeColor="@color/cairn_divider"
+        android:strokeWidth="1.0" />
+</vector>

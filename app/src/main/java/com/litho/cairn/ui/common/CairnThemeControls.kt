@@ -1,0 +1,220 @@
+package com.litho.cairn.ui.common
+
+import android.animation.ValueAnimator
+import android.content.Context
+import android.content.res.ColorStateList
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
+import android.os.Build
+import android.widget.EditText
+import androidx.core.graphics.ColorUtils
+import androidx.interpolator.view.animation.FastOutSlowInInterpolator
+import com.google.android.material.button.MaterialButton
+import com.google.android.material.chip.Chip
+import com.google.android.material.slider.Slider
+import com.google.android.material.textfield.TextInputLayout
+import com.litho.cairn.R
+import com.litho.cairn.theme.CairnTheme
+
+/**
+ * Shared runtime theme helpers for interactive controls (Chips, TextInputLayouts, Sliders,
+ * and MaterialButtons) so dynamic palette changes always maintain clear contrast.
+ */
+object CairnThemeControls {
+
+    private val CHECKED_STATE = intArrayOf(android.R.attr.state_checked)
+    private val DEFAULT_STATE = intArrayOf()
+    private val FOCUSED_STATE = intArrayOf(android.R.attr.state_focused)
+    private val HOVERED_STATE = intArrayOf(android.R.attr.state_hovered)
+    private val DISABLED_STATE = intArrayOf(-android.R.attr.state_enabled)
+
+    /**
+     * Styles a selectable Chip with clear contrast:
+     * - Unchecked: transparent surface with a 1dp divider outline and primary text.
+     * - Checked: solid primary background with onPrimary text and tinted icon.
+     */
+    fun applyChoiceChipStyle(
+        chip: Chip,
+        context: Context,
+        showCheckedIcon: Boolean = false
+    ) {
+        val primary = CairnTheme.color(context, R.color.cairn_primary)
+        val onPrimary = CairnTheme.color(context, R.color.cairn_on_primary)
+        val divider = CairnTheme.color(context, R.color.cairn_divider)
+        val textPrimary = CairnTheme.color(context, R.color.cairn_text_primary)
+        val textSecondary = CairnTheme.color(context, R.color.cairn_text_secondary)
+        val strokeWidthPx = context.resources.displayMetrics.density * 1f
+
+        val bgColors = ColorStateList(
+            arrayOf(CHECKED_STATE, DEFAULT_STATE),
+            intArrayOf(primary, Color.TRANSPARENT)
+        )
+        val strokeColors = ColorStateList(
+            arrayOf(CHECKED_STATE, DEFAULT_STATE),
+            intArrayOf(primary, divider)
+        )
+        val textColors = ColorStateList(
+            arrayOf(CHECKED_STATE, DEFAULT_STATE),
+            intArrayOf(onPrimary, textPrimary)
+        )
+        val iconColors = ColorStateList(
+            arrayOf(CHECKED_STATE, DEFAULT_STATE),
+            intArrayOf(onPrimary, textSecondary)
+        )
+        chip.chipBackgroundColor = bgColors
+        chip.chipStrokeColor = strokeColors
+        chip.chipStrokeWidth = strokeWidthPx
+        chip.setTextColor(textColors)
+        chip.chipIconTint = iconColors
+        chip.checkedIconTint = ColorStateList.valueOf(onPrimary)
+        chip.isCheckedIconVisible = showCheckedIcon
+        chip.rippleColor = ColorStateList.valueOf(ColorUtils.setAlphaComponent(primary, 0x24))
+    }
+
+    /**
+     * Styles an action/preset Chip as a clean outlined button using active theme colors.
+     * When [highlighted] is true (e.g. preset already present in input), fills with primary.
+     */
+    fun applyTagChipStyle(
+        chip: Chip,
+        context: Context,
+        highlighted: Boolean = false
+    ) {
+        val primary = CairnTheme.color(context, R.color.cairn_primary)
+        val onPrimary = CairnTheme.color(context, R.color.cairn_on_primary)
+        val divider = CairnTheme.color(context, R.color.cairn_divider)
+        val textPrimary = CairnTheme.color(context, R.color.cairn_text_primary)
+        val strokeWidthPx = context.resources.displayMetrics.density * 1f
+
+        if (highlighted) {
+            chip.chipBackgroundColor = ColorStateList.valueOf(primary)
+            chip.chipStrokeColor = ColorStateList.valueOf(primary)
+            chip.setTextColor(onPrimary)
+            chip.chipIconTint = ColorStateList.valueOf(onPrimary)
+            chip.closeIconTint = ColorStateList.valueOf(onPrimary)
+        } else {
+            chip.chipBackgroundColor = ColorStateList.valueOf(Color.TRANSPARENT)
+            chip.chipStrokeColor = ColorStateList.valueOf(divider)
+            chip.setTextColor(textPrimary)
+            chip.chipIconTint = ColorStateList.valueOf(primary)
+            chip.closeIconTint = ColorStateList.valueOf(CairnTheme.color(context, R.color.cairn_text_secondary))
+        }
+        chip.chipStrokeWidth = strokeWidthPx
+        chip.rippleColor = ColorStateList.valueOf(ColorUtils.setAlphaComponent(primary, 0x24))
+    }
+
+    /**
+     * Smoothly transitions a tag Chip's fill, stroke, and text color without replacing
+     * its rippleColor drawable so touch ripple feedback plays uninterrupted.
+     */
+    fun animateTagChipStyle(
+        chip: Chip,
+        context: Context,
+        highlighted: Boolean,
+        durationMs: Long = 220L
+    ) {
+        val primary = CairnTheme.color(context, R.color.cairn_primary)
+        val onPrimary = CairnTheme.color(context, R.color.cairn_on_primary)
+        val divider = CairnTheme.color(context, R.color.cairn_divider)
+        val textPrimary = CairnTheme.color(context, R.color.cairn_text_primary)
+        val strokeWidthPx = context.resources.displayMetrics.density * 1f
+
+        val targetBg = if (highlighted) primary else Color.TRANSPARENT
+        val targetStroke = if (highlighted) primary else divider
+        val targetText = if (highlighted) onPrimary else textPrimary
+
+        val startBg = chip.chipBackgroundColor?.defaultColor ?: if (highlighted) Color.TRANSPARENT else primary
+        val startStroke = chip.chipStrokeColor?.defaultColor ?: if (highlighted) divider else primary
+        val startText = chip.currentTextColor
+
+        (chip.getTag(R.id.tag_chip_animator) as? ValueAnimator)?.cancel()
+        chip.chipStrokeWidth = strokeWidthPx
+
+        if (!CairnMotion.areAnimatorsEnabled(context) ||
+            (startBg == targetBg && startStroke == targetStroke && startText == targetText)
+        ) {
+            chip.chipBackgroundColor = ColorStateList.valueOf(targetBg)
+            chip.chipStrokeColor = ColorStateList.valueOf(targetStroke)
+            chip.setTextColor(targetText)
+            return
+        }
+
+        val animator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = durationMs
+            interpolator = FastOutSlowInInterpolator()
+            addUpdateListener { anim ->
+                val f = anim.animatedValue as Float
+                chip.chipBackgroundColor = ColorStateList.valueOf(ColorUtils.blendARGB(startBg, targetBg, f))
+                chip.chipStrokeColor = ColorStateList.valueOf(ColorUtils.blendARGB(startStroke, targetStroke, f))
+                chip.setTextColor(ColorUtils.blendARGB(startText, targetText, f))
+            }
+        }
+        chip.setTag(R.id.tag_chip_animator, animator)
+        animator.start()
+    }
+
+    fun applyTextInputStyle(
+        inputLayout: TextInputLayout,
+        editText: EditText,
+        context: Context
+    ) {
+        val primary = CairnTheme.color(context, R.color.cairn_primary)
+        val divider = CairnTheme.color(context, R.color.cairn_divider)
+        val textPrimary = CairnTheme.color(context, R.color.cairn_text_primary)
+        val textSecondary = CairnTheme.color(context, R.color.cairn_text_secondary)
+        val error = CairnTheme.color(context, R.color.cairn_error)
+
+        val strokeCsl = ColorStateList(
+            arrayOf(FOCUSED_STATE, HOVERED_STATE, DISABLED_STATE, DEFAULT_STATE),
+            intArrayOf(primary, primary, ColorUtils.setAlphaComponent(divider, 0x61), divider)
+        )
+        inputLayout.setBoxStrokeColorStateList(strokeCsl)
+        inputLayout.defaultHintTextColor = ColorStateList.valueOf(textSecondary)
+        inputLayout.hintTextColor = ColorStateList.valueOf(primary)
+        inputLayout.setHelperTextColor(ColorStateList.valueOf(textSecondary))
+        inputLayout.setErrorTextColor(ColorStateList.valueOf(error))
+        inputLayout.boxStrokeErrorColor = ColorStateList.valueOf(error)
+        inputLayout.cursorColor = ColorStateList.valueOf(primary)
+        inputLayout.setEndIconTintList(ColorStateList.valueOf(textSecondary))
+
+        editText.setTextColor(textPrimary)
+        editText.setHintTextColor(textSecondary)
+        editText.highlightColor = ColorUtils.setAlphaComponent(primary, 0x3D)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            editText.textCursorDrawable = GradientDrawable().apply {
+                setSize((2 * context.resources.displayMetrics.density).toInt().coerceAtLeast(2), 0)
+                setColor(primary)
+            }
+        }
+    }
+
+    fun applySliderStyle(slider: Slider, context: Context) {
+        val primary = CairnTheme.color(context, R.color.cairn_primary)
+        val divider = CairnTheme.color(context, R.color.cairn_divider)
+        val halo = ColorUtils.setAlphaComponent(primary, 0x29)
+        slider.trackActiveTintList = ColorStateList.valueOf(primary)
+        slider.trackInactiveTintList = ColorStateList.valueOf(divider)
+        slider.thumbTintList = ColorStateList.valueOf(primary)
+        slider.haloTintList = ColorStateList.valueOf(halo)
+        slider.tickActiveTintList = ColorStateList.valueOf(Color.TRANSPARENT)
+        slider.tickInactiveTintList = ColorStateList.valueOf(Color.TRANSPARENT)
+    }
+
+    fun applyOutlinedButtonStyle(button: MaterialButton, context: Context) {
+        val primary = CairnTheme.color(context, R.color.cairn_primary)
+        val divider = CairnTheme.color(context, R.color.cairn_divider)
+        button.strokeColor = ColorStateList.valueOf(divider)
+        button.setTextColor(primary)
+        button.iconTint = ColorStateList.valueOf(primary)
+        button.rippleColor = ColorStateList.valueOf(ColorUtils.setAlphaComponent(primary, 0x24))
+    }
+
+    fun applyContainedButtonStyle(button: MaterialButton, context: Context) {
+        val primary = CairnTheme.color(context, R.color.cairn_primary)
+        val onPrimary = CairnTheme.color(context, R.color.cairn_on_primary)
+        button.backgroundTintList = ColorStateList.valueOf(primary)
+        button.setTextColor(onPrimary)
+        button.iconTint = ColorStateList.valueOf(onPrimary)
+        button.rippleColor = ColorStateList.valueOf(ColorUtils.setAlphaComponent(onPrimary, 0x33))
+    }
+}

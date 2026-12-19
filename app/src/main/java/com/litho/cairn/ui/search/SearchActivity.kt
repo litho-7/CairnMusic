@@ -33,6 +33,7 @@ import com.litho.cairn.theme.CairnBottomSheetDialog
 import com.litho.cairn.theme.cairnThemed
 import com.litho.cairn.ui.common.CairnFeedback
 import com.litho.cairn.ui.common.CairnMotion
+import com.litho.cairn.ui.common.CairnThemeControls
 import com.litho.cairn.ui.common.MiniPlayerBinder
 import com.litho.cairn.ui.common.TrackActionsHelper
 import com.litho.cairn.ui.common.TrackAdapter
@@ -396,6 +397,8 @@ class SearchActivity : AppCompatActivity() {
                 )
                 text = label
                 isCheckable = true
+                minimumHeight = (48 * resources.displayMetrics.density).toInt()
+                CairnThemeControls.applyChoiceChipStyle(this, this@SearchActivity, showCheckedIcon = false)
                 isChecked = code == selectedPlatform
                 setOnClickListener {
                     if (selectedPlatform != code) {
@@ -444,6 +447,7 @@ class SearchActivity : AppCompatActivity() {
                 )
                 text = keyword
                 isCheckable = false
+                CairnThemeControls.applyTagChipStyle(this, this@SearchActivity, highlighted = false)
                 setOnClickListener {
                     binding.editSearch.setText(keyword)
                     binding.editSearch.setSelection(keyword.length)
