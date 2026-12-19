@@ -23,6 +23,18 @@ class TrackAdapter(
 
     private var activeTrackId: String? = null
     private var resolvingTrackId: String? = null
+    private var downloadedTrackIds: Set<String> = emptySet()
+
+    fun setDownloadedTrackIds(trackIds: Set<String>) {
+        if (downloadedTrackIds == trackIds) return
+        val oldIds = downloadedTrackIds
+        downloadedTrackIds = trackIds
+        currentList.forEachIndexed { index, track ->
+            if ((track.id in oldIds) != (track.id in trackIds)) {
+                notifyItemChanged(index)
+            }
+        }
+    }
 
     fun setActiveTrackId(trackId: String?) {
         if (activeTrackId == trackId) return
@@ -124,6 +136,9 @@ class TrackAdapter(
                     binding.trackBadge.text = MusicPlatform.shortBadge(
                         MusicPlatform.normalizeCode(track.platformCode, track.extraJson)
                     )
+                } else if (track.id in downloadedTrackIds) {
+                    binding.trackBadge.visibility = View.VISIBLE
+                    binding.trackBadge.text = "已下载"
                 } else {
                     binding.trackBadge.visibility = View.GONE
                 }

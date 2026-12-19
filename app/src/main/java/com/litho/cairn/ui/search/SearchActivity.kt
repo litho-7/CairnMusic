@@ -24,6 +24,7 @@ import com.google.android.material.chip.Chip
 import com.google.android.material.chip.ChipDrawable
 import com.litho.cairn.R
 import com.litho.cairn.core.CairnServiceLocator
+import com.litho.cairn.data.local.CairnOnlineMarker
 import com.litho.cairn.data.model.MusicPlatform
 import com.litho.cairn.data.model.Track
 import com.litho.cairn.databinding.ActivitySearchBinding
@@ -327,7 +328,8 @@ class SearchActivity : AppCompatActivity() {
             }
             val onlineTracks = reports.flatMap { it.tracks }
             val errors = reports.flatMap { it.errors }
-            val merged = (localMatches + onlineTracks).distinctBy { it.id }
+            val (merged, downloadedIds) = mergeLocalAndOnlineResults(localMatches, onlineTracks)
+            adapter.setDownloadedTrackIds(downloadedIds)
             adapter.submitList(merged)
             CairnMotion.setAlphaVisible(binding.searchProgress, visible = false, animate = true)
             updateEmptyResultState(query, merged, isSearchingOnline = false)
@@ -340,6 +342,63 @@ class SearchActivity : AppCompatActivity() {
             }
         }
     }
+
+    private fun mergeLocalAndOnlineResults(
+        localMatches: List<Track>,
+        onlineTracks: List<Track>
+    ): Pair<List<Track>, Set<String>> {
+        if (onlineTracks.isEmpty()) return localMatches.distinctBy { it.id } to emptySet()
+        val localMarkers = HashMap<Pair<String, String>, String>()
+        val localTitleArtist = HashMap<Pair<String, String>, String>()
+        val allLocalTracks = (localMatches + locator.repository.localTracks.value).distinctBy { it.id }
+
+        for (local in allLocalTracks) {
+            val marker = CairnOnlineMarker.parseExtraJson(local.extraJson)
+            if (marker != null) {
+                val platform = MusicPlatform.normalizeCode(marker.platform)
+                if (platform != null && marker.sourceId.isNotBlank()) {
+                    localMarkers[platform to marker.sourceId] = local.id
+                }
+            }
+            val key = normalizeSearchKey(local.title) to normalizeSearchKey(local.artist)
+            if (key.first.isNotEmpty()) {
+                localTitleArtist.putIfAbsent(key, local.id)
+            }
+        }
+
+        val downloadedIds = HashSet<String>()
+        val uniqueLocal = LinkedHashMap<String, Track>()
+        for (local in localMatches) {
+            uniqueLocal.putIfAbsent(local.id, local)
+        }
+        val filteredOnline = ArrayList<Track>()
+        val seenOnlineIds = HashSet<String>()
+
+        for (online in onlineTracks) {
+            val platform = MusicPlatform.normalizeCode(online.platformCode, online.extraJson)
+            val matchedByMarker = if (platform != null && online.sourceTrackId.isNotBlank()) {
+                localMarkers[platform to online.sourceTrackId]
+            } else null
+            val matchedByMeta = localTitleArtist[normalizeSearchKey(online.title) to normalizeSearchKey(online.artist)]
+            val matchedLocalId = matchedByMarker ?: matchedByMeta
+
+            if (matchedLocalId != null) {
+                downloadedIds.add(matchedLocalId)
+                // Keep a single merged entry preferring the local downloaded track.
+                if (matchedLocalId !in uniqueLocal) {
+                    allLocalTracks.firstOrNull { it.id == matchedLocalId }?.let { localTrack ->
+                        uniqueLocal[localTrack.id] = localTrack
+                    }
+                }
+            } else if (seenOnlineIds.add(online.id)) {
+                filteredOnline.add(online)
+            }
+        }
+        return (uniqueLocal.values.toList() + filteredOnline) to downloadedIds
+    }
+
+    private fun normalizeSearchKey(value: String): String =
+        value.trim().lowercase().replace(Regex("\\s+"), " ")
 
     private fun setupPlatformFilterButton() {
         binding.btnFilter.visibility = View.VISIBLE
