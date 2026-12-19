@@ -77,22 +77,6 @@ class PlayerSettingsTabFragment : Fragment() {
             host.previewController.focusTemporarily(PhonePreviewController.FocusTarget.PLAYER_PULL)
         }
 
-        val compactHandle = SettingsUi.addSwitchRow(
-            container = list,
-            iconRes = R.drawable.ic_unfold_less,
-            title = getString(R.string.settings_player_compact_title),
-            summary = getString(R.string.settings_player_compact_summary),
-            initialChecked = prefs.lyricsCompactControls.value
-        ) { _, nextChecked, handle ->
-            prefs.setLyricsCompactControls(nextChecked)
-            handle.setChecked(nextChecked)
-            host.previewController.onPlayerOrLyricChanged()
-            host.previewController.focusTemporarily(
-                PhonePreviewController.FocusTarget.PLAYER_COMPACT,
-                modeOverride = PhonePreviewController.Mode.PLAYER_LYRICS
-            )
-        }
-
         viewLifecycleOwner.lifecycleScope.launch {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 launch {
@@ -110,12 +94,6 @@ class PlayerSettingsTabFragment : Fragment() {
                 launch {
                     prefs.pullToDismissEnabled.collect {
                         pullHandle.setChecked(it)
-                        host.previewController.onPlayerOrLyricChanged()
-                    }
-                }
-                launch {
-                    prefs.lyricsCompactControls.collect {
-                        compactHandle.setChecked(it)
                         host.previewController.onPlayerOrLyricChanged()
                     }
                 }

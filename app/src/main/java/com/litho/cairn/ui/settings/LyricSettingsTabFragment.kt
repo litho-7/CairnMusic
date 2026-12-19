@@ -41,6 +41,7 @@ class LyricSettingsTabFragment : Fragment() {
     private lateinit var alignHandle: SettingsRowHandle
     private lateinit var translationHandle: SettingsRowHandle
     private lateinit var tapSeekHandle: SettingsRowHandle
+    private lateinit var compactHandle: SettingsRowHandle
     private lateinit var statusLyricHandle: SettingsRowHandle
     private lateinit var foldersHandle: SettingsRowHandle
     private lateinit var offsetHandle: SettingsRowHandle
@@ -137,6 +138,22 @@ class LyricSettingsTabFragment : Fragment() {
             host.previewController.focusTemporarily(PhonePreviewController.FocusTarget.LYRIC_STYLE)
         }
 
+        compactHandle = SettingsUi.addSwitchRow(
+            container = list,
+            iconRes = R.drawable.ic_unfold_less,
+            title = getString(R.string.settings_player_compact_title),
+            summary = getString(R.string.settings_player_compact_summary),
+            initialChecked = prefs.lyricsCompactControls.value
+        ) { _, nextChecked, handle ->
+            prefs.setLyricsCompactControls(nextChecked)
+            handle.setChecked(nextChecked)
+            host.previewController.onPlayerOrLyricChanged()
+            host.previewController.focusTemporarily(
+                PhonePreviewController.FocusTarget.PLAYER_COMPACT,
+                modeOverride = PhonePreviewController.Mode.PLAYER_LYRICS
+            )
+        }
+
         statusLyricHandle = SettingsUi.addSwitchRow(
             container = list,
             iconRes = R.drawable.ic_lyrics,
@@ -202,6 +219,12 @@ class LyricSettingsTabFragment : Fragment() {
                 launch {
                     prefs.tapLyricToSeek.collect {
                         tapSeekHandle.setChecked(it)
+                    }
+                }
+                launch {
+                    prefs.lyricsCompactControls.collect {
+                        compactHandle.setChecked(it)
+                        host.previewController.onPlayerOrLyricChanged()
                     }
                 }
                 launch {

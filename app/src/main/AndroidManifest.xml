@@ -54,6 +54,19 @@
             android:exported="false" />
 
         <activity
+            android:name=".ui.settings.LibraryScanSettingsActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
+            android:name=".ui.settings.DiagnosticsActivity"
+            android:exported="false" />
+
+        <activity
+            android:name=".ui.settings.AboutActivity"
+            android:exported="false" />
+
+        <activity
             android:name=".ui.crash.CrashReportActivity"
             android:exported="false"
             android:excludeFromRecents="true"

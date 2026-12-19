@@ -3,18 +3,15 @@ package com.litho.cairn.ui.settings
 import android.Manifest
 import android.content.ActivityNotFoundException
 import android.content.Context
-import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.os.Environment
 import android.text.format.Formatter
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.content.ContextCompat
-import androidx.core.content.FileProvider
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.updatePadding
@@ -24,30 +21,26 @@ import androidx.lifecycle.repeatOnLifecycle
 import com.litho.cairn.BuildConfig
 import com.litho.cairn.R
 import com.litho.cairn.core.CairnServiceLocator
+import com.litho.cairn.data.local.ScanConfig
+import com.litho.cairn.data.settings.CairnConfigBackupManager
 import com.litho.cairn.databinding.ActivitySettingsBinding
 import com.litho.cairn.diagnostics.CairnLogger
-import com.litho.cairn.diagnostics.CrashBundleZipper
-import com.litho.cairn.diagnostics.CrashDiagnosticsCollector
 import com.litho.cairn.diagnostics.CrashRecordStore
-import com.litho.cairn.diagnostics.CrashReportFormatter
 import com.litho.cairn.flavor.OnlineSourceEngine
 import com.litho.cairn.theme.CairnAlertDialogBuilder
 import com.litho.cairn.theme.CairnTheme
 import com.litho.cairn.ui.common.CairnFeedback
 import com.litho.cairn.ui.common.CairnMotion
+import com.litho.cairn.ui.common.TrackActionsHelper
 import com.litho.cairn.ui.common.enableSeamlessEdgeToEdge
-import com.litho.cairn.ui.crash.CrashReportActivity
 import com.litho.cairn.ui.me.MeFragment
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.File
-import java.io.FileOutputStream
-import java.io.OutputStream
 
 /**
  * Settings hub organized into clear categories that route customizable areas
- * (Theme, Player, Lyrics) to dedicated sub-pages with sticky live previews.
+ * (Theme, Player, Lyrics, Scan Rules, Diagnostics, About) to dedicated screens.
  */
 class SettingsActivity : AppCompatActivity() {
 
@@ -57,6 +50,8 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var personalizeHandle: SettingsRowHandle
     private var pluginsHandle: SettingsRowHandle? = null
     private lateinit var scanHandle: SettingsRowHandle
+    private lateinit var scanRulesHandle: SettingsRowHandle
+    private lateinit var trashHandle: SettingsRowHandle
     private lateinit var clearCacheHandle: SettingsRowHandle
     private lateinit var diagnosticsHandle: SettingsRowHandle
 
@@ -77,11 +72,18 @@ class SettingsActivity : AppCompatActivity() {
         }
     }
 
-    private val diagnosticZipLauncher = registerForActivityResult(
-        ActivityResultContracts.CreateDocument("application/zip")
+    private val exportConfigLauncher = registerForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
     ) { uri: Uri? ->
         if (uri == null) return@registerForActivityResult
-        exportDiagnosticZipToUri(uri)
+        exportConfigToUri(uri)
+    }
+
+    private val importConfigLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri == null) return@registerForActivityResult
+        importConfigFromUri(uri)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -113,6 +115,16 @@ class SettingsActivity : AppCompatActivity() {
                 launch {
                     locator.repository.localTracks.collect { tracks ->
                         scanHandle.setSummary("本地共 ${tracks.size} 首歌曲 · 点击重新扫描")
+                    }
+                }
+                launch {
+                    locator.scanPreferences.config.collect { config ->
+                        refreshScanRulesSummary(config)
+                    }
+                }
+                launch {
+                    locator.trashManager.items.collect { items ->
+                        refreshTrashSummary(items.size)
                     }
                 }
                 if (isOnlineEnabled) {
@@ -169,11 +181,59 @@ class SettingsActivity : AppCompatActivity() {
                 audioPermissionLauncher.launch(arrayOf(requiredAudioPermission()))
             }
         }
+        scanRulesHandle = SettingsUi.addRow(
+            container = container,
+            iconRes = R.drawable.ic_filter_list,
+            title = getString(R.string.settings_cat_scan_rules_title),
+            showChevron = true
+        ) {
+            CairnMotion.startSlidePage(this, LibraryScanSettingsActivity.createIntent(this))
+        }
+        trashHandle = SettingsUi.addRow(
+            container = container,
+            iconRes = R.drawable.ic_delete,
+            title = getString(R.string.title_trash_bin),
+            summary = "暂无已移入回收站的歌曲",
+            showChevron = false
+        ) {
+            TrackActionsHelper.showTrashDialog(
+                context = this,
+                scope = lifecycleScope,
+                hasAudioPermission = ::hasAudioPermission
+            )
+        }
 
         SettingsUi.addDivider(container)
 
         // Group 3: Storage & About
         SettingsUi.addHeader(container, R.string.settings_group_system_about)
+        SettingsUi.addRow(
+            container = container,
+            iconRes = R.drawable.ic_export,
+            title = getString(R.string.settings_config_export_title),
+            summary = getString(R.string.settings_config_export_summary),
+            showChevron = false
+        ) {
+            val fileName = CairnConfigBackupManager.buildExportFileName()
+            try {
+                exportConfigLauncher.launch(fileName)
+            } catch (err: ActivityNotFoundException) {
+                CairnFeedback.show(this, getString(R.string.settings_config_export_failed, err.message ?: "无可用的文件选择器"))
+            }
+        }
+        SettingsUi.addRow(
+            container = container,
+            iconRes = R.drawable.ic_import,
+            title = getString(R.string.settings_config_import_title),
+            summary = getString(R.string.settings_config_import_summary),
+            showChevron = false
+        ) {
+            try {
+                importConfigLauncher.launch(arrayOf("application/json", "text/*", "*/*"))
+            } catch (err: ActivityNotFoundException) {
+                CairnFeedback.show(this, getString(R.string.settings_config_import_failed, err.message ?: "无可用的文件选择器"))
+            }
+        }
         clearCacheHandle = SettingsUi.addRow(
             container = container,
             iconRes = R.drawable.ic_delete,
@@ -189,21 +249,16 @@ class SettingsActivity : AppCompatActivity() {
             summary = "导出软件运行日志或查看崩溃报告",
             showChevron = true
         ) {
-            showDiagnosticsDialog()
+            CairnMotion.startSlidePage(this, DiagnosticsActivity.createIntent(this))
         }
         SettingsUi.addRow(
             container = container,
             iconRes = R.drawable.ic_info_outline,
             title = getString(R.string.settings_cat_about_title),
             summary = "版本 ${BuildConfig.VERSION_NAME}",
-            showChevron = false
+            showChevron = true
         ) {
-            val edition = if (BuildConfig.IS_FULL) "Full" else "Store"
-            CairnAlertDialogBuilder(this)
-                .setTitle(R.string.app_name)
-                .setMessage("Cairn 轻量级音乐播放器\n版本：${BuildConfig.VERSION_NAME} ($edition)")
-                .setPositiveButton(R.string.action_confirm, null)
-                .show()
+            CairnMotion.startSlidePage(this, AboutActivity.createIntent(this))
         }
     }
 
@@ -230,6 +285,14 @@ class SettingsActivity : AppCompatActivity() {
         }
         refreshCacheSummary()
         refreshDiagnosticsSummary()
+        refreshScanRulesSummary(locator.scanPreferences.config.value)
+        refreshTrashSummary(locator.trashManager.items.value.size)
+    }
+
+    private fun refreshTrashSummary(count: Int) {
+        trashHandle.setSummary(
+            if (count <= 0) "暂无已移入回收站的歌曲" else "已存放 $count 首歌曲 · 点击还原或彻底删除"
+        )
     }
 
     private fun refreshPersonalizeSummary() {
@@ -315,19 +378,93 @@ class SettingsActivity : AppCompatActivity() {
         }
     }
 
-    private fun hasAudioPermission(): Boolean =
-        ContextCompat.checkSelfPermission(this, requiredAudioPermission()) == PackageManager.PERMISSION_GRANTED
-
-    private fun requiredAudioPermission(): String =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            Manifest.permission.READ_MEDIA_AUDIO
-        } else {
-            Manifest.permission.READ_EXTERNAL_STORAGE
+    private fun exportConfigToUri(uri: Uri) {
+        lifecycleScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val json = CairnConfigBackupManager.exportToJson(this@SettingsActivity, locator)
+                    contentResolver.openOutputStream(uri)?.use { out ->
+                        out.write(json.toByteArray(Charsets.UTF_8))
+                    } ?: error("无法写入所选文件")
+                }
+            }
+            result.onSuccess {
+                CairnFeedback.show(this@SettingsActivity, getString(R.string.settings_config_export_success))
+            }.onFailure { err ->
+                CairnFeedback.show(
+                    this@SettingsActivity,
+                    getString(R.string.settings_config_export_failed, err.message ?: "未知错误"),
+                    longDuration = true
+                )
+            }
         }
+    }
 
-    override fun finish() {
-        super.finish()
-        CairnMotion.finishSlidePage(this)
+    private fun importConfigFromUri(uri: Uri) {
+        lifecycleScope.launch {
+            val readResult = withContext(Dispatchers.IO) {
+                runCatching {
+                    val text = contentResolver.openInputStream(uri)?.use { input ->
+                        val bytes = input.readBytes()
+                        if (bytes.size > MAX_CONFIG_BACKUP_BYTES) {
+                            throw IllegalArgumentException("备份文件过大")
+                        }
+                        String(bytes, Charsets.UTF_8)
+                    } ?: error("无法读取所选文件")
+                    CairnConfigBackupManager.decodeSnapshot(text).getOrThrow()
+                }
+            }
+            readResult.onSuccess { snapshot ->
+                val applied = CairnConfigBackupManager.applySnapshot(this@SettingsActivity, locator, snapshot)
+                refreshAllSummaries()
+                if (snapshot.scanMinDurationSec != null ||
+                    snapshot.scanExcludedFolders != null ||
+                    snapshot.scanExcludedKeywords != null
+                ) {
+                    if (hasAudioPermission()) {
+                        locator.repository.scanLocalLibrary()
+                    }
+                }
+                val message = buildString {
+                    if (applied.appliedSections.isEmpty()) {
+                        append("未检测到可应用的配置项")
+                    } else {
+                        append("已导入：").append(applied.appliedSections.joinToString("、"))
+                    }
+                    if (applied.skippedOnlineSection) {
+                        append("（当前版本不支持在线配置，已自动跳过）")
+                    }
+                }
+                CairnFeedback.show(this@SettingsActivity, message, longDuration = true)
+            }.onFailure { err ->
+                CairnFeedback.show(
+                    this@SettingsActivity,
+                    getString(R.string.settings_config_import_failed, err.message ?: "文件无效"),
+                    longDuration = true
+                )
+            }
+        }
+    }
+
+    private fun refreshScanRulesSummary(config: ScanConfig) {
+        val durationPart = if (config.minDurationSec <= 0) {
+            "不限制时长"
+        } else {
+            "过滤 <${config.minDurationSec}秒"
+        }
+        val excludeParts = ArrayList<String>(2)
+        if (config.excludedFolders.isNotEmpty()) {
+            excludeParts.add("排除 ${config.excludedFolders.size} 个文件夹")
+        }
+        if (config.excludedKeywords.isNotEmpty()) {
+            excludeParts.add("排除 ${config.excludedKeywords.size} 个关键词")
+        }
+        val summary = if (excludeParts.isEmpty()) {
+            "$durationPart · 未设置排除项"
+        } else {
+            "$durationPart · ${excludeParts.joinToString(" / ")}"
+        }
+        scanRulesHandle.setSummary(summary)
     }
 
     private fun refreshDiagnosticsSummary() {
@@ -346,170 +483,22 @@ class SettingsActivity : AppCompatActivity() {
         }
     }
 
-    private fun showDiagnosticsDialog() {
-        val latestCrashDir = CrashRecordStore.getLatestCrashDir(this)
-        val actions = ArrayList<Pair<String, () -> Unit>>()
-        actions += getString(R.string.settings_diagnostics_export) to {
-            val fileName = CrashBundleZipper.buildDiagnosticZipFileName()
-            try {
-                diagnosticZipLauncher.launch(fileName)
-            } catch (_: ActivityNotFoundException) {
-                exportDiagnosticZipFallback(fileName)
-            }
-        }
-        actions += getString(R.string.settings_diagnostics_share) to {
-            shareDiagnosticZip()
-        }
-        if (latestCrashDir != null) {
-            actions += getString(R.string.settings_diagnostics_last_crash) to {
-                val intent = Intent(this, CrashReportActivity::class.java)
-                    .putExtra(CrashReportActivity.EXTRA_CRASH_DIR, latestCrashDir.absolutePath)
-                    .putExtra(CrashReportActivity.EXTRA_VIEW_ONLY, true)
-                CairnMotion.startSlidePage(this, intent)
-            }
-        }
-        actions += getString(R.string.settings_diagnostics_clear) to {
-            lifecycleScope.launch {
-                withContext(Dispatchers.IO) {
-                    CairnLogger.clearLogs()
-                    CrashRecordStore.clearAll(this@SettingsActivity)
-                }
-                refreshDiagnosticsSummary()
-                CairnFeedback.show(this@SettingsActivity, getString(R.string.settings_diagnostics_cleared))
-            }
-        }
-        if (BuildConfig.DEBUG) {
-            actions += getString(R.string.settings_diagnostics_test_crash) to {
-                CairnAlertDialogBuilder(this)
-                    .setTitle(R.string.settings_diagnostics_test_crash)
-                    .setMessage("将主动抛出未捕获异常以验证崩溃捕获、日志落盘与错误导出页。")
-                    .setNegativeButton(R.string.action_cancel, null)
-                    .setPositiveButton(R.string.action_confirm) { _, _ ->
-                        throw IllegalStateException("Cairn debug test crash triggered from Settings")
-                    }
-                    .show()
-            }
+    private fun hasAudioPermission(): Boolean =
+        ContextCompat.checkSelfPermission(this, requiredAudioPermission()) == PackageManager.PERMISSION_GRANTED
+
+    private fun requiredAudioPermission(): String =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            Manifest.permission.READ_MEDIA_AUDIO
+        } else {
+            Manifest.permission.READ_EXTERNAL_STORAGE
         }
 
-        val labels = actions.map { it.first }.toTypedArray()
-        CairnAlertDialogBuilder(this)
-            .setTitle(R.string.settings_diagnostics_title)
-            .setItems(labels) { _, which ->
-                actions.getOrNull(which)?.second?.invoke()
-            }
-            .setNegativeButton(R.string.action_cancel, null)
-            .show()
+    override fun finish() {
+        super.finish()
+        CairnMotion.finishSlidePage(this)
     }
 
-    private fun exportDiagnosticZipToUri(uri: Uri) {
-        lifecycleScope.launch {
-            val result = withContext(Dispatchers.IO) {
-                runCatching {
-                    contentResolver.openOutputStream(uri)?.use { out ->
-                        writeCurrentDiagnosticZip(out)
-                    } ?: error("无法打开导出目标文件")
-                }
-            }
-            result.onSuccess {
-                CairnFeedback.show(this@SettingsActivity, getString(R.string.settings_diagnostics_export_success))
-            }.onFailure { err ->
-                CairnFeedback.show(
-                    this@SettingsActivity,
-                    getString(R.string.crash_export_failed, err.message ?: "未知错误"),
-                    longDuration = true
-                )
-            }
-        }
-    }
-
-    private fun exportDiagnosticZipFallback(fileName: String) {
-        lifecycleScope.launch {
-            val result = withContext(Dispatchers.IO) {
-                runCatching {
-                    val base = getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS) ?: filesDir
-                    val outDir = File(base, "CairnCrashExports").apply { mkdirs() }
-                    val outFile = File(outDir, fileName)
-                    FileOutputStream(outFile).use { fos ->
-                        writeCurrentDiagnosticZip(fos)
-                    }
-                    outFile
-                }
-            }
-            result.onSuccess { outFile ->
-                CairnFeedback.show(
-                    this@SettingsActivity,
-                    getString(R.string.crash_export_fallback, outFile.absolutePath),
-                    longDuration = true
-                )
-            }.onFailure { err ->
-                CairnFeedback.show(
-                    this@SettingsActivity,
-                    getString(R.string.crash_export_failed, err.message ?: "未知错误"),
-                    longDuration = true
-                )
-            }
-        }
-    }
-
-    private fun shareDiagnosticZip() {
-        lifecycleScope.launch {
-            val result = withContext(Dispatchers.IO) {
-                runCatching {
-                    val fileName = CrashBundleZipper.buildDiagnosticZipFileName()
-                    val zipFile = CrashBundleZipper.createShareableZipFile(cacheDir, fileName) { out ->
-                        writeCurrentDiagnosticZip(out)
-                    }
-                    FileProvider.getUriForFile(
-                        this@SettingsActivity,
-                        "${packageName}.fileprovider",
-                        zipFile
-                    )
-                }
-            }
-            result.onSuccess { uri ->
-                val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                    type = "application/zip"
-                    putExtra(Intent.EXTRA_STREAM, uri)
-                    putExtra(Intent.EXTRA_SUBJECT, "Cairn Diagnostic Logs")
-                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                }
-                startActivity(Intent.createChooser(shareIntent, getString(R.string.crash_share_chooser)))
-            }.onFailure { err ->
-                CairnFeedback.show(
-                    this@SettingsActivity,
-                    getString(R.string.crash_export_failed, err.message ?: "未知错误"),
-                    longDuration = true
-                )
-            }
-        }
-    }
-
-    private fun writeCurrentDiagnosticZip(out: OutputStream) {
-        CairnLogger.flushBlocking(1000L)
-        val snapshot = CrashDiagnosticsCollector.collectDiagnosticSnapshot(this)
-        val latestCrashDir = CrashRecordStore.getLatestCrashDir(this)
-        val latestSummary = latestCrashDir?.let(CrashRecordStore::loadRecord)?.let { rec ->
-            "- Crash ID: `${rec.meta.crashId}`\n- Exception: `${rec.meta.exceptionClass}`: ${rec.meta.message}\n- Location: `${rec.meta.probableSourcePath}`"
-        }
-        val markdown = CrashReportFormatter.formatDiagnosticSummary(snapshot, latestSummary)
-        val envText = CrashReportFormatter.formatEnvironmentText(
-            snapshot.appInfo,
-            snapshot.deviceInfo,
-            snapshot.memoryAndStorage,
-            snapshot.appState,
-            snapshot.exitReasons
-        )
-        val breadcrumbsText = CrashReportFormatter.formatBreadcrumbsText(snapshot.breadcrumbs)
-        val logsText = CrashReportFormatter.formatLogsText(snapshot.recentLogs)
-        CrashBundleZipper.writeDiagnosticZip(
-            markdownReport = markdown,
-            environmentText = envText,
-            breadcrumbsText = breadcrumbsText,
-            recentLogsText = logsText,
-            logcatText = snapshot.logcatTail,
-            logDir = CairnLogger.getLogDir() ?: File(filesDir, "logs"),
-            latestCrashDir = latestCrashDir,
-            output = out
-        )
+    companion object {
+        private const val MAX_CONFIG_BACKUP_BYTES = 2 * 1024 * 1024
     }
 }
