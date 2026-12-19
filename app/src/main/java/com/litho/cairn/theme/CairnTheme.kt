@@ -41,14 +41,7 @@ import java.util.concurrent.Executors
 import kotlin.math.hypot
 import kotlin.math.max
 
-/**
- * App-wide runtime theme engine (brand / system / custom / cover color) with in-place recoloring.
- *
- * Activities are never recreated for a color change: every window's view tree is recolored in place
- * ([ViewRetinter]) and a circular-reveal (or crossfade) overlay of the old frame hides the switch.
- * Each view carries a tag with the palette it currently reflects, so views created later (RecyclerView
- * rows, dialogs, internal Material views) are lazily brought up to date right before they are drawn.
- */
+/** Runtime theme engine that recolors windows in place via [ViewRetinter] without recreating Activities. */
 object CairnTheme {
 
     enum class Source(val code: Int) {
@@ -150,18 +143,14 @@ object CairnTheme {
         })
     }
 
-    // region palettes
-
     private fun isNight(context: Context): Boolean =
         (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
 
-    /** The compiled `@color/cairn_*` palette for the day / night configuration of [context]. */
     fun base(context: Context): CairnPalette {
         val index = if (isNight(context)) 1 else 0
         return bases[index] ?: CairnPalette.fromResources(context).also { bases[index] = it }
     }
 
-    /** The palette every window should currently be showing. */
     fun palette(context: Context): CairnPalette {
         val base = base(context)
         val seed = effectiveSeed(context) ?: return base
@@ -188,7 +177,6 @@ object CairnTheme {
             null
         }
 
-    /** Current value of a `cairn_*` color resource; use instead of `ContextCompat.getColor` in code. */
     @ColorInt
     fun color(context: Context, @ColorRes res: Int): Int {
         val role = Role.fromRes(res) ?: return ContextCompat.getColor(context, res)
@@ -200,11 +188,9 @@ object CairnTheme {
         return ColorStateList.valueOf(palette(context)[role])
     }
 
-    /** The accent shown in the settings color dot. */
     @ColorInt
     fun accent(context: Context): Int = palette(context)[Role.SECONDARY]
 
-    /** Marks a root container to receive a subtle top ambient wash when a non-brand theme is active. */
     fun markAmbientHost(view: View) {
         view.setTag(R.id.cairn_theme_ambient_host, true)
     }
@@ -219,10 +205,6 @@ object CairnTheme {
         if (!provider.isThemeElevationOverlayEnabled) return surface
         return provider.compositeOverlay(surface, elevationPx)
     }
-
-    // endregion
-
-    // region state changes
 
     fun addListener(listener: Listener) {
         listeners.addIfAbsent(listener)
@@ -262,7 +244,6 @@ object CairnTheme {
         }
     }
 
-    /** Atomically updates both theme color source and cover-driven override in a single reveal. */
     fun setThemeColorMode(
         activity: Activity?,
         originX: Float,
@@ -282,10 +263,7 @@ object CairnTheme {
         }
     }
 
-    /**
-     * Switches AppCompat night mode with the same circular reveal overlay used by accent changes.
-     * Captures the current window before Activity recreation and replays it on the recreated host.
-     */
+    /** Switches night mode with a circular reveal replayed on the recreated Activity. */
     fun applyNightModeWithReveal(
         activity: Activity,
         originX: Float,

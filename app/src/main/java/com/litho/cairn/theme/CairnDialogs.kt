@@ -28,10 +28,7 @@ class CairnAlertDialogBuilder(context: Context) : MaterialAlertDialogBuilder(con
     override fun create(): AlertDialog = super.create().cairnThemed()
 }
 
-/**
- * [BottomSheetDialog] with full-height slide in/out (no sheet alpha fade),
- * decelerated enter, accelerated exit, and an alpha-faded translucent scrim.
- */
+/** [BottomSheetDialog] with full-height slide transitions and an alpha-faded scrim. */
 class CairnBottomSheetDialog(context: Context) : BottomSheetDialog(context) {
 
     private var scrimProgress: Float = 0f
@@ -246,10 +243,7 @@ class CairnBottomSheetDialog(context: Context) : BottomSheetDialog(context) {
     }
 }
 
-/**
- * Dialog windows are not part of any activity view tree, so they register with [CairnTheme]
- * as soon as their window is attached.
- */
+/** Registers a dialog window with [CairnTheme] once attached. */
 fun <T : Dialog> T.cairnThemed(): T {
     val dialogWindow = window ?: return this
     val original = dialogWindow.callback ?: return this

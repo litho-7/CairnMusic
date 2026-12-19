@@ -4,13 +4,7 @@ import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.sign
 
-/**
- * Pure physics and layout math for the player's 3-card horizontal cover carousel:
- * - Stride calculation so neighboring cards and their elevation shadows sit cleanly off-screen.
- * - Hyperbolic boundary damping when dragging past the start/end of a queue.
- * - Velocity-aware commit/cancel decisions including flick-back cancellation.
- * - Critically damped analytical spring with zero-overshoot velocity continuity.
- */
+/** Physics and layout math for the player's 3-card horizontal cover carousel. */
 object CoverSwipePhysics {
 
     const val INACTIVE_SCALE = 0.94f
@@ -64,12 +58,7 @@ object CoverSwipePhysics {
         return sign(rawOffsetPx) * damped
     }
 
-    /**
-     * Decides swipe outcome on release:
-     * - `-1` -> commit next track (card slides left)
-     * - `+1` -> commit previous track (card slides right)
-     * - `0` -> snap back to current track
-     */
+    /** Returns `-1` (next), `+1` (prev), or `0` (snap back). */
     fun decideTargetDirection(
         offsetPx: Float,
         velocityPxPerSec: Float,

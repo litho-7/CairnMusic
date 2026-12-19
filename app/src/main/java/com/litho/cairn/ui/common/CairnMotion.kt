@@ -45,11 +45,7 @@ import com.litho.cairn.R
 import java.lang.ref.WeakReference
 import kotlin.math.roundToInt
 
-/**
- * Standard Material Design 2 (MD2) Motion System utilities (https://m2.material.io/design/motion).
- * Uses MaterialContainerTransform, MaterialSharedAxis, MaterialFadeThrough, and MaterialFade
- * with official MD2 durations and cubic-bezier easing curves.
- */
+/** MD2 motion helpers with official durations and easing curves. */
 object CairnMotion {
 
     const val DURATION_FADE_ENTER: Long = 150L
@@ -125,10 +121,7 @@ object CairnMotion {
         return Rect(loc[0], loc[1], loc[0] + view.width, loc[1] + view.height)
     }
 
-    /**
-     * Picks the cover the player should morph from: the artwork the user tapped, otherwise the
-     * mini-player cover. Opening and closing always resolve through the same cover.
-     */
+    /** Prefers the tapped cover, falling back to the mini-player cover. */
     fun resolvePlayerOrigin(context: Context, sharedCoverView: View?): Pair<Rect, View>? {
         val candidates = listOfNotNull(
             sharedCoverView,
@@ -140,10 +133,7 @@ object CairnMotion {
         return null
     }
 
-    /**
-     * Launches PlayerActivity with zero window transition so PlayerActivity can run its
-     * slide-up/down sheet motion paired with continuous cover hero flight.
-     */
+    /** Launches PlayerActivity with zero window transition so it drives its own sheet + hero flight. */
     fun startPlayerWithOrigin(
         context: Context,
         intent: Intent,
@@ -225,10 +215,7 @@ object CairnMotion {
         }
     }
 
-    /**
-     * Always lands the closing player cover onto the host Activity's MiniPlayer cover,
-     * regardless of whether the player was opened from a list item, sheet, or MiniPlayer.
-     */
+    /** Always returns the closing cover to the host MiniPlayer cover. */
     fun captureHeroReturnRect(): Rect? {
         resetHostChrome()
         val host = playerHostRef?.get() ?: return null
@@ -382,10 +369,6 @@ object CairnMotion {
         miniLiftOutlineProvider.bottomExtPx = 0f
     }
 
-    /**
-     * Synchronizes the underlying host Activity's bottom navigation bar (docking slide) and
-     * MiniPlayer (top-rising, bottom-anchored catch/expand) with the player sheet transition.
-     */
     fun updateHostChromeForPlayerProgress(
         navDockFraction: Float,
         miniLiftPx: Float = 0f,
@@ -514,10 +497,6 @@ object CairnMotion {
         else -> null
     }
 
-    /**
-     * Standard horizontal push/pop page transition: outgoing shifts left (-100%p) while
-     * incoming enters from the right (+100%p -> 0); closing reverses the exact motion.
-     */
     fun startSlidePage(context: Context, intent: Intent) {
         val host = findActivity(context)
         if (host != null && areAnimatorsEnabled(host)) {
@@ -569,9 +548,6 @@ object CairnMotion {
         }
     }
 
-    /**
-     * Smoothly scrolls [recyclerView] so [position] lands centered vertically inside the viewport.
-     */
     fun beginFadeThrough(container: ViewGroup, durationMs: Long = DURATION_FADE_THROUGH) {
         if (!areAnimatorsEnabled(container.context)) return
         container.children.forEach { child ->
@@ -588,10 +564,7 @@ object CairnMotion {
         )
     }
 
-    /**
-     * Crossfades the toolbar title in step with a fade through: fade the old title out, swap the
-     * text, fade the new one in. Rapid changes reuse the running fade and show the latest title.
-     */
+    /** Rapid changes reuse the running fade-out and swap in the latest title. */
     fun crossfadeToolbarTitle(toolbar: Toolbar, update: () -> Unit) {
         val title = findToolbarTitleView(toolbar)
         if (title == null || !areAnimatorsEnabled(toolbar.context)) {
@@ -622,10 +595,6 @@ object CairnMotion {
             .start()
     }
 
-    /**
-     * Runs an MD2 Fade Through transition on [toolbar]'s ActionMenuView right before toggling
-     * menu item visibility so icons fade cleanly in place without horizontal jumping.
-     */
     fun beginMenuFadeThrough(toolbar: Toolbar, durationMs: Long = DURATION_FADE_THROUGH) {
         if (!areAnimatorsEnabled(toolbar.context)) return
         for (i in 0 until toolbar.childCount) {
@@ -666,9 +635,6 @@ object CairnMotion {
         return fallback
     }
 
-    /**
-     * Runs a standard MD2 Fade transition inside [container].
-     */
     fun beginFade(container: ViewGroup, durationMs: Long = DURATION_FADE_ENTER) {
         if (!areAnimatorsEnabled(container.context)) return
         TransitionManager.endTransitions(container)
@@ -680,9 +646,6 @@ object CairnMotion {
         )
     }
 
-    /**
-     * Smooth GPU-composited visibility toggle for bottom-docked persistent elements such as MiniPlayer.
-     */
     fun setBottomBarVisible(
         view: View,
         visible: Boolean,
@@ -737,9 +700,6 @@ object CairnMotion {
         }
     }
 
-    /**
-     * Smoothly fades a view in/out using standard MD2 Fade durations (150ms in / 75ms out).
-     */
     fun setAlphaVisible(view: View, visible: Boolean, animate: Boolean = true, invisibleWhenHidden: Boolean = false) {
         val targetVis = if (visible) View.VISIBLE else if (invisibleWhenHidden) View.INVISIBLE else View.GONE
         view.animate().cancel()
@@ -775,9 +735,6 @@ object CairnMotion {
         }
     }
 
-    /**
-     * Gentle artwork / list crossfade on content change.
-     */
     fun pulseContentCrossfade(view: View, fromAlpha: Float = 0.5f, durationMs: Long = DURATION_FADE_ENTER) {
         view.animate().cancel()
         if (!areAnimatorsEnabled(view.context)) {
@@ -792,10 +749,6 @@ object CairnMotion {
             .start()
     }
 
-    /**
-     * Scales [view] down immediately on finger press (ACTION_DOWN) and springs back on release
-     * without intercepting click or ripple handling.
-     */
     @SuppressLint("ClickableViewAccessibility")
     fun attachPressScale(view: View, pressedScale: Float = 0.92f) {
         view.setOnTouchListener { v, event ->
@@ -830,10 +783,6 @@ object CairnMotion {
         }
     }
 
-    /**
-     * Smoothly scrolls [recyclerView] so [position] lands centered vertically inside the viewport
-     * using a unified [FastOutSlowInInterpolator] curve without linear-to-decelerate hitching.
-     */
     fun smoothScrollToCenter(recyclerView: RecyclerView, position: Int) {
         val lm = recyclerView.layoutManager ?: return
         if (position < 0) return

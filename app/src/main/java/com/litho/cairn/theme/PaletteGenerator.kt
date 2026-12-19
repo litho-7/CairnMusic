@@ -7,13 +7,7 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
 
-/**
- * Turns a single seed color into a complete MD2-compatible [CairnPalette] (light or dark).
- *
- * Works in CIE-LAB via [CairnColorMath] (pure JVM, zero extra dependency) so tones are perceptually
- * even, gently tints background/surface/ambient/MiniPlayer roles for cohesive app-wide theming,
- * and enforces WCAG AA contrast for every text and icon role against the actual tinted surfaces.
- */
+/** Derives an MD2-compatible [CairnPalette] from a seed color in CIE-LAB with WCAG AA contrast checks. */
 object PaletteGenerator {
 
     private const val WHITE = 0xFFFFFFFF.toInt()
@@ -37,11 +31,7 @@ object PaletteGenerator {
         }
     }
 
-    /**
-     * Compensates for CIE-LAB's blue-to-purple Abney shift when lightness is changed on saturated
-     * sRGB blues (e.g. #0000FF has LAB hue ~306 deg, which lifts to lavender #D2B8FD).
-     * True purples (sRGB HSV hue > 255 deg) are left untouched.
-     */
+    /** Compensates for CIE-LAB's blue-to-purple shift on saturated sRGB blues; leaves true purples alone. */
     private fun adjustBlueHue(seed: Int, rawLabHueRad: Double): Pair<Double, Double> {
         val hsvHue = srgbHueDeg(seed)
         var labHueDeg = Math.toDegrees(rawLabHueRad)

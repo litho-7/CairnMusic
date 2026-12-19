@@ -37,13 +37,7 @@ import com.google.android.material.tabs.TabLayout
 import com.litho.cairn.R
 import java.util.IdentityHashMap
 
-/**
- * Recolors an already inflated view from one [CairnPalette] to another, in place.
- *
- * Colors are matched by RGB value (alpha is preserved), so it works for anything that originated
- * from `@color/cairn_*` or from theme attributes that resolve to those colors. Also preserves MD2
- * dark-theme elevation overlays, SwitchMaterial's pre-blended states, and soft ambient hosts.
- */
+/** Recolors inflated views in place between [CairnPalette] instances by matching RGB values. */
 internal class ViewRetinter(
     private val from: CairnPalette,
     private val to: CairnPalette,

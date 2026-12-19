@@ -12,10 +12,7 @@ import com.google.android.material.switchmaterial.SwitchMaterial
 import com.litho.cairn.R
 import com.litho.cairn.theme.CairnTheme
 
-/**
- * Declarative row handle returned by [SettingsUi] builders so callers can update summaries,
- * checked states, or trailing dots without re-inflating the section list.
- */
+/** Row handle for updating settings rows without re-inflating the section list. */
 class SettingsRowHandle internal constructor(
     val root: View,
     val summaryView: TextView? = null,
@@ -50,11 +47,7 @@ class SettingsRowHandle internal constructor(
     }
 }
 
-/**
- * Lightweight MD2 settings row builder helpers using shared XML layouts.
- * Ensures consistent 16dp/72dp keylines, 48dp+ touch targets, bounded ripples,
- * single-layer accessibility on switch rows, and CairnTheme compatibility.
- */
+/** MD2 settings row builder helpers using shared XML layouts. */
 object SettingsUi {
 
     fun addHeader(container: ViewGroup, title: CharSequence): TextView {

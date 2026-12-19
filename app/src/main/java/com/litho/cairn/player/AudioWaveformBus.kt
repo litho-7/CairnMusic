@@ -2,10 +2,7 @@ package com.litho.cairn.player
 
 import java.util.concurrent.CopyOnWriteArraySet
 
-/**
- * Zero-allocation event bus & bounded time-sliced ring buffer forwarding 24-band
- * audio spectrum snapshots from [CairnPlaybackService] to active UI observers.
- */
+/** Bounded time-sliced ring buffer forwarding 24-band spectrum snapshots to UI observers. */
 class AudioWaveformBus {
 
     fun interface Listener {
@@ -34,9 +31,6 @@ class AudioWaveformBus {
         listeners.remove(listener)
     }
 
-    /**
-     * Enqueues a time-sliced spectrum snapshot computed from [durationMs] of decoded PCM audio.
-     */
     fun enqueueSlice(levels: FloatArray, durationMs: Float) {
         if (listeners.isEmpty()) return
         val safeDur = durationMs.coerceIn(4f, 60f)
@@ -68,10 +62,7 @@ class AudioWaveformBus {
         }
     }
 
-    /**
-     * Advances the spectrum ring buffer by [dtMs] on each display Vsync frame and writes
-     * smoothly interpolated band levels into [outLevels]. Returns true if fresh queued data was read.
-     */
+    /** Advances the ring buffer by [dtMs] and writes interpolated levels into [outLevels]. */
     fun consumeFrame(dtMs: Float, outLevels: FloatArray): Boolean {
         val countOut = minOf(outLevels.size, BAND_COUNT)
         synchronized(queueLock) {

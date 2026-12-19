@@ -6,13 +6,7 @@ import androidx.annotation.ColorRes
 import androidx.core.content.ContextCompat
 import com.litho.cairn.R
 
-/**
- * Every `cairn_*` color role used by layouts, drawables and Kotlin code.
- *
- * Accent roles plus neutral background/surface/divider/badge roles are dynamic so non-brand
- * themes can softly harmonize the entire app while preserving MD2 elevation overlays and contrast.
- * Core text & error roles remain anchored for consistent legibility.
- */
+/** Color roles for `cairn_*` tokens; dynamic roles harmonize with non-brand palettes. */
 enum class Role(@param:ColorRes val res: Int, val dynamic: Boolean) {
     TEXT_PRIMARY(R.color.cairn_text_primary, false),
     TEXT_SECONDARY(R.color.cairn_text_secondary, false),
@@ -40,11 +34,7 @@ enum class Role(@param:ColorRes val res: Int, val dynamic: Boolean) {
     }
 }
 
-/**
- * Immutable set of resolved ARGB colors, one per [Role], plus optional subtle ambient tones
- * for non-player backgrounds and the MiniPlayer card. Compared by identity on purpose:
- * [CairnTheme] hands out cached instances so views can be tagged with the palette they reflect.
- */
+/** Immutable ARGB palette compared by identity so views can tag the cached instance they reflect. */
 class CairnPalette(
     private val colors: IntArray,
     val ambientTop: Int = colors[Role.BACKGROUND.ordinal],
@@ -67,13 +57,11 @@ class CairnPalette(
     }
 
     companion object {
-        /** Reads the compiled `@color/cairn_*` values for the configuration (day / night) of [context]. */
         fun fromResources(context: Context): CairnPalette {
             val values = IntArray(Role.entries.size) { ContextCompat.getColor(context, Role.entries[it].res) }
             return CairnPalette(values)
         }
 
-        /** Pure-JVM constructor for unit tests. */
         internal fun fromArray(colors: IntArray): CairnPalette {
             require(colors.size == Role.entries.size) {
                 "Expected ${Role.entries.size} roles, got ${colors.size}"

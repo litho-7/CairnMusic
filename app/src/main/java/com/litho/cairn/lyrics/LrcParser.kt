@@ -33,9 +33,6 @@ data class ParsedLyrics(
     val hasInterludes: Boolean = lines.any { it.isInterlude }
     val hasAnimatedContent: Boolean = isVerbatim || hasInterludes
 
-    /**
-     * Binary search for active line index at [positionMs].
-     */
     fun findActiveIndex(positionMs: Long): Int {
         if (lines.isEmpty()) return -1
         if (!isSynced) return 0
@@ -56,10 +53,7 @@ data class ParsedLyrics(
         return ans
     }
 
-    /**
-     * Lookahead index for lyric line transitions & scroll animations so the target line
-     * finishes scaling & moving into the center right as [positionMs] reaches its timestamp.
-     */
+    /** Lookahead index so scrolling settles as [positionMs] reaches the next line timestamp. */
     fun findActiveIndexWithLead(positionMs: Long, leadMs: Long): Int {
         val baseIndex = findActiveIndex(positionMs)
         if (leadMs <= 0L || !isSynced || lines.isEmpty()) return baseIndex
@@ -84,11 +78,7 @@ data class ParsedLyrics(
         return lines.getOrNull(index)
     }
 
-    /**
-     * Inserts instrumental interlude placeholders (`•••`) into long silent gaps between lyric
-     * sections so the previous lyric un-highlights during interludes and three karaoke countdown
-     * dots sweep across before the next section begins.
-     */
+    /** Inserts `•••` placeholders into long silent gaps for interlude countdown dots. */
     fun withInterludes(
         minSilenceMs: Long = DEFAULT_INTERLUDE_MIN_SILENCE_MS,
         countdownMs: Long = DEFAULT_INTERLUDE_COUNTDOWN_MS

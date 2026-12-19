@@ -10,11 +10,7 @@ import kotlin.math.atan2
 import kotlin.math.hypot
 import kotlin.math.roundToInt
 
-/**
- * Zero-dependency cover color extractor & ambient MD2-safe background builder.
- * Samples a compact 32x32 grid directly from the loaded album bitmap and picks the dominant
- * chromatic hue cluster in CIE-LAB rather than a single high-saturation outlier pixel.
- */
+/** Extracts dominant hue cluster in CIE-LAB from a 32x32 sample grid and builds ambient gradients. */
 object CoverColorExtractor {
 
     private const val SAMPLE_GRID = 32
@@ -55,12 +51,7 @@ object CoverColorExtractor {
         return extractAccentColorFromPixels(samples, sampleCount, fallbackColor)
     }
 
-    /**
-     * Pure-JVM CIE-LAB chroma-weighted hue-cluster selector.
-     * Each chromatic pixel contributes its perceptual chroma to its hue degree bucket; circular
-     * smoothing over +/-15 degrees aggregates dominant color regions (e.g. muted green borders)
-     * so small saturated accents (e.g. lips or tiny logos) cannot hijack the theme color.
-     */
+    /** Circular +/-15 deg hue-window aggregation prevents small saturated accents from dominating. */
     @ColorInt
     internal fun extractAccentColorFromPixels(
         pixels: IntArray,
@@ -154,9 +145,7 @@ object CoverColorExtractor {
         return CairnColorMath.labToColor(sumL / bestWeight, sumA / bestWeight, sumBWeighted / bestWeight)
     }
 
-    /**
-     * Computes top/mid/bottom gradient colors over [baseBackgroundColor] so MD2 text contrast stays >= 4.5:1.
-     */
+    /** Returns top/mid/bottom gradient colors tuned to keep MD2 text contrast >= 4.5:1. */
     fun computeAmbientGradientColors(
         @ColorInt accentColor: Int,
         @ColorInt baseBackgroundColor: Int,
@@ -178,9 +167,6 @@ object CoverColorExtractor {
         return intArrayOf(topTint, midTint, baseBackgroundColor)
     }
 
-    /**
-     * Builds a subtle vertical gradient over [baseBackgroundColor] so MD2 text contrast stays >= 4.5:1.
-     */
     fun createAmbientBackground(
         @ColorInt accentColor: Int,
         @ColorInt baseBackgroundColor: Int,

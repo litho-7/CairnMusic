@@ -13,15 +13,7 @@ enum class TrackSourceType(val value: Int) {
     }
 }
 
-/**
- * Unified track entity shared across local library, native online metadata results,
- * playback queue, and mixed playlists.
- *
- * Online tracks never persist ephemeral stream URLs; instead [pluginId] stores the
- * platform code (e.g. `"wy"`, `"tx"`, `"kw"`, `"kg"`, `"mg"`) alongside [sourceTrackId]
- * and standardized LX `musicInfo` in [extraJson] so any enabled LX 2.0 custom source
- * can resolve a fresh stream URL on demand.
- */
+/** Unified track model; online tracks omit ephemeral stream URLs and store platform + LX metadata. */
 data class Track(
     val id: String,
     val sourceType: TrackSourceType,
@@ -45,10 +37,6 @@ data class Track(
     val isOnline: Boolean get() = sourceType == TrackSourceType.PLUGIN
     val platformCode: String? get() = pluginId
 
-    /**
-     * Playback URI passed to Media3. Local tracks use their MediaStore content URI directly;
-     * online plugin tracks use a virtual scheme resolved lazily by [CairnResolvingDataSource].
-     */
     fun toPlaybackUri(): String = when (sourceType) {
         TrackSourceType.LOCAL -> contentUri ?: filePath.orEmpty()
         TrackSourceType.PLUGIN -> buildPluginUri(pluginId.orEmpty(), sourceTrackId)

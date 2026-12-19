@@ -1,17 +1,9 @@
 package com.litho.cairn.ui.common
 
-/**
- * Pure math helpers for continuous hero cover rect morphing, scale-compensated visual corner
- * radius, and smooth elevation / hardware shadow dissolution.
- */
+/** Math helpers for hero cover morphing, corner-radius compensation, and shadow fading. */
 object HeroCoverTransitionMath {
 
-    /**
-     * Control-point biases for player <-> mini-player cover flights. Keeping ctrlBiasY at 0.50
-     * keeps vertical travel aligned with the sheet while ctrlBiasX < 0.50 bows the path slightly
-     * toward the mini-player's left side; both directions share these biases so enter traces the
-     * exact reverse of collapse.
-     */
+    // Shared across enter/collapse so both directions trace the same curve.
     const val PLAYER_SHEET_ARC_CTRL_BIAS_X: Float = 0.30f
     const val PLAYER_SHEET_ARC_CTRL_BIAS_Y: Float = 0.50f
 
@@ -108,11 +100,6 @@ object HeroCoverTransitionMath {
         )
     }
 
-    /**
-     * Evaluates a smooth quadratic-Bézier arc morph between [from] and [to] rects so diagonal
-     * cover-to-header transitions lift cleanly along a curved path without horizontal snapping
-     * or robotic straight-line motion.
-     */
     fun evaluateArcFrame(
         from: HeroRect,
         to: HeroRect,

@@ -20,14 +20,7 @@ import java.nio.charset.Charset
 import java.nio.charset.StandardCharsets
 import java.util.Locale
 
-/**
- * Loads synchronized and verbatim lyrics with low memory footprint:
- * - Local tracks: manual per-track import -> sidecar `.yrc`/`.qrc`/`.krc`/`.elrc`/`.lrcx`/`.ttml`
- *   (via direct File, MediaStore, or SAF authorized folder) -> embedded audio tags
- *   (ID3v2 USLT/SYLT/TXXX, FLAC/OGG/Opus Vorbis Comments, MP4/M4A `©lyr`/`----`)
- *   -> sidecar `.lrc` -> paired Cairn online source fallback.
- * - Plugin tracks: delegates to [OnlineSourceEngine.getLyrics].
- */
+/** Loads local lyrics (imported -> sidecar -> embedded -> paired online) or delegates plugin tracks. */
 class LyricsLoader(
     private val onlineSourceEngine: OnlineSourceEngine,
     private val context: Context? = null,
@@ -42,7 +35,6 @@ class LyricsLoader(
     }
 
     private suspend fun loadLocalLyrics(track: Track): ParsedLyrics {
-        // 1. Manually imported per-track lyric (always highest priority)
         val imported = localLyricStorage?.readImportedLyric(track.id)
         if (imported != null) {
             val (ext, bytes) = imported
@@ -61,7 +53,6 @@ class LyricsLoader(
             ?: track.title.takeIf { it.isNotBlank() && it != "未知歌曲" }
             ?: ""
 
-        // 2. Gather sidecar files via direct File (case-insensitive), MediaStore, or SAF tree
         val sidecarMap = LinkedHashMap<String, ByteArray>()
         if (baseName.isNotEmpty()) {
             collectDirectSidecars(parent, baseName, sidecarMap)
@@ -97,7 +88,6 @@ class LyricsLoader(
             return lazyBilingualTrans
         }
 
-        // 3. Sidecar verbatim files (.yrc / .qrc / .krc / .elrc / .lrcx / .ttml)
         for (ext in VERBATIM_EXTENSIONS) {
             val bytes = sidecarMap[ext] ?: continue
             val rawVerbatim = decodeSidecarText(ext, bytes)
@@ -109,7 +99,6 @@ class LyricsLoader(
             if (!parsed.isEmpty) return parsed
         }
 
-        // 4. Sidecar .lrc when it directly contains YRC / Enhanced LRC / verbatim format
         if (!lrcRaw.isNullOrBlank() && LrcParser.looksLikeVerbatim(lrcRaw)) {
             val parsedLrcVerbatim = LrcParser.parse(
                 rawLrc = lrcRaw,
@@ -118,7 +107,6 @@ class LyricsLoader(
             if (!parsedLrcVerbatim.isEmpty) return parsedLrcVerbatim
         }
 
-        // 5. Embedded lyrics inside audio tags (supports File & ContentResolver URI fallback)
         val embeddedResult = runCatching { readEmbeddedLyrics(audioFile, track.contentUri) }
             .onFailure { CairnLogger.d("LyricsLoader", "Embedded lyric read failed", it) }
             .getOrNull()
@@ -135,7 +123,6 @@ class LyricsLoader(
             return parsedEmbedded
         }
 
-        // 6. Standard sidecar .lrc file
         if (!lrcRaw.isNullOrBlank()) {
             val parsedLrc = LrcParser.parse(
                 rawLrc = lrcRaw,
@@ -144,10 +131,9 @@ class LyricsLoader(
             if (!parsedLrc.isEmpty) return parsedLrc
         }
 
-        // 7. Embedded non-verbatim lyrics fallback
         if (!parsedEmbedded.isEmpty) return parsedEmbedded
 
-        // 8. If downloaded from Cairn online source, check paired online lyrics (no-op in store flavor)
+        // Paired online lyrics fallback (no-op in store flavor).
         val marker = CairnOnlineMarker.parseExtraJson(track.extraJson)
             ?: audioFile?.takeIf { it.isFile && it.canRead() }?.let {
                 runCatching { CairnTrackMetadataTag.readCairnMarker(it) }.getOrNull()

@@ -5,11 +5,7 @@ import android.os.Build
 import androidx.annotation.RequiresApi
 import java.text.Normalizer
 
-/**
- * Pure-JVM index entry storing normalized pinyin forms for a single searchable field.
- * [fullU] is populated only when Han syllables contained umlaut-u (`v`), so users can match
- * either `lv`/`nv` or `lu`/`nu` without mutating English words such as "live".
- */
+/** Normalized pinyin forms for a field; [fullU] is set only for umlaut-u Han syllables so English words stay intact. */
 internal data class PinyinField(
     val full: String,
     val fullU: String?,
@@ -27,21 +23,11 @@ internal data class PinyinField(
             initials.startsWith(compactQuery)
 }
 
-/**
- * Abstraction over Han-to-Latin conversion so [LocalTrackSearch] remains JVM-testable without
- * depending on Android framework stubs.
- */
 internal fun interface PinyinConverter {
     fun transliterateHanRun(hanText: String): String
 }
 
-/**
- * Builds cached pinyin search keys for text containing CJK Unified Ideographs.
- * On Android 10+ (API 29+) uses the platform ICU `Han-Latin` transliterator with zero extra
- * dependencies and phrase-level polyphone handling (e.g. "音乐" -> "yin yue").
- * On older APIs or JVM environments without ICU, gracefully returns null keys so direct text
- * search continues unaffected.
- */
+/** Caches pinyin keys via ICU `Han-Latin` on API 29+; returns null when unavailable. */
 internal class PinyinMatcher(
     private val converter: PinyinConverter = SystemIcuPinyinConverter
 ) {

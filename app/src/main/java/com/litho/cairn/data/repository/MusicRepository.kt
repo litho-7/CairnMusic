@@ -18,10 +18,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 import java.io.File
 
-/**
- * Single source of truth for local library index, unified playlists (local + online),
- * and quick derived views (albums, artists, folders).
- */
 class MusicRepository(
     private val db: CairnDatabaseHelper,
     private val scanner: LocalMediaScanner
@@ -59,9 +55,6 @@ class MusicRepository(
     private val _isScanning = MutableStateFlow(false)
     val isScanning: StateFlow<Boolean> = _isScanning.asStateFlow()
 
-    /**
-     * Loads cached tracks & playlists directly from SQLite for instant cold-start rendering.
-     */
     suspend fun loadCachedLibrary() = withContext(Dispatchers.IO) {
         val tracks = db.getLocalTracks()
         publishLocalTracks(tracks)
@@ -69,9 +62,6 @@ class MusicRepository(
         CairnLogger.i(TAG, "Loaded cached library tracks=${tracks.size} playlists=${_playlists.value.size}")
     }
 
-    /**
-     * Scans MediaStore on IO dispatcher and incrementally syncs SQLite cache.
-     */
     suspend fun scanLocalLibrary(): Int = withContext(Dispatchers.IO) {
         if (_isScanning.value) return@withContext _localTracks.value.size
         _isScanning.value = true
@@ -101,9 +91,6 @@ class MusicRepository(
         return CairnTrackMetadataTag.readCairnMarker(File(filePath))
     }
 
-    /**
-     * Finds a local track that was previously downloaded/tagged from [onlineTrack].
-     */
     fun findMatchedLocalTrack(onlineTrack: Track): Track? {
         if (!onlineTrack.isOnline) return null
         val targetId = onlineTrack.id
@@ -311,11 +298,7 @@ class MusicRepository(
     }
 }
 
-/**
- * Pure multi-token local track search with relevance ranking and pinyin matching.
- * Matches across title, artist, album, file name, and folder name (direct text, full pinyin,
- * and pinyin initials).
- */
+/** Multi-token local track search with relevance ranking and pinyin matching. */
 internal object LocalTrackSearch {
     private val WHITESPACE_REGEX = Regex("\\s+")
 

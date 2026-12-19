@@ -50,11 +50,7 @@ class LxRequestTimeoutException(
     cause: Throwable? = null
 ) : IOException(message, cause)
 
-/**
- * Lightweight per-host and per-endpoint failure cooldown tracker for LX plugin HTTP calls.
- * Prevents dead DNS entries, stalled TLS endpoints, and HTTP 410/502-504 routes from being
- * probed repeatedly across quality fallbacks and consecutive tracks.
- */
+/** Per-host/endpoint failure cooldown tracker for LX plugin HTTP calls. */
 internal class EndpointCooldownTracker(
     private val clockMs: () -> Long = System::currentTimeMillis
 ) {
@@ -148,16 +144,7 @@ internal class EndpointCooldownTracker(
     }
 }
 
-/**
- * Session-reusable QuickJS runtime pool for LX Music 2.0 custom audio sources.
- *
- * Fixes two critical defects of naive one-shot VMs:
- * 1. Properly awaits async `lx.send('inited', ...)` handshakes (including async `lx.request` /
- *    `Promise` / `setTimeout` chains) before invoking `request` handlers.
- * 2. Keeps up to [MAX_WARM_SESSIONS] initialized VMs warm across quality fallbacks and
- *    consecutive tracks, while automatically reaping idle VMs after [IDLE_TTL_MS] or
- *    immediately releasing all VMs when UI moves to background (`releaseAll()`).
- */
+/** Reusable QuickJS pool that awaits async `inited` handshakes and reaps idle VMs. */
 class LxRuntimePool(
     private val httpClient: OkHttpClient,
     private val idleTtlMs: Long = IDLE_TTL_MS,

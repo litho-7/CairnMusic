@@ -25,10 +25,6 @@ import com.litho.cairn.ui.player.PlayerActivity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
-/**
- * Shared MD2 interaction helpers for tracks, playlist picker dialogs, outlined text inputs,
- * and detail bottom sheets.
- */
 object TrackActionsHelper {
 
     fun openPlayer(
@@ -52,10 +48,6 @@ object TrackActionsHelper {
         )
     }
 
-    /**
-     * Builds an MD2 Outlined TextInputLayout + TextInputEditText wrapped with standard 24dp
-     * dialog horizontal padding.
-     */
     fun createOutlinedInputView(
         context: Context,
         hint: CharSequence,
@@ -78,9 +70,6 @@ object TrackActionsHelper {
         return container to editText
     }
 
-    /**
-     * Builds a standalone MD2 Outlined TextInputLayout + TextInputEditText for multi-field dialogs.
-     */
     fun createOutlinedTextField(
         context: Context,
         hint: CharSequence,
