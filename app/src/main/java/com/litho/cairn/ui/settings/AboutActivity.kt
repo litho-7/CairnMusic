@@ -4,6 +4,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
@@ -52,50 +53,55 @@ class AboutActivity : AppCompatActivity() {
     private fun buildInfoRows(edition: String) {
         val container = binding.aboutListContainer
         SettingsUi.addHeader(container, "版本信息")
-        SettingsUi.addRow(
+        val versionText = "${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE} · $edition)"
+        val versionRow = SettingsUi.addRow(
             container = container,
             iconRes = R.drawable.ic_info_outline,
             title = "应用版本",
-            summary = "${BuildConfig.VERSION_NAME}（Build ${BuildConfig.VERSION_CODE} · $edition）",
+            summary = versionText,
             showChevron = false
-        ) {
-            copyText("version", "${BuildConfig.VERSION_NAME} ($edition)")
-        }
-        SettingsUi.addRow(
-            container = container,
-            iconRes = R.drawable.ic_copy,
-            title = "包名",
-            summary = BuildConfig.APPLICATION_ID,
-            showChevron = false
-        ) {
-            copyText("package", BuildConfig.APPLICATION_ID)
-        }
-        SettingsUi.addRow(
-            container = container,
-            iconRes = R.drawable.ic_history,
-            title = "构建提交",
-            summary = BuildConfig.GIT_COMMIT,
-            showChevron = false
-        ) {
-            copyText("commit", BuildConfig.GIT_COMMIT)
+        ) {}
+        versionRow.root.setOnLongClickListener {
+            copyText("version", versionText)
+            true
         }
 
         SettingsUi.addDivider(container)
-        SettingsUi.addHeader(container, "说明")
+        SettingsUi.addHeader(container, "项目与支持")
         SettingsUi.addRow(
             container = container,
-            iconRes = R.drawable.ic_library_music,
-            title = "设计原则",
-            summary = "严格遵循 Material Design 2 规范，支持运行时动态主题与双风味物理隔离",
-            showChevron = false
-        ) {}
+            iconRes = R.drawable.ic_explore,
+            title = "GitHub 仓库",
+            summary = "待配置链接",
+            showChevron = true
+        ) {
+            CairnFeedback.show(this, "GitHub 链接待配置")
+        }
+
         SettingsUi.addRow(
             container = container,
-            iconRes = R.drawable.ic_lyrics,
-            title = "歌词与播放",
-            summary = "基于 Media3 ExoPlayer，支持 .yrc / .lrc / 内嵌逐字与双语译文歌词",
+            iconRes = R.drawable.ic_bug_report,
+            title = "诊断与日志",
+            summary = "查看运行日志与导出崩溃报告",
+            showChevron = true
+        ) {
+            CairnMotion.startSlidePage(this, DiagnosticsActivity.createIntent(this))
+        }
+
+        SettingsUi.addDivider(container)
+        SettingsUi.addHeader(container, "运行环境")
+        val envText = "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}) · ${Build.SUPPORTED_ABIS.firstOrNull().orEmpty()}"
+        val envRow = SettingsUi.addRow(
+            container = container,
+            iconRes = R.drawable.ic_settings,
+            title = "系统版本",
+            summary = envText,
             showChevron = false
         ) {}
+        envRow.root.setOnLongClickListener {
+            copyText("env", envText)
+            true
+        }
     }
 
     private fun copyText(label: String, text: String) {

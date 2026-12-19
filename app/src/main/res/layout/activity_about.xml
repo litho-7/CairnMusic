@@ -73,15 +73,6 @@
                     android:layout_marginTop="4dp"
                     android:textAppearance="?attr/textAppearanceBody2"
                     android:textColor="@color/cairn_text_secondary" />
-
-                <TextView
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="12dp"
-                    android:gravity="center"
-                    android:text="轻量级 Material Design 2 音乐播放器\n专注本地音频播放、逐字歌词与简洁流畅的交互体验"
-                    android:textAppearance="?attr/textAppearanceBody2"
-                    android:textColor="@color/cairn_text_secondary" />
             </LinearLayout>
 
             <View

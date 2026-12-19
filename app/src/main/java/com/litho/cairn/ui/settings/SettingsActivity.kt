@@ -53,7 +53,6 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var scanRulesHandle: SettingsRowHandle
     private lateinit var trashHandle: SettingsRowHandle
     private lateinit var clearCacheHandle: SettingsRowHandle
-    private lateinit var diagnosticsHandle: SettingsRowHandle
 
     private var cachedAudioBytes: Long = 0L
 
@@ -242,15 +241,6 @@ class SettingsActivity : AppCompatActivity() {
         ) {
             showClearCacheConfirmDialog()
         }
-        diagnosticsHandle = SettingsUi.addRow(
-            container = container,
-            iconRes = R.drawable.ic_bug_report,
-            title = getString(R.string.settings_diagnostics_title),
-            summary = "导出软件运行日志或查看崩溃报告",
-            showChevron = true
-        ) {
-            CairnMotion.startSlidePage(this, DiagnosticsActivity.createIntent(this))
-        }
         SettingsUi.addRow(
             container = container,
             iconRes = R.drawable.ic_info_outline,
@@ -284,7 +274,6 @@ class SettingsActivity : AppCompatActivity() {
             refreshPluginsSummary(plugins.count { it.enabled }, plugins.size)
         }
         refreshCacheSummary()
-        refreshDiagnosticsSummary()
         refreshScanRulesSummary(locator.scanPreferences.config.value)
         refreshTrashSummary(locator.trashManager.items.value.size)
     }
@@ -467,21 +456,7 @@ class SettingsActivity : AppCompatActivity() {
         scanRulesHandle.setSummary(summary)
     }
 
-    private fun refreshDiagnosticsSummary() {
-        lifecycleScope.launch {
-            val (logBytes, crashCount) = withContext(Dispatchers.IO) {
-                CairnLogger.getTotalLogBytes() to CrashRecordStore.listCrashDirs(this@SettingsActivity).size
-            }
-            val sizeText = Formatter.formatShortFileSize(this@SettingsActivity, logBytes)
-            diagnosticsHandle.setSummary(
-                if (crashCount > 0) {
-                    "软件日志 $sizeText · 保留 $crashCount 份崩溃记录"
-                } else {
-                    "软件日志 $sizeText · 导出诊断包或排查异常"
-                }
-            )
-        }
-    }
+    private fun refreshDiagnosticsSummary() = Unit
 
     private fun hasAudioPermission(): Boolean =
         ContextCompat.checkSelfPermission(this, requiredAudioPermission()) == PackageManager.PERMISSION_GRANTED
