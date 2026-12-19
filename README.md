@@ -73,6 +73,8 @@ Cairn 通过 Gradle Product Flavors 提供两个物理隔离的构建版本（�
 
 `TrackItem` 字段示例：`{ "id": "track_1", "platform": "demo", "title": "...", "artist": "...", "album": "...", "durationMs": 215000, "artworkUrl": "https://..." }`。
 
+每张服务商卡片还支持直接配置 `headers`（如 `Cookie` / `Referer` / `Token`，仅保存在本机并仅注入对应卡片的请求）与沙箱化解析 `script`（JS，可导出 `search(keyword, page, limit, ctx)`、`getLyrics(track, ctx)`、`getCharts(ctx)`、`getChartDetail(chart, ctx)`、`importPlaylist(input, ctx)`，通过 `ctx.fetch` 发起受 `NetworkUrlValidator` 保护的网络请求），并支持单对象 / 数组 / `{ "services": [...] }` 一键 JSON 导入。
+
 ## 免责声明与许可
 
 - Cairn 仅作为本地音乐播放器框架与技术学习项目开源，**不内置、不提供、也不分发任何受版权保护的音频、歌词、第三方平台接口或音源脚本**。

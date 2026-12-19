@@ -124,4 +124,54 @@ class CustomMetadataProviderTest {
         assertEquals("backup", decoded[1].provider)
         assertEquals(false, decoded[1].enabled)
     }
+
+    @Test
+    fun parsesOneClickImportJsonFormatsAndHeaders() {
+        val singleScriptCard = """
+            {
+              "name": "Demo Script Card",
+              "provider": "demo",
+              "headers": { "X-Custom-Key": "sample-value" },
+              "script": "module.exports = { search() { return []; } };"
+            }
+        """.trimIndent()
+        val singleRes = CustomMetadataProvider.parseImportJson(singleScriptCard)
+        assertTrue(singleRes.isSuccess)
+        val single = singleRes.getOrThrow()
+        assertEquals(1, single.size)
+        assertEquals("Demo Script Card", single[0].name)
+        assertEquals("sample-value", single[0].headers["X-Custom-Key"])
+        assertTrue(single[0].hasScript)
+
+        val wrapped = """
+            {
+              "services": [
+                { "name": "Allowed", "baseUrl": "https://meta.example.com" },
+                { "name": "Blocked", "baseUrl": "http://127.0.0.1/api" }
+              ]
+            }
+        """.trimIndent()
+        val wrappedRes = CustomMetadataProvider.parseImportJson(wrapped).getOrThrow()
+        assertEquals(1, wrappedRes.size)
+        assertEquals("Allowed", wrappedRes[0].name)
+
+        assertTrue(CustomMetadataProvider.parseImportJson("not json").isFailure)
+        assertTrue(CustomMetadataProvider.parseImportJson("{}").isFailure)
+        assertTrue(CustomMetadataProvider.parseHeadersJson("[]").isFailure)
+        assertEquals(
+            mapOf("Cookie" to "a=1"),
+            CustomMetadataProvider.parseHeadersJson("""{"Cookie":"a=1"}""").getOrThrow()
+        )
+
+        val singleExport = CustomMetadataProvider.exportSingleConfigJson(single[0])
+        val reimportedSingle = CustomMetadataProvider.parseImportJson(singleExport).getOrThrow()
+        assertEquals(1, reimportedSingle.size)
+        assertEquals(single[0].name, reimportedSingle[0].name)
+        assertEquals(single[0].headers, reimportedSingle[0].headers)
+        assertEquals(single[0].script, reimportedSingle[0].script)
+
+        val allExport = CustomMetadataProvider.exportAllConfigsJson(single + wrappedRes)
+        val reimportedAll = CustomMetadataProvider.parseImportJson(allExport).getOrThrow()
+        assertEquals(2, reimportedAll.size)
+    }
 }

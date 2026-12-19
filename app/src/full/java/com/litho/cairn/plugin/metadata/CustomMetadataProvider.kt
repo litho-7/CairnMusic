@@ -19,33 +19,24 @@ data class MetadataServiceConfig(
     val id: String = UUID.randomUUID().toString(),
     val name: String,
     val provider: String = "custom",
-    val baseUrl: String,
+    val baseUrl: String = "",
+    val headers: Map<String, String> = emptyMap(),
+    val script: String = "",
     val enabled: Boolean = true
-)
+) {
+    val hasScript: Boolean get() = script.isNotBlank()
+}
 
 /**
- * Generic HTTP JSON metadata client configured by user-supplied provider cards.
- * Returns empty results when no service is enabled.
- *
- * Expected endpoints relative to each `baseUrl`:
- * - `GET /search?q={keyword}&page={page}&limit={limit}[&platform={platform}]` -> `{ "tracks": [...] }` or `[...]`
- * - `GET /lyrics?platform={platform}&id={id}` -> `{ "lrc": "...", "tlyric": "...", "verbatim": "..." }`
- * - `GET /charts` -> `{ "charts": [...] }` or `[...]`
- * - `GET /charts/{chartId}[?platform={platform}]` -> `{ "tracks": [...] }` or `[...]`
- * - `GET /playlist?url={urlOrId}[&platform={platform}]` -> `{ "id": "...", "title": "...", "tracks": [...] }`
+ * Generic metadata client supporting both:
+ * 1. Standard JSON HTTP endpoints relative to `baseUrl`, and
+ * 2. Sandboxed per-card JS parser scripts with card-local headers/parameters (e.g., Cookie).
  */
 class CustomMetadataProvider(
     private val httpClient: OkHttpClient,
     private val configsProvider: () -> List<MetadataServiceConfig>
 ) {
-    constructor(httpClient: OkHttpClient, baseUrlProvider: () -> String, single: Boolean) : this(
-        httpClient = httpClient,
-        configsProvider = {
-            val url = baseUrlProvider().trim()
-            if (url.isEmpty()) emptyList()
-            else listOf(MetadataServiceConfig(id = "default", name = "Default", provider = "custom", baseUrl = url))
-        }
-    )
+    private val scriptRunner = MetadataScriptRunner(httpClient)
 
     fun isConfigured(): Boolean = activeConfigs().isNotEmpty()
 
@@ -54,16 +45,32 @@ class CustomMetadataProvider(
             val targets = targetConfigs(platform)
             if (targets.isEmpty()) return@withContext emptyList()
             val encodedQ = URLEncoder.encode(keyword, "UTF-8")
+            val safePage = page.coerceAtLeast(1)
+            val safeLimit = limit.coerceIn(1, 100)
             val platformParam = platform?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
                 ?.let { "&platform=${URLEncoder.encode(it, "UTF-8")}" }.orEmpty()
 
             val results = ArrayList<List<Track>>(targets.size)
             var lastError: Throwable? = null
             for (cfg in targets) {
-                val base = validBaseUrl(cfg.baseUrl) ?: continue
-                val url = "$base/search?q=$encodedQ&page=${page.coerceAtLeast(1)}&limit=${limit.coerceIn(1, 100)}$platformParam"
                 try {
-                    results.add(parseTrackListResponse(executeText(url), fallbackPlatform = cfg.provider))
+                    val tracks = if (cfg.hasScript) {
+                        val json = scriptRunner.invoke(
+                            config = cfg,
+                            functionName = "search",
+                            argsJson = listOf(
+                                MiniJson.quote(keyword),
+                                safePage.toString(),
+                                safeLimit.toString()
+                            )
+                        )
+                        parseTrackListResponse(json, fallbackPlatform = cfg.provider)
+                    } else {
+                        val base = validBaseUrl(cfg.baseUrl) ?: continue
+                        val url = "$base/search?q=$encodedQ&page=$safePage&limit=$safeLimit$platformParam"
+                        parseTrackListResponse(executeText(url, cfg.headers), fallbackPlatform = cfg.provider)
+                    }
+                    results.add(tracks)
                 } catch (t: Throwable) {
                     lastError = t
                 }
@@ -78,11 +85,21 @@ class CustomMetadataProvider(
         val id = track.sourceTrackId.trim()
         if (id.isEmpty()) return@withContext null
 
-        val ordered = prioritizedConfigs(platform)
-        for (cfg in ordered) {
-            val base = validBaseUrl(cfg.baseUrl) ?: continue
-            val url = "$base/lyrics?platform=${URLEncoder.encode(platform, "UTF-8")}&id=${URLEncoder.encode(id, "UTF-8")}"
-            val parsed = runCatching { parseLyricResponse(executeText(url)) }.getOrNull()
+        for (cfg in prioritizedConfigs(platform)) {
+            val parsed = runCatching {
+                val json = if (cfg.hasScript) {
+                    scriptRunner.invoke(
+                        config = cfg,
+                        functionName = "getLyrics",
+                        argsJson = listOf(trackToJson(track, platform))
+                    )
+                } else {
+                    val base = validBaseUrl(cfg.baseUrl) ?: return@runCatching null
+                    val url = "$base/lyrics?platform=${URLEncoder.encode(platform, "UTF-8")}&id=${URLEncoder.encode(id, "UTF-8")}"
+                    executeText(url, cfg.headers)
+                }
+                parseLyricResponse(json)
+            }.getOrNull()
             if (parsed != null) return@withContext parsed
         }
         null
@@ -93,9 +110,14 @@ class CustomMetadataProvider(
         if (targets.isEmpty()) return@withContext emptyList()
         val charts = ArrayList<PluginChart>()
         for (cfg in targets) {
-            val base = validBaseUrl(cfg.baseUrl) ?: continue
             val fetched = runCatching {
-                parseChartListResponse(executeText("$base/charts"), fallbackPlatform = cfg.provider, fallbackName = cfg.name)
+                val json = if (cfg.hasScript) {
+                    scriptRunner.invoke(config = cfg, functionName = "getCharts", argsJson = emptyList())
+                } else {
+                    val base = validBaseUrl(cfg.baseUrl) ?: return@runCatching emptyList()
+                    executeText("$base/charts", cfg.headers)
+                }
+                parseChartListResponse(json, fallbackPlatform = cfg.provider, fallbackName = cfg.name)
             }.getOrDefault(emptyList())
             charts.addAll(fetched)
         }
@@ -109,9 +131,18 @@ class CustomMetadataProvider(
             ?.let { "?platform=${URLEncoder.encode(it, "UTF-8")}" }.orEmpty()
 
         for (cfg in prioritizedConfigs(chart.platform)) {
-            val base = validBaseUrl(cfg.baseUrl) ?: continue
             val tracks = runCatching {
-                parseTrackListResponse(executeText("$base/charts/$encodedId$platformParam"), fallbackPlatform = cfg.provider)
+                val json = if (cfg.hasScript) {
+                    scriptRunner.invoke(
+                        config = cfg,
+                        functionName = "getChartDetail",
+                        argsJson = listOf(chartToJson(chart))
+                    )
+                } else {
+                    val base = validBaseUrl(cfg.baseUrl) ?: return@runCatching emptyList()
+                    executeText("$base/charts/$encodedId$platformParam", cfg.headers)
+                }
+                parseTrackListResponse(json, fallbackPlatform = cfg.provider)
             }.getOrDefault(emptyList())
             if (tracks.isNotEmpty()) return@withContext tracks
         }
@@ -126,10 +157,19 @@ class CustomMetadataProvider(
                 ?.let { "&platform=${URLEncoder.encode(it, "UTF-8")}" }.orEmpty()
 
             for (cfg in prioritizedConfigs(platform)) {
-                val base = validBaseUrl(cfg.baseUrl) ?: continue
-                val url = "$base/playlist?url=${URLEncoder.encode(input, "UTF-8")}$platformParam"
                 val playlist = runCatching {
-                    parsePlaylistResponse(executeText(url), fallbackId = input, fallbackPlatform = cfg.provider)
+                    val json = if (cfg.hasScript) {
+                        scriptRunner.invoke(
+                            config = cfg,
+                            functionName = "importPlaylist",
+                            argsJson = listOf(MiniJson.quote(input))
+                        )
+                    } else {
+                        val base = validBaseUrl(cfg.baseUrl) ?: return@runCatching null
+                        val url = "$base/playlist?url=${URLEncoder.encode(input, "UTF-8")}$platformParam"
+                        executeText(url, cfg.headers)
+                    }
+                    parsePlaylistResponse(json, fallbackId = input, fallbackPlatform = cfg.provider)
                 }.getOrNull()
                 if (playlist != null) return@withContext playlist
             }
@@ -137,7 +177,7 @@ class CustomMetadataProvider(
         }
 
     private fun activeConfigs(): List<MetadataServiceConfig> =
-        configsProvider().filter { it.enabled && validBaseUrl(it.baseUrl) != null }
+        configsProvider().filter { it.enabled && (it.hasScript || validBaseUrl(it.baseUrl) != null) }
 
     private fun targetConfigs(platform: String?): List<MetadataServiceConfig> {
         val active = activeConfigs()
@@ -161,23 +201,49 @@ class CustomMetadataProvider(
         return clean.takeIf { NetworkUrlValidator.validateUrl(it) is NetworkUrlValidator.ValidationResult.Allowed }
     }
 
-    private fun executeText(url: String): String {
+    private fun executeText(url: String, customHeaders: Map<String, String>): String {
         if (NetworkUrlValidator.validateUrl(url) !is NetworkUrlValidator.ValidationResult.Allowed) {
             throw IllegalArgumentException("元数据服务地址不合法或被安全策略拦截")
         }
-        val req = Request.Builder()
+        val builder = Request.Builder()
             .url(url)
             .header("User-Agent", USER_AGENT)
             .header("Accept", "application/json")
-            .get()
-            .build()
-        httpClient.newCall(req).execute().use { response ->
+        customHeaders.forEach { (k, v) ->
+            if (k.isNotBlank() && v.isNotBlank()) {
+                builder.header(k.trim(), v)
+            }
+        }
+        httpClient.newCall(builder.get().build()).execute().use { response ->
             if (!response.isSuccessful) {
                 throw IllegalStateException("HTTP ${response.code}")
             }
             return NativeMetadataUtils.readCappedBody(response)
         }
     }
+
+    private fun trackToJson(track: Track, platform: String): String = MiniJson.encode(
+        linkedMapOf<String, Any?>(
+            "id" to track.sourceTrackId,
+            "trackId" to track.id,
+            "platform" to platform,
+            "title" to track.title,
+            "artist" to track.artist,
+            "album" to track.album,
+            "durationMs" to track.durationMs,
+            "artworkUrl" to track.artworkUri
+        )
+    )
+
+    private fun chartToJson(chart: PluginChart): String = MiniJson.encode(
+        linkedMapOf<String, Any?>(
+            "id" to chart.id,
+            "title" to chart.title,
+            "platform" to chart.platform,
+            "platformName" to chart.platformName,
+            "description" to chart.description
+        )
+    )
 
     private fun interleave(lists: List<List<Track>>): List<Track> {
         if (lists.size <= 1) return lists.firstOrNull().orEmpty()
@@ -206,41 +272,196 @@ class CustomMetadataProvider(
         fun defaultNameFromUrl(url: String): String =
             runCatching { URI(url).host?.takeIf { it.isNotBlank() } }.getOrNull() ?: "自定义服务"
 
-        fun serializeConfigs(configs: List<MetadataServiceConfig>): String {
-            val list = configs.map { cfg ->
-                linkedMapOf<String, Any?>(
-                    "id" to cfg.id,
-                    "name" to cfg.name,
-                    "provider" to cfg.provider,
-                    "baseUrl" to cfg.baseUrl,
-                    "enabled" to cfg.enabled
-                )
+        fun parseHeadersJson(rawJson: String?): Result<Map<String, String>> {
+            val trimmed = rawJson?.trim().orEmpty()
+            if (trimmed.isEmpty()) return Result.success(emptyMap())
+            val obj = MiniJson.parseObject(trimmed)
+                ?: return Result.failure(IllegalArgumentException("请求头必须是合法的 JSON 对象，例如 {\"Cookie\":\"...\"}"))
+            val map = LinkedHashMap<String, String>()
+            obj.map.forEach { (k, v) ->
+                val cleanKey = k.trim()
+                val strVal = when (v) {
+                    is MiniJson.JsonStr -> v.value
+                    is MiniJson.JsonNum -> v.raw
+                    is MiniJson.JsonBool -> v.value.toString()
+                    else -> ""
+                }
+                if (cleanKey.isNotEmpty() && strVal.isNotEmpty()) {
+                    map[cleanKey] = strVal
+                }
             }
+            return Result.success(map)
+        }
+
+        fun serializeHeaders(headers: Map<String, String>): String =
+            if (headers.isEmpty()) "" else MiniJson.encode(headers)
+
+        fun serializeConfigs(configs: List<MetadataServiceConfig>): String {
+            val list = configs.map(::configToMap)
             return MiniJson.encode(list)
+        }
+
+        fun exportSingleConfigJson(config: MetadataServiceConfig): String =
+            prettyPrintJson(MiniJson.encode(configToMap(config)))
+
+        fun exportAllConfigsJson(configs: List<MetadataServiceConfig>): String =
+            prettyPrintJson(MiniJson.encode(linkedMapOf("services" to configs.map(::configToMap))))
+
+        private fun configToMap(cfg: MetadataServiceConfig): Map<String, Any?> =
+            linkedMapOf(
+                "id" to cfg.id,
+                "name" to cfg.name,
+                "provider" to cfg.provider,
+                "baseUrl" to cfg.baseUrl,
+                "headers" to cfg.headers,
+                "script" to cfg.script,
+                "enabled" to cfg.enabled
+            )
+
+        private fun prettyPrintJson(raw: String): String {
+            val sb = StringBuilder(raw.length + 128)
+            var indent = 0
+            var inString = false
+            var escaped = false
+            for (ch in raw) {
+                if (inString) {
+                    sb.append(ch)
+                    if (escaped) {
+                        escaped = false
+                    } else if (ch == '\\') {
+                        escaped = true
+                    } else if (ch == '"') {
+                        inString = false
+                    }
+                    continue
+                }
+                when (ch) {
+                    '"' -> {
+                        inString = true
+                        sb.append(ch)
+                    }
+                    '{', '[' -> {
+                        sb.append(ch)
+                        indent++
+                        sb.append('\n')
+                        repeat(indent) { sb.append("  ") }
+                    }
+                    '}', ']' -> {
+                        indent = (indent - 1).coerceAtLeast(0)
+                        sb.append('\n')
+                        repeat(indent) { sb.append("  ") }
+                        sb.append(ch)
+                    }
+                    ',' -> {
+                        sb.append(",\n")
+                        repeat(indent) { sb.append("  ") }
+                    }
+                    ':' -> sb.append(": ")
+                    ' ', '\t', '\r', '\n' -> Unit
+                    else -> sb.append(ch)
+                }
+            }
+            return sb.toString()
         }
 
         fun parseConfigs(rawJson: String?): List<MetadataServiceConfig> {
             if (rawJson.isNullOrBlank()) return emptyList()
             val arr = MiniJson.parse(rawJson) as? MiniJson.JsonArr ?: return emptyList()
+            return parseConfigArray(arr, validateNetworkUrl = false)
+        }
+
+        /**
+         * Parses one-click import JSON accepting a single card object (`{...}`),
+         * an array (`[...]`), or a wrapper object (`{ "services" / "providers" / "configs" / "data": [...] }`).
+         */
+        fun parseImportJson(rawJson: String?): Result<List<MetadataServiceConfig>> {
+            val trimmed = rawJson?.trim().orEmpty()
+            if (trimmed.isEmpty()) {
+                return Result.failure(IllegalArgumentException("JSON 内容不能为空"))
+            }
+            val parsed = MiniJson.parse(trimmed)
+                ?: return Result.failure(IllegalArgumentException("JSON 格式无效，请检查语法"))
+            val items = when (parsed) {
+                is MiniJson.JsonArr -> parseConfigArray(parsed, validateNetworkUrl = true)
+                is MiniJson.JsonObj -> {
+                    val wrapped = parsed.arr("services")
+                        ?: parsed.arr("providers")
+                        ?: parsed.arr("configs")
+                        ?: parsed.arr("data")
+                    if (wrapped != null) {
+                        parseConfigArray(wrapped, validateNetworkUrl = true)
+                    } else {
+                        listOfNotNull(parseSingleConfigObject(parsed, validateNetworkUrl = true))
+                    }
+                }
+                else -> emptyList()
+            }
+            return if (items.isEmpty()) {
+                Result.failure(IllegalArgumentException("未找到有效配置（每张卡片至少需要合法的 baseUrl 或非空 script）"))
+            } else {
+                Result.success(items)
+            }
+        }
+
+        private fun parseConfigArray(arr: MiniJson.JsonArr, validateNetworkUrl: Boolean): List<MetadataServiceConfig> {
             val out = ArrayList<MetadataServiceConfig>(arr.size)
             for (i in 0 until arr.size) {
                 val obj = arr.obj(i) ?: continue
-                val baseUrl = normalizeEndpointUrl(obj.str("baseUrl")) ?: continue
-                val id = obj.str("id")?.trim()?.takeIf { it.isNotEmpty() } ?: UUID.randomUUID().toString()
-                val name = obj.str("name")?.trim()?.takeIf { it.isNotEmpty() } ?: defaultNameFromUrl(baseUrl)
-                val provider = obj.str("provider")?.trim()?.takeIf { it.isNotEmpty() } ?: DEFAULT_PLATFORM
-                val enabled = obj.bool("enabled") ?: true
-                out.add(
-                    MetadataServiceConfig(
-                        id = id,
-                        name = name,
-                        provider = provider,
-                        baseUrl = baseUrl,
-                        enabled = enabled
-                    )
-                )
+                parseSingleConfigObject(obj, validateNetworkUrl)?.let(out::add)
             }
             return out
+        }
+
+        private fun parseSingleConfigObject(
+            obj: MiniJson.JsonObj,
+            validateNetworkUrl: Boolean
+        ): MetadataServiceConfig? {
+            val rawUrl = obj.str("baseUrl")?.trim().orEmpty()
+            val normalizedUrl = if (rawUrl.isNotEmpty()) {
+                val norm = normalizeEndpointUrl(rawUrl) ?: return null
+                if (validateNetworkUrl &&
+                    NetworkUrlValidator.validateUrl(norm) !is NetworkUrlValidator.ValidationResult.Allowed
+                ) {
+                    return null
+                }
+                norm
+            } else {
+                ""
+            }
+            val script = obj.str("script")?.trim().orEmpty()
+            if (normalizedUrl.isEmpty() && script.isEmpty()) return null
+
+            val headers = LinkedHashMap<String, String>()
+            obj.obj("headers")?.map?.forEach { (k, v) ->
+                val key = k.trim()
+                val value = when (v) {
+                    is MiniJson.JsonStr -> v.value
+                    is MiniJson.JsonNum -> v.raw
+                    is MiniJson.JsonBool -> v.value.toString()
+                    else -> ""
+                }
+                if (key.isNotEmpty() && value.isNotEmpty()) headers[key] = value
+            }
+            obj.str("cookie")?.takeIf { it.isNotBlank() }?.let { cookie ->
+                if (headers.keys.none { it.equals("Cookie", ignoreCase = true) }) {
+                    headers["Cookie"] = cookie
+                }
+            }
+
+            val id = obj.str("id")?.trim()?.takeIf { it.isNotEmpty() } ?: UUID.randomUUID().toString()
+            val name = obj.str("name")?.trim()?.takeIf { it.isNotEmpty() }
+                ?: if (normalizedUrl.isNotEmpty()) defaultNameFromUrl(normalizedUrl) else "自定义脚本服务"
+            val provider = obj.str("provider")?.trim()?.takeIf { it.isNotEmpty() } ?: DEFAULT_PLATFORM
+            val enabled = obj.bool("enabled") ?: true
+            return MetadataServiceConfig(
+                id = id,
+                name = name,
+                provider = provider,
+                baseUrl = normalizedUrl,
+                headers = headers,
+                script = script,
+                enabled = enabled
+            )
         }
 
         fun parseTrackListResponse(rawJson: String, fallbackPlatform: String = DEFAULT_PLATFORM): List<Track> {

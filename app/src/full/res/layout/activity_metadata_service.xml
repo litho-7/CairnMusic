@@ -27,19 +27,47 @@
                 app:navigationIcon="@drawable/ic_arrow_back"
                 app:navigationIconTint="@color/cairn_text_primary"
                 app:title="自定义元数据服务"
-                app:titleTextColor="@color/cairn_text_primary" />
+                app:titleTextColor="@color/cairn_text_primary">
+
+                <ImageButton
+                    android:id="@+id/btnExportAllServices"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
+                    android:layout_gravity="end"
+                    android:layout_marginEnd="4dp"
+                    android:background="@drawable/ripple_circle_bounded"
+                    android:contentDescription="导出全部服务"
+                    android:src="@drawable/ic_share"
+                    app:tint="@color/cairn_text_primary" />
+            </com.google.android.material.appbar.MaterialToolbar>
         </com.google.android.material.appbar.AppBarLayout>
 
-        <TextView
-            android:id="@+id/textMetadataHint"
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:orientation="horizontal"
             android:paddingHorizontal="16dp"
             android:paddingTop="12dp"
-            android:paddingBottom="4dp"
-            android:text="每张卡片对应一个兼容的元数据服务商，用于搜索、歌词、榜单与歌单导入。接口规范见项目 README。"
-            android:textAppearance="?attr/textAppearanceCaption"
-            android:textColor="@color/cairn_text_secondary" />
+            android:paddingBottom="4dp">
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnImportJson"
+                style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="4dp"
+                android:layout_weight="1"
+                android:text="导入 JSON" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnImportJsonFile"
+                style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="4dp"
+                android:layout_weight="1"
+                android:text="导入文件" />
+        </LinearLayout>
 
         <FrameLayout
             android:layout_width="match_parent"
@@ -61,7 +89,7 @@
                 android:layout_gravity="center"
                 android:gravity="center"
                 android:padding="24dp"
-                android:text="尚未配置元数据服务\n点击右下角「+」添加服务商卡片"
+                android:text="暂无服务配置"
                 android:textAppearance="?attr/textAppearanceBody2"
                 android:textColor="@color/cairn_text_secondary"
                 android:visibility="gone" />

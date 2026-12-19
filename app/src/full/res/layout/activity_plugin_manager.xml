@@ -109,7 +109,7 @@
                     android:layout_marginTop="2dp"
                     android:ellipsize="end"
                     android:maxLines="1"
-                    android:text="未配置（点击管理服务）"
+                    android:text="未配置"
                     android:textAppearance="?attr/textAppearanceBody2"
                     android:textColor="@color/cairn_text_secondary" />
             </LinearLayout>
@@ -187,7 +187,7 @@
         android:paddingHorizontal="16dp"
         android:paddingTop="8dp"
         android:paddingBottom="4dp"
-        android:text="播放时按下方优先级顺序自动换源；搜索/歌词/榜单需先配置自定义元数据服务"
+        android:text="按优先级顺序自动换源"
         android:textAppearance="?attr/textAppearanceCaption"
         android:textColor="@color/cairn_text_secondary" />
 

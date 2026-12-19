@@ -18,6 +18,11 @@
             android:name=".plugin.MetadataServiceActivity"
             android:exported="false"
             android:label="自定义元数据服务" />
+        <activity
+            android:name=".plugin.TextEditorActivity"
+            android:exported="false"
+            android:label="编辑文本"
+            android:windowSoftInputMode="adjustResize" />
     </application>
 
 </manifest>

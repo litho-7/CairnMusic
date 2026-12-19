@@ -73,7 +73,8 @@ object TrackActionsHelper {
     fun createOutlinedTextField(
         context: Context,
         hint: CharSequence,
-        initialText: CharSequence? = null
+        initialText: CharSequence? = null,
+        singleLine: Boolean = true
     ): Pair<TextInputLayout, TextInputEditText> {
         val til = TextInputLayout(
             context,
@@ -83,10 +84,13 @@ object TrackActionsHelper {
             this.hint = hint
         }
         val editText = TextInputEditText(til.context).apply {
-            isSingleLine = true
+            isSingleLine = singleLine
+            if (!singleLine) {
+                filters = emptyArray()
+            }
             if (!initialText.isNullOrEmpty()) {
                 setText(initialText)
-                setSelection(initialText.length)
+                setSelection(text?.length ?: 0)
             }
         }
         til.addView(

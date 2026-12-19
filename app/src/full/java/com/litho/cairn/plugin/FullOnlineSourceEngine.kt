@@ -429,31 +429,69 @@ class FullOnlineSourceEngine(
         existingId: String?,
         name: String,
         provider: String,
-        rawUrl: String
+        rawUrl: String,
+        rawHeadersJson: String = "",
+        rawScript: String = ""
     ): Result<MetadataServiceConfig> {
-        val normalized = CustomMetadataProvider.normalizeEndpointUrl(rawUrl)
-            ?: return Result.failure(IllegalArgumentException("请输入以 http:// 或 https:// 开头的合法地址"))
-        if (NetworkUrlValidator.validateUrl(normalized) !is NetworkUrlValidator.ValidationResult.Allowed) {
-            return Result.failure(IllegalArgumentException("地址被安全策略拦截，请输入公网 http/https 地址"))
+        val script = rawScript.trim()
+        val trimmedUrl = rawUrl.trim()
+        val normalized = if (trimmedUrl.isNotEmpty()) {
+            val norm = CustomMetadataProvider.normalizeEndpointUrl(trimmedUrl)
+                ?: return Result.failure(IllegalArgumentException("基础地址须以 http:// 或 https:// 开头"))
+            if (NetworkUrlValidator.validateUrl(norm) !is NetworkUrlValidator.ValidationResult.Allowed) {
+                return Result.failure(IllegalArgumentException("地址被安全策略拦截，请输入公网 http/https 地址"))
+            }
+            norm
+        } else {
+            ""
         }
-        val cleanName = name.trim().ifEmpty { CustomMetadataProvider.defaultNameFromUrl(normalized) }
+        if (normalized.isEmpty() && script.isEmpty()) {
+            return Result.failure(IllegalArgumentException("基础地址与解析脚本至少填写一项"))
+        }
+        val headers = CustomMetadataProvider.parseHeadersJson(rawHeadersJson)
+            .getOrElse { return Result.failure(it) }
+        val cleanName = name.trim().ifEmpty {
+            if (normalized.isNotEmpty()) CustomMetadataProvider.defaultNameFromUrl(normalized) else "自定义脚本服务"
+        }
         val cleanProvider = provider.trim().ifEmpty { "custom" }
         val current = getMetadataServices().toMutableList()
         val index = existingId?.let { id -> current.indexOfFirst { it.id == id } } ?: -1
         val saved = if (index >= 0) {
-            current[index].copy(name = cleanName, provider = cleanProvider, baseUrl = normalized).also {
-                current[index] = it
-            }
+            current[index].copy(
+                name = cleanName,
+                provider = cleanProvider,
+                baseUrl = normalized,
+                headers = headers,
+                script = script
+            ).also { current[index] = it }
         } else {
             MetadataServiceConfig(
                 name = cleanName,
                 provider = cleanProvider,
                 baseUrl = normalized,
+                headers = headers,
+                script = script,
                 enabled = true
             ).also { current.add(it) }
         }
         saveMetadataServices(current)
         return Result.success(saved)
+    }
+
+    fun importMetadataServicesJson(rawJson: String): Result<Int> {
+        val imported = CustomMetadataProvider.parseImportJson(rawJson)
+            .getOrElse { return Result.failure(it) }
+        val current = getMetadataServices().toMutableList()
+        for (item in imported) {
+            val idx = current.indexOfFirst { it.id == item.id }
+            if (idx >= 0) {
+                current[idx] = item
+            } else {
+                current.add(item)
+            }
+        }
+        saveMetadataServices(current)
+        return Result.success(imported.size)
     }
 
     fun setMetadataServiceEnabled(id: String, enabled: Boolean) {

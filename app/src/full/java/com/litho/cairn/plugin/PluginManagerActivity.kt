@@ -399,10 +399,9 @@ class PluginManagerActivity : AppCompatActivity() {
     private fun updateMetadataEndpointSummary(engine: OnlineSourceEngine) {
         val services = (engine as? FullOnlineSourceEngine)?.getMetadataServices().orEmpty()
         binding.textMetadataEndpointSummary.text = if (services.isEmpty()) {
-            "未配置（点击管理服务）"
+            "未配置"
         } else {
-            val enabledCount = services.count { it.enabled }
-            "已启用 $enabledCount / 共 ${services.size} 个服务"
+            "已启用 ${services.count { it.enabled }} / ${services.size}"
         }
     }
 
