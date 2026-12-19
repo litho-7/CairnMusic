@@ -24,6 +24,15 @@ class PluginExecutionException(
     cause: Throwable? = null
 ) : IOException(userMessage, cause)
 
+data class PluginBackupEntry(
+    val id: String,
+    val fileName: String,
+    val scriptBytes: ByteArray,
+    val enabled: Boolean = true,
+    val priority: Int = 0,
+    val sourceUrl: String? = null
+)
+
 /** Online metadata + LX 2.0 source engine; `store` binds a no-op, `full` binds QuickJS. */
 interface OnlineSourceEngine {
     val isSupported: Boolean
@@ -69,6 +78,14 @@ interface OnlineSourceEngine {
     fun exportMetadataServicesJson(): String? = null
 
     fun importMetadataServicesJsonBackup(rawJson: String): Boolean = false
+
+    fun exportSourceHubBackupJson(): String? = null
+
+    fun importSourceHubBackupJson(rawJson: String): Boolean = false
+
+    fun exportInstalledPluginsBackup(): List<PluginBackupEntry> = emptyList()
+
+    suspend fun importInstalledPluginsBackup(entries: List<PluginBackupEntry>): Int = 0
 
     suspend fun downloadTrack(
         track: Track,

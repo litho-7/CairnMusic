@@ -72,7 +72,7 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private val exportConfigLauncher = registerForActivityResult(
-        ActivityResultContracts.CreateDocument("application/json")
+        ActivityResultContracts.CreateDocument("application/zip")
     ) { uri: Uri? ->
         if (uri == null) return@registerForActivityResult
         exportConfigToUri(uri)
@@ -228,7 +228,7 @@ class SettingsActivity : AppCompatActivity() {
             showChevron = false
         ) {
             try {
-                importConfigLauncher.launch(arrayOf("application/json", "text/*", "*/*"))
+                importConfigLauncher.launch(arrayOf("application/zip", "application/json", "*/*"))
             } catch (err: ActivityNotFoundException) {
                 CairnFeedback.show(this, getString(R.string.settings_config_import_failed, err.message ?: "无可用的文件选择器"))
             }
@@ -371,9 +371,9 @@ class SettingsActivity : AppCompatActivity() {
         lifecycleScope.launch {
             val result = withContext(Dispatchers.IO) {
                 runCatching {
-                    val json = CairnConfigBackupManager.exportToJson(this@SettingsActivity, locator)
+                    val zipBytes = CairnConfigBackupManager.exportToZipBytes(this@SettingsActivity, locator)
                     contentResolver.openOutputStream(uri)?.use { out ->
-                        out.write(json.toByteArray(Charsets.UTF_8))
+                        out.write(zipBytes)
                     } ?: error("无法写入所选文件")
                 }
             }
@@ -393,18 +393,19 @@ class SettingsActivity : AppCompatActivity() {
         lifecycleScope.launch {
             val readResult = withContext(Dispatchers.IO) {
                 runCatching {
-                    val text = contentResolver.openInputStream(uri)?.use { input ->
-                        val bytes = input.readBytes()
-                        if (bytes.size > MAX_CONFIG_BACKUP_BYTES) {
+                    val bytes = contentResolver.openInputStream(uri)?.use { input ->
+                        val data = input.readBytes()
+                        if (data.size > MAX_CONFIG_BACKUP_BYTES) {
                             throw IllegalArgumentException("备份文件过大")
                         }
-                        String(bytes, Charsets.UTF_8)
+                        data
                     } ?: error("无法读取所选文件")
-                    CairnConfigBackupManager.decodeSnapshot(text).getOrThrow()
+                    CairnConfigBackupManager.decodeBackupBytes(bytes).getOrThrow()
                 }
             }
-            readResult.onSuccess { snapshot ->
-                val applied = CairnConfigBackupManager.applySnapshot(this@SettingsActivity, locator, snapshot)
+            readResult.onSuccess { bundle ->
+                val snapshot = bundle.snapshot
+                val applied = CairnConfigBackupManager.applyBundle(this@SettingsActivity, locator, bundle)
                 refreshAllSummaries()
                 if (snapshot.scanMinDurationSec != null ||
                     snapshot.scanExcludedFolders != null ||
@@ -474,6 +475,6 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     companion object {
-        private const val MAX_CONFIG_BACKUP_BYTES = 2 * 1024 * 1024
+        private const val MAX_CONFIG_BACKUP_BYTES = 12 * 1024 * 1024
     }
 }

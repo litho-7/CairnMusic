@@ -21,6 +21,7 @@ import com.litho.cairn.data.model.ResolvedStream
 import com.litho.cairn.data.model.Track
 import com.litho.cairn.diagnostics.CairnLogger
 import com.litho.cairn.flavor.OnlineSourceEngine
+import com.litho.cairn.flavor.PluginBackupEntry
 import com.litho.cairn.flavor.PluginExecutionException
 import com.litho.cairn.plugin.lx.LxProtocolParser
 import com.litho.cairn.plugin.lx.LxRequestTimeoutException
@@ -531,6 +532,78 @@ class FullOnlineSourceEngine(
     override fun importMetadataServicesJsonBackup(rawJson: String): Boolean {
         return importMetadataServicesJson(rawJson).isSuccess
     }
+
+    override fun exportSourceHubBackupJson(): String? {
+        return createSourceHubRepository().exportBackupJson()
+    }
+
+    override fun importSourceHubBackupJson(rawJson: String): Boolean {
+        return createSourceHubRepository().importBackupJson(rawJson)
+    }
+
+    override fun exportInstalledPluginsBackup(): List<PluginBackupEntry> {
+        val installed = database.getPlugins()
+        if (installed.isEmpty()) return emptyList()
+        val out = ArrayList<PluginBackupEntry>(installed.size)
+        for (plugin in installed) {
+            val file = plugin.scriptPath
+                ?.takeIf { it.isNotBlank() }
+                ?.let(::File)
+                ?.takeIf { it.isFile }
+                ?: File(sourceDir, "${plugin.id}.js").takeIf { it.isFile }
+                ?: continue
+            val bytes = runCatching { file.readBytes() }.getOrNull() ?: continue
+            if (bytes.isEmpty()) continue
+            val safeFileName = "${plugin.id}.js".replace(Regex("""[^\w.\-]"""), "_")
+            out.add(
+                PluginBackupEntry(
+                    id = plugin.id,
+                    fileName = safeFileName,
+                    scriptBytes = bytes,
+                    enabled = plugin.enabled,
+                    priority = plugin.priority,
+                    sourceUrl = plugin.sourceUrl
+                )
+            )
+        }
+        return out
+    }
+
+    override suspend fun importInstalledPluginsBackup(entries: List<PluginBackupEntry>): Int =
+        withContext(Dispatchers.IO) {
+            if (entries.isEmpty()) return@withContext 0
+            val sortedEntries = entries.sortedBy { it.priority }
+            val importedOrderedIds = ArrayList<String>(sortedEntries.size)
+            var count = 0
+            for (entry in sortedEntries) {
+                val scriptText = String(entry.scriptBytes, Charsets.UTF_8)
+                val result = installPluginScript(
+                    scriptContent = scriptText,
+                    fileNameHint = entry.fileName,
+                    sourceUrl = entry.sourceUrl
+                )
+                result.onSuccess { plugin ->
+                    database.setPluginEnabled(plugin.id, entry.enabled)
+                    if (!entry.enabled) {
+                        scriptCache.remove(plugin.id)
+                        runtimePool.evict(plugin.id)
+                    }
+                    importedOrderedIds.add(plugin.id)
+                    count++
+                }.onFailure { err ->
+                    CairnLogger.w(TAG, "Failed to restore plugin backup entry ${entry.fileName}", err)
+                }
+            }
+            if (importedOrderedIds.isNotEmpty()) {
+                val remainingIds = database.getPlugins()
+                    .map { it.id }
+                    .filterNot { it in importedOrderedIds }
+                database.updatePluginPriorities(importedOrderedIds + remainingIds)
+                streamCache.clear()
+                _plugins.value = database.getPlugins()
+            }
+            count
+        }
 
     override suspend fun downloadTrack(
         track: Track,

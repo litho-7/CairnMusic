@@ -1,5 +1,9 @@
 package com.litho.cairn.data.settings
 
+import com.litho.cairn.flavor.PluginBackupEntry
+import java.io.ByteArrayOutputStream
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -82,5 +86,60 @@ class CairnConfigBackupManagerTest {
         assertEquals(listOf("录音"), decoded.scanExcludedKeywords)
         assertNull(decoded.nightMode)
         assertNull(decoded.onlinePreferredQuality)
+    }
+
+    @Test
+    fun zipBundleRoundTripPreservesSourceHubAndPlugins() {
+        val snapshot = CairnConfigSnapshot(
+            formatVersion = CairnConfigSnapshot.CURRENT_FORMAT_VERSION,
+            edition = "full",
+            exportedAt = "2026-12-20T02:40:00+0800",
+            onlinePreferredQuality = "super",
+            onlineSourceHubJson = """{"selectedRepoId":"repo_1","repos":[{"id":"repo_1","name":"Demo","url":"https://example.com/hub.json","updatedAt":123}]}"""
+        )
+        val pluginScript = "// test plugin\nconsole.log('hi');\n".toByteArray(Charsets.UTF_8)
+        val bundle = ConfigBackupBundle(
+            snapshot = snapshot,
+            plugins = listOf(
+                PluginBackupEntry(
+                    id = "demo_source",
+                    fileName = "demo_source.js",
+                    scriptBytes = pluginScript,
+                    enabled = false,
+                    priority = 2,
+                    sourceUrl = "https://example.com/demo_source.js"
+                )
+            )
+        )
+
+        val zipBytes = CairnConfigBackupManager.encodeZipBundle(bundle)
+        val decoded = CairnConfigBackupManager.decodeBackupBytes(zipBytes).getOrNull()
+        assertNotNull(decoded)
+        assertEquals(snapshot.onlineSourceHubJson, decoded!!.snapshot.onlineSourceHubJson)
+        assertEquals(1, decoded.plugins.size)
+        val plugin = decoded.plugins.first()
+        assertEquals("demo_source", plugin.id)
+        assertEquals("demo_source.js", plugin.fileName)
+        assertEquals(false, plugin.enabled)
+        assertEquals(2, plugin.priority)
+        assertEquals("https://example.com/demo_source.js", plugin.sourceUrl)
+        assertEquals(String(pluginScript, Charsets.UTF_8), String(plugin.scriptBytes, Charsets.UTF_8))
+    }
+
+    @Test
+    fun decodeBackupBytesSupportsLegacyJsonAndRejectsZipSlip() {
+        val legacyJson = """{"app":"Cairn","online":{"preferredQuality":"high"}}""".toByteArray(Charsets.UTF_8)
+        val legacyBundle = CairnConfigBackupManager.decodeBackupBytes(legacyJson).getOrNull()
+        assertNotNull(legacyBundle)
+        assertEquals("high", legacyBundle!!.snapshot.onlinePreferredQuality)
+        assertTrue(legacyBundle.plugins.isEmpty())
+
+        val out = ByteArrayOutputStream()
+        ZipOutputStream(out).use { zos ->
+            zos.putNextEntry(ZipEntry("../evil.js"))
+            zos.write("alert(1)".toByteArray(Charsets.UTF_8))
+            zos.closeEntry()
+        }
+        assertTrue(CairnConfigBackupManager.decodeBackupBytes(out.toByteArray()).isFailure)
     }
 }

@@ -5,6 +5,7 @@ import androidx.appcompat.app.AppCompatDelegate
 import com.litho.cairn.BuildConfig
 import com.litho.cairn.core.CairnServiceLocator
 import com.litho.cairn.data.local.ScanPreferences
+import com.litho.cairn.flavor.PluginBackupEntry
 import com.litho.cairn.player.LyricAlignment
 import com.litho.cairn.player.LyricFontSize
 import com.litho.cairn.player.PlayMode
@@ -12,9 +13,14 @@ import com.litho.cairn.player.ShufflePreference
 import com.litho.cairn.player.WaveformDisplayMode
 import com.litho.cairn.theme.CairnTheme
 import com.litho.cairn.ui.me.MeFragment
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.zip.ZipEntry
+import java.util.zip.ZipInputStream
+import java.util.zip.ZipOutputStream
 
 data class CairnConfigSnapshot(
     val formatVersion: Int = CURRENT_FORMAT_VERSION,
@@ -41,17 +47,24 @@ data class CairnConfigSnapshot(
     val scanExcludedFolders: List<String>? = null,
     val scanExcludedKeywords: List<String>? = null,
     val onlinePreferredQuality: String? = null,
-    val onlineMetadataServicesJson: String? = null
+    val onlineMetadataServicesJson: String? = null,
+    val onlineSourceHubJson: String? = null
 ) {
     companion object {
         const val APP_SIGNATURE = "Cairn"
-        const val CURRENT_FORMAT_VERSION = 1
+        const val CURRENT_FORMAT_VERSION = 2
     }
 }
 
+data class ConfigBackupBundle(
+    val snapshot: CairnConfigSnapshot,
+    val plugins: List<PluginBackupEntry> = emptyList()
+)
+
 data class ConfigImportResult(
     val appliedSections: List<String>,
-    val skippedOnlineSection: Boolean = false
+    val skippedOnlineSection: Boolean = false,
+    val importedPluginCount: Int = 0
 )
 
 /**
@@ -60,9 +73,16 @@ data class ConfigImportResult(
  */
 object CairnConfigBackupManager {
 
+    private const val ZIP_ENTRY_CONFIG = "config.json"
+    private const val ZIP_ENTRY_PLUGIN_MANIFEST = "plugins/manifest.json"
+    private const val ZIP_PLUGIN_PREFIX = "plugins/"
+    private const val MAX_ZIP_ENTRY_BYTES = 2 * 1024 * 1024
+    private const val MAX_ZIP_TOTAL_BYTES = 12 * 1024 * 1024
+    private const val MAX_PLUGIN_ENTRIES = 64
+
     fun buildExportFileName(now: Date = Date()): String {
         val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(now)
-        return "CairnConfig_$stamp.json"
+        return "CairnConfig_$stamp.zip"
     }
 
     fun captureSnapshot(context: Context, locator: CairnServiceLocator): CairnConfigSnapshot {
@@ -97,12 +117,179 @@ object CairnConfigBackupManager {
             scanExcludedFolders = scanCfg.excludedFolders.sortedWith { a, b -> a.compareTo(b, ignoreCase = true) },
             scanExcludedKeywords = scanCfg.excludedKeywords.sortedWith { a, b -> a.compareTo(b, ignoreCase = true) },
             onlinePreferredQuality = if (isOnlineEnabled) onlineEngine.getPreferredQuality() else null,
-            onlineMetadataServicesJson = if (isOnlineEnabled) onlineEngine.exportMetadataServicesJson() else null
+            onlineMetadataServicesJson = if (isOnlineEnabled) onlineEngine.exportMetadataServicesJson() else null,
+            onlineSourceHubJson = if (isOnlineEnabled) onlineEngine.exportSourceHubBackupJson() else null
         )
+    }
+
+    fun captureBundle(context: Context, locator: CairnServiceLocator): ConfigBackupBundle {
+        val snapshot = captureSnapshot(context, locator)
+        val plugins = if (locator.flavorCapabilities.isOnlineEnabled) {
+            locator.flavorCapabilities.onlineSourceEngine.exportInstalledPluginsBackup()
+        } else {
+            emptyList()
+        }
+        return ConfigBackupBundle(snapshot = snapshot, plugins = plugins)
     }
 
     fun exportToJson(context: Context, locator: CairnServiceLocator): String {
         return encodeSnapshot(captureSnapshot(context, locator))
+    }
+
+    fun exportToZipBytes(context: Context, locator: CairnServiceLocator): ByteArray {
+        return encodeZipBundle(captureBundle(context, locator))
+    }
+
+    fun encodeZipBundle(bundle: ConfigBackupBundle): ByteArray {
+        val out = ByteArrayOutputStream(4096)
+        ZipOutputStream(out).use { zos ->
+            val configBytes = encodeSnapshot(bundle.snapshot).toByteArray(Charsets.UTF_8)
+            zos.putNextEntry(ZipEntry(ZIP_ENTRY_CONFIG))
+            zos.write(configBytes)
+            zos.closeEntry()
+
+            if (bundle.plugins.isNotEmpty()) {
+                val manifestEntries = ArrayList<String>(bundle.plugins.size)
+                val usedNames = HashSet<String>()
+                for ((index, plugin) in bundle.plugins.take(MAX_PLUGIN_ENTRIES).withIndex()) {
+                    if (plugin.scriptBytes.isEmpty() || plugin.scriptBytes.size > MAX_ZIP_ENTRY_BYTES) continue
+                    var safeName = sanitizePluginFileName(plugin.fileName, fallback = "plugin_$index.js")
+                    while (!usedNames.add(safeName.lowercase(Locale.ROOT))) {
+                        safeName = "${index}_$safeName"
+                    }
+                    zos.putNextEntry(ZipEntry("$ZIP_PLUGIN_PREFIX$safeName"))
+                    zos.write(plugin.scriptBytes)
+                    zos.closeEntry()
+
+                    val fields = listOfNotNull(
+                        "    \"id\": ${quote(plugin.id)}",
+                        "    \"fileName\": ${quote(safeName)}",
+                        "    \"enabled\": ${plugin.enabled}",
+                        "    \"priority\": ${plugin.priority}",
+                        plugin.sourceUrl?.takeIf { it.isNotBlank() }?.let { "    \"sourceUrl\": ${quote(it)}" }
+                    )
+                    manifestEntries.add("  {\n${fields.joinToString(",\n")}\n  }")
+                }
+                if (manifestEntries.isNotEmpty()) {
+                    val manifestJson = "[\n${manifestEntries.joinToString(",\n")}\n]\n"
+                    zos.putNextEntry(ZipEntry(ZIP_ENTRY_PLUGIN_MANIFEST))
+                    zos.write(manifestJson.toByteArray(Charsets.UTF_8))
+                    zos.closeEntry()
+                }
+            }
+        }
+        return out.toByteArray()
+    }
+
+    fun decodeBackupBytes(bytes: ByteArray): Result<ConfigBackupBundle> = runCatching {
+        if (isZipMagic(bytes)) {
+            decodeZipBundle(bytes).getOrThrow()
+        } else {
+            val snapshot = decodeSnapshot(String(bytes, Charsets.UTF_8)).getOrThrow()
+            ConfigBackupBundle(snapshot = snapshot, plugins = emptyList())
+        }
+    }
+
+    fun decodeZipBundle(zipBytes: ByteArray): Result<ConfigBackupBundle> = runCatching {
+        var configJson: String? = null
+        var manifestJson: String? = null
+        val scriptFiles = LinkedHashMap<String, ByteArray>()
+        var totalBytes = 0L
+
+        ZipInputStream(ByteArrayInputStream(zipBytes)).use { zis ->
+            while (true) {
+                val entry = zis.nextEntry ?: break
+                if (entry.isDirectory) {
+                    zis.closeEntry()
+                    continue
+                }
+                val name = entry.name.replace('\\', '/')
+                if (name.startsWith("/") || name.contains("..")) {
+                    throw IllegalArgumentException("备份压缩包包含非法路径：$name")
+                }
+                val entryBytes = readBoundedEntry(zis, MAX_ZIP_ENTRY_BYTES)
+                totalBytes += entryBytes.size
+                if (totalBytes > MAX_ZIP_TOTAL_BYTES) {
+                    throw IllegalArgumentException("备份压缩包解压后体积超过上限")
+                }
+                when {
+                    name == ZIP_ENTRY_CONFIG -> configJson = String(entryBytes, Charsets.UTF_8)
+                    name == ZIP_ENTRY_PLUGIN_MANIFEST -> manifestJson = String(entryBytes, Charsets.UTF_8)
+                    name.startsWith(ZIP_PLUGIN_PREFIX) &&
+                        name.endsWith(".js", ignoreCase = true) &&
+                        scriptFiles.size < MAX_PLUGIN_ENTRIES -> {
+                        val fileName = name.removePrefix(ZIP_PLUGIN_PREFIX)
+                        if (!fileName.contains('/')) {
+                            scriptFiles[fileName] = entryBytes
+                        }
+                    }
+                }
+                zis.closeEntry()
+            }
+        }
+
+        val snapshot = decodeSnapshot(
+            configJson ?: throw IllegalArgumentException("备份压缩包中缺少 config.json")
+        ).getOrThrow()
+
+        val plugins = ArrayList<PluginBackupEntry>()
+        val manifestItems = manifestJson?.let { raw ->
+            runCatching { SimpleJsonParser(raw).parseRootArray() }.getOrNull()
+        }
+        val matchedFiles = HashSet<String>()
+        if (manifestItems != null) {
+            for (item in manifestItems) {
+                val map = item as? Map<*, *> ?: continue
+                val fileName = (map["fileName"] as? String)?.trim().orEmpty()
+                val bytes = scriptFiles[fileName] ?: continue
+                matchedFiles.add(fileName)
+                plugins.add(
+                    PluginBackupEntry(
+                        id = (map["id"] as? String)?.takeIf { it.isNotBlank() }
+                            ?: fileName.removeSuffix(".js"),
+                        fileName = fileName,
+                        scriptBytes = bytes,
+                        enabled = map.boolValue("enabled") ?: true,
+                        priority = map.intValue("priority") ?: plugins.size,
+                        sourceUrl = (map["sourceUrl"] as? String)?.takeIf { it.isNotBlank() }
+                    )
+                )
+            }
+        }
+        for ((fileName, bytes) in scriptFiles) {
+            if (fileName in matchedFiles) continue
+            plugins.add(
+                PluginBackupEntry(
+                    id = fileName.removeSuffix(".js"),
+                    fileName = fileName,
+                    scriptBytes = bytes,
+                    enabled = true,
+                    priority = plugins.size
+                )
+            )
+        }
+        ConfigBackupBundle(snapshot = snapshot, plugins = plugins)
+    }
+
+    suspend fun applyBundle(
+        context: Context,
+        locator: CairnServiceLocator,
+        bundle: ConfigBackupBundle
+    ): ConfigImportResult {
+        val base = applySnapshot(context, locator, bundle.snapshot)
+        if (bundle.plugins.isEmpty()) return base
+        if (!locator.flavorCapabilities.isOnlineEnabled) {
+            return base.copy(skippedOnlineSection = true)
+        }
+        val importedCount = locator.flavorCapabilities.onlineSourceEngine.importInstalledPluginsBackup(bundle.plugins)
+        val sections = base.appliedSections.toMutableList()
+        if (importedCount > 0 && "音源插件" !in sections) {
+            sections.add("音源插件($importedCount)")
+        }
+        return base.copy(
+            appliedSections = sections,
+            importedPluginCount = importedCount
+        )
     }
 
     fun applySnapshot(
@@ -200,7 +387,8 @@ object CairnConfigBackupManager {
 
         // 4. Online settings (full flavor only)
         val hasOnlineFields = !snapshot.onlinePreferredQuality.isNullOrBlank() ||
-            !snapshot.onlineMetadataServicesJson.isNullOrBlank()
+            !snapshot.onlineMetadataServicesJson.isNullOrBlank() ||
+            !snapshot.onlineSourceHubJson.isNullOrBlank()
         var skippedOnline = false
         if (hasOnlineFields) {
             if (locator.flavorCapabilities.isOnlineEnabled) {
@@ -210,6 +398,9 @@ object CairnConfigBackupManager {
                 }
                 snapshot.onlineMetadataServicesJson?.takeIf { it.isNotBlank() }?.let {
                     engine.importMetadataServicesJsonBackup(it)
+                }
+                snapshot.onlineSourceHubJson?.takeIf { it.isNotBlank() }?.let {
+                    engine.importSourceHubBackupJson(it)
                 }
                 applied.add("在线音源设置")
             } else {
@@ -274,7 +465,8 @@ object CairnConfigBackupManager {
 
         val onlineEntries = listOfNotNull(
             s.onlinePreferredQuality?.let { "    \"preferredQuality\": ${quote(it)}" },
-            s.onlineMetadataServicesJson?.let { "    \"metadataServicesJson\": ${quote(it)}" }
+            s.onlineMetadataServicesJson?.let { "    \"metadataServicesJson\": ${quote(it)}" },
+            s.onlineSourceHubJson?.let { "    \"sourceHubJson\": ${quote(it)}" }
         )
         if (onlineEntries.isNotEmpty()) {
             append(",\n  \"online\": {\n")
@@ -321,8 +513,39 @@ object CairnConfigBackupManager {
             scanExcludedFolders = scan?.stringList("excludedFolders"),
             scanExcludedKeywords = scan?.stringList("excludedKeywords"),
             onlinePreferredQuality = online?.get("preferredQuality") as? String,
-            onlineMetadataServicesJson = online?.get("metadataServicesJson") as? String
+            onlineMetadataServicesJson = online?.get("metadataServicesJson") as? String,
+            onlineSourceHubJson = online?.get("sourceHubJson") as? String
         )
+    }
+
+    private fun isZipMagic(bytes: ByteArray): Boolean =
+        bytes.size >= 4 &&
+            bytes[0] == 0x50.toByte() &&
+            bytes[1] == 0x4B.toByte() &&
+            (bytes[2] == 0x03.toByte() || bytes[2] == 0x05.toByte() || bytes[2] == 0x07.toByte()) &&
+            (bytes[3] == 0x04.toByte() || bytes[3] == 0x06.toByte() || bytes[3] == 0x08.toByte())
+
+    private fun sanitizePluginFileName(raw: String, fallback: String): String {
+        val base = raw.substringAfterLast('/').substringAfterLast('\\').trim()
+        val cleaned = base.replace(Regex("""[^\w.\-]"""), "_").trimStart('.')
+        val withExt = if (cleaned.endsWith(".js", ignoreCase = true)) cleaned else "$cleaned.js"
+        return if (cleaned.isBlank() || withExt == ".js") fallback else withExt
+    }
+
+    private fun readBoundedEntry(zis: ZipInputStream, maxBytes: Int): ByteArray {
+        val out = ByteArrayOutputStream()
+        val buf = ByteArray(8192)
+        var total = 0
+        while (true) {
+            val n = zis.read(buf)
+            if (n <= 0) break
+            total += n
+            if (total > maxBytes) {
+                throw IllegalArgumentException("备份压缩包单个文件超过上限")
+            }
+            out.write(buf, 0, n)
+        }
+        return out.toByteArray()
     }
 
     private fun Map<*, *>.intValue(key: String): Int? = when (val v = this[key]) {
@@ -389,6 +612,15 @@ object CairnConfigBackupManager {
             skipWhitespace()
             if (pos != text.length) return null
             return obj
+        }
+
+        fun parseRootArray(): List<Any?>? {
+            skipWhitespace()
+            if (pos >= text.length || text[pos] != '[') return null
+            val arr = parseArray()
+            skipWhitespace()
+            if (pos != text.length) return null
+            return arr
         }
 
         private fun parseValue(): Any? {

@@ -384,6 +384,66 @@ class SourceHubRepository(
         }
     }
 
+    fun exportBackupJson(): String? {
+        val repos = getRepos()
+        if (repos.isEmpty()) return null
+        val payload = linkedMapOf<String, Any?>(
+            "selectedRepoId" to getSelectedRepoId(),
+            "repos" to repos.map { item ->
+                linkedMapOf(
+                    "id" to item.id,
+                    "name" to item.name,
+                    "url" to item.url,
+                    "updatedAt" to item.updatedAt
+                )
+            }
+        )
+        return MiniJson.encode(payload)
+    }
+
+    fun importBackupJson(rawJson: String): Boolean {
+        val root = runCatching { MiniJson.parseObject(rawJson) }.getOrNull() ?: return false
+        val rawList = (root["repos"] as? List<*>) ?: return false
+        val existing = getRepos().toMutableList()
+        var changed = false
+        for (entry in rawList) {
+            val map = entry as? Map<*, *> ?: continue
+            val rawUrl = (map["url"] as? String)?.trim().orEmpty()
+            if (rawUrl.isBlank()) continue
+            val uri = runCatching { URI(rawUrl) }.getOrNull() ?: continue
+            val scheme = uri.scheme?.lowercase().orEmpty()
+            if ((scheme != "http" && scheme != "https") || uri.host.isNullOrBlank()) continue
+            val name = (map["name"] as? String)?.trim().orEmpty().ifBlank { deriveDefaultName(rawUrl) }
+            val updatedAt = (map["updatedAt"] as? Number)?.toLong() ?: System.currentTimeMillis()
+            val idx = existing.indexOfFirst { it.url.equals(rawUrl, ignoreCase = true) }
+            val repo = SourceHubRepo(
+                id = (map["id"] as? String)?.takeIf { it.isNotBlank() }
+                    ?: if (idx >= 0) existing[idx].id else "repo_${System.currentTimeMillis()}_${existing.size}",
+                name = name,
+                url = rawUrl,
+                updatedAt = updatedAt
+            )
+            if (idx >= 0) {
+                existing[idx] = repo
+            } else {
+                existing.add(repo)
+            }
+            changed = true
+        }
+        if (changed) {
+            persistRepos(existing)
+            val preferredSelected = (root["selectedRepoId"] as? String)?.takeIf { id ->
+                existing.any { it.id == id }
+            }
+            if (preferredSelected != null) {
+                setSelectedRepoId(preferredSelected)
+            } else if (getSelectedRepoId().isNullOrBlank()) {
+                setSelectedRepoId(existing.firstOrNull()?.id)
+            }
+        }
+        return changed
+    }
+
     private fun persistRepos(list: List<SourceHubRepo>) {
         val payload = list.map { item ->
             linkedMapOf(
