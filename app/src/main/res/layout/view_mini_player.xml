@@ -138,7 +138,7 @@
             android:layout_height="wrap_content"
             android:max="1000"
             app:indicatorColor="@color/cairn_secondary"
-            app:trackColor="@color/cairn_divider"
+            app:trackColor="@android:color/transparent"
             app:trackThickness="2dp" />
     </LinearLayout>
 </com.google.android.material.card.MaterialCardView>

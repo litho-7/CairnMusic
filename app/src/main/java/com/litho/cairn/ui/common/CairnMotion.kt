@@ -12,6 +12,9 @@ import android.graphics.Outline
 import android.graphics.Rect
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
+import android.graphics.drawable.DrawableWrapper
+import android.graphics.drawable.LayerDrawable
+import android.graphics.drawable.RippleDrawable
 import android.os.Build
 import android.provider.Settings
 import android.view.MotionEvent
@@ -70,13 +73,15 @@ object CairnMotion {
 
     private class MiniPlayerLiftOutlineProvider : ViewOutlineProvider() {
         var topLiftPx: Float = 0f
+        var bottomExtPx: Float = 0f
 
         override fun getOutline(view: View, outline: Outline) {
             val w = view.width
             val h = view.height
             if (w <= 0 || h <= 0) return
             val top = (-topLiftPx).roundToInt().coerceAtMost(0)
-            outline.setRect(0, top, w, h)
+            val bottom = (h + bottomExtPx).roundToInt().coerceAtLeast(h)
+            outline.setRect(0, top, w, bottom)
             outline.alpha = 1f
         }
     }
@@ -211,9 +216,12 @@ object CairnMotion {
         val origin = heroOrigin ?: return
         heroOrigin = null
         val view = origin.view.get()
-        if (view != null && origin.hidden) {
-            view.animate().cancel()
-            view.alpha = 1f
+        if (view != null) {
+            if (origin.hidden) {
+                view.animate().cancel()
+                view.alpha = 1f
+            }
+            clearRippleState(findClickableAncestor(view))
         }
     }
 
@@ -258,40 +266,102 @@ object CairnMotion {
         return resolveMiniPlayerSurfaceColor(miniCard)
     }
 
-    private fun applyMiniPlayerLift(miniCard: View, liftPx: Float) {
+    private fun applyMiniPlayerLift(
+        miniCard: View,
+        liftPx: Float,
+        bottomExtPx: Float = 0f,
+        collapseRevealProgress: Float? = null
+    ) {
         val lift = liftPx.coerceAtLeast(0f)
+        val bottomExt = bottomExtPx.coerceAtLeast(0f)
         val topShadow = miniCard.findViewById<View?>(R.id.miniPlayerTopShadow)
         val surfaceExt = miniCard.findViewById<View?>(R.id.miniPlayerSurfaceExtension)
         val headerRow = miniCard.findViewById<View?>(R.id.miniPlayerHeaderRow)
+        val progressBar = miniCard.findViewById<View?>(R.id.miniProgressBar)
         val miniH = miniCard.height.toFloat()
 
-        if (lift > 0.5f && miniH > 0f) {
+        if ((lift > 0.5f || bottomExt > 0.5f) && miniH > 0f) {
             if (savedMiniOutline?.first?.get() !== miniCard) {
                 savedMiniOutline = WeakReference(miniCard) to miniCard.outlineProvider
             }
             miniLiftOutlineProvider.topLiftPx = lift
+            miniLiftOutlineProvider.bottomExtPx = bottomExt
             if (miniCard.outlineProvider !== miniLiftOutlineProvider) {
                 miniCard.outlineProvider = miniLiftOutlineProvider
             }
             miniCard.invalidateOutline()
-            topShadow?.alpha = 0f
+            topShadow?.alpha = if (lift > 0.5f) 0f else 1f
 
             if (surfaceExt != null && surfaceExt.height > 0) {
+                val extH = surfaceExt.height.toFloat()
                 surfaceExt.setBackgroundColor(resolveMiniPlayerSurfaceColor(miniCard))
                 surfaceExt.pivotX = 0f
-                surfaceExt.pivotY = surfaceExt.height.toFloat()
-                surfaceExt.scaleY = ((miniH + lift) / surfaceExt.height.toFloat()).coerceAtLeast(1f)
+                surfaceExt.pivotY = extH
+                surfaceExt.translationY = bottomExt
+                surfaceExt.scaleY = ((miniH + lift + bottomExt) / extH).coerceAtLeast(1f)
                 surfaceExt.alpha = 1f
             }
-            headerRow?.translationY = -lift
+            headerRow?.translationY = 0f
+            // Keep the progress bar docked flush on top of the sliding bottom navigation bar.
+            progressBar?.translationY = bottomExt
+            applyMiniArrivalStagger(miniCard, collapseRevealProgress)
         } else {
             restoreMiniPlayerOutline(miniCard)
             topShadow?.alpha = 1f
             if (surfaceExt != null) {
                 surfaceExt.alpha = 0f
                 surfaceExt.scaleY = 1f
+                surfaceExt.translationY = 0f
             }
             headerRow?.translationY = 0f
+            progressBar?.translationY = 0f
+            applyMiniArrivalStagger(miniCard, null)
+        }
+    }
+
+    private fun easeOutCubic(t: Float): Float {
+        val inv = 1f - t.coerceIn(0f, 1f)
+        return 1f - inv * inv * inv
+    }
+
+    private fun applyMiniArrivalStagger(miniCard: View, revealProgress: Float?) {
+        val title = miniCard.findViewById<View?>(R.id.miniTitle)
+        val subtitle = miniCard.findViewById<View?>(R.id.miniSubtitle)
+        val playBtn = miniCard.findViewById<View?>(R.id.btnMiniPlayPause)
+        val nextBtn = miniCard.findViewById<View?>(R.id.btnMiniNext)
+        if (revealProgress == null) {
+            title?.apply { translationY = 0f; alpha = 1f }
+            subtitle?.apply { translationY = 0f; alpha = 1f }
+            playBtn?.apply { translationY = 0f; alpha = 1f; scaleX = 1f; scaleY = 1f }
+            nextBtn?.apply { translationY = 0f; alpha = 1f; scaleX = 1f; scaleY = 1f }
+            return
+        }
+        val density = miniCard.resources.displayMetrics.density
+        val revT = ((revealProgress - 0.46f) / 0.48f).coerceIn(0f, 1f)
+
+        val titleEase = easeOutCubic(revT / 0.72f)
+        title?.translationY = -10f * density * (1f - titleEase)
+        title?.alpha = HeroCoverTransitionMath.smoothstep(0f, 0.36f, revT)
+
+        val subEase = easeOutCubic((revT - 0.10f) / 0.72f)
+        subtitle?.translationY = -8f * density * (1f - subEase)
+        subtitle?.alpha = HeroCoverTransitionMath.smoothstep(0.10f, 0.48f, revT)
+
+        val btnEase = easeOutCubic((revT - 0.18f) / 0.77f)
+        val btnOffsetY = -6f * density * (1f - btnEase)
+        val btnAlpha = HeroCoverTransitionMath.smoothstep(0.18f, 0.56f, revT)
+        val btnScale = 0.92f + 0.08f * btnEase
+        playBtn?.apply {
+            translationY = btnOffsetY
+            alpha = btnAlpha
+            scaleX = btnScale
+            scaleY = btnScale
+        }
+        nextBtn?.apply {
+            translationY = btnOffsetY
+            alpha = btnAlpha
+            scaleX = btnScale
+            scaleY = btnScale
         }
     }
 
@@ -309,26 +379,34 @@ object CairnMotion {
             miniCard.invalidateOutline()
         }
         miniLiftOutlineProvider.topLiftPx = 0f
+        miniLiftOutlineProvider.bottomExtPx = 0f
     }
 
     /**
      * Synchronizes the underlying host Activity's bottom navigation bar (docking slide) and
      * MiniPlayer (top-rising, bottom-anchored catch/expand) with the player sheet transition.
      */
-    fun updateHostChromeForPlayerProgress(navDockFraction: Float, miniLiftPx: Float = 0f) {
+    fun updateHostChromeForPlayerProgress(
+        navDockFraction: Float,
+        miniLiftPx: Float = 0f,
+        collapseRevealProgress: Float? = null
+    ) {
         val host = playerHostRef?.get() ?: return
         val bottomNav = host.findViewById<View>(R.id.bottomNav)
-        if (bottomNav != null && bottomNav.height > 0) {
+        val navShiftY = if (bottomNav != null && bottomNav.height > 0) {
             val shiftY = bottomNav.height.toFloat() * navDockFraction.coerceIn(0f, 1f)
             bottomNav.animate().cancel()
             bottomNav.translationY = shiftY
+            shiftY
+        } else {
+            0f
         }
         val miniCard = findMiniPlayerView(host)
         if (miniCard != null && miniCard.visibility == View.VISIBLE) {
             miniCard.animate().cancel()
             miniCard.translationY = 0f
             miniCard.alpha = 1f
-            applyMiniPlayerLift(miniCard, miniLiftPx)
+            applyMiniPlayerLift(miniCard, miniLiftPx, bottomExtPx = navShiftY, collapseRevealProgress = collapseRevealProgress)
         }
     }
 
@@ -343,6 +421,45 @@ object CairnMotion {
             miniCard.translationY = 0f
             miniCard.alpha = 1f
             applyMiniPlayerLift(miniCard, 0f)
+            clearRippleState(miniCard)
+        }
+    }
+
+    private fun findClickableAncestor(view: View): View? {
+        var current: View? = view
+        repeat(4) {
+            val v = current ?: return null
+            if (v.isClickable) return v
+            current = v.parent as? View
+        }
+        return null
+    }
+
+    private fun clearRippleState(view: View?) {
+        if (view == null) return
+        view.isPressed = false
+        view.jumpDrawablesToCurrentState()
+        clearRippleInDrawable(view.foreground)
+        clearRippleInDrawable(view.background)
+        view.invalidate()
+    }
+
+    private fun clearRippleInDrawable(drawable: Drawable?) {
+        when (drawable) {
+            is RippleDrawable -> {
+                drawable.state = IntArray(0)
+                drawable.jumpToCurrentState()
+                if (drawable.isVisible) {
+                    drawable.setVisible(false, false)
+                    drawable.setVisible(true, false)
+                }
+            }
+            is LayerDrawable -> {
+                for (i in 0 until drawable.numberOfLayers) {
+                    clearRippleInDrawable(drawable.getDrawable(i))
+                }
+            }
+            is DrawableWrapper -> clearRippleInDrawable(drawable.drawable)
         }
     }
 

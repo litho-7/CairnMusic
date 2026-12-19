@@ -283,9 +283,9 @@ class PlayerActivity : AppCompatActivity() {
                 return
             }
             val l = leftPx.toInt().coerceIn(0, w - 1)
-            val t = topPx.toInt().coerceIn(0, h - 1)
-            val r = rightPx.toInt().coerceIn(l + 1, w)
-            val b = bottomPx.toInt().coerceIn(t + 1, h)
+            val t = kotlin.math.round(topPx).toInt().coerceIn(0, h - 1)
+            val r = kotlin.math.ceil(rightPx.toDouble()).toInt().coerceIn(l + 1, w)
+            val b = kotlin.math.ceil(bottomPx.toDouble()).toInt().coerceIn(t + 1, h)
             val rad = cornerRadiusPx.coerceIn(0f, minOf(r - l, b - t) / 2f)
             if (rad <= 0.5f) {
                 outline.setRect(l, t, r, b)
@@ -3087,14 +3087,14 @@ class PlayerActivity : AppCompatActivity() {
             bottom = (fromRect.bottom + 16f * density).coerceIn(rootH * 0.78f, rootH)
         )
         val endSheetRect = HeroRect(0f, 0f, rootW, rootH)
-        val maxMiniLiftPx = 22f * density
+        val maxMiniLiftPx = MAX_MINI_LIFT_DP * density
         val travelToTopPx = (startSheetRect.top - endSheetRect.top).coerceAtLeast(1f)
-        val dockFadeOpenP = (maxMiniLiftPx / travelToTopPx).coerceIn(0.028f, 0.055f)
+        val dockFadeOpenP = (maxMiniLiftPx / travelToTopPx).coerceIn(0.02f, 0.12f)
         CairnMotion.hostMiniPlayerSurfaceColor()?.let { color ->
             binding.sheetSurfaceOverlay.setBackgroundColor(color)
         }
 
-        fun applyEnterProgress(openP: Float) {
+        fun applyEnterProgress(openP: Float, elapsedFraction: Float) {
             val p = openP.coerceIn(0f, 1f)
             val currentTargetScale = playPauseCoverScale
             val toRect = scaledRectAroundCenter(unscaledToRect, currentTargetScale)
@@ -3116,7 +3116,7 @@ class PlayerActivity : AppCompatActivity() {
             val l = lerp(startSheetRect.left, endSheetRect.left, p)
             val top = lerp(startSheetRect.top, endSheetRect.top, p)
             val r = lerp(startSheetRect.right, endSheetRect.right, p)
-            val navDockFrac = computeNavDockFraction(p, dockFadeOpenP)
+            val navDockFrac = computeNavDockFraction(p)
             val bottom = lerp(startSheetRect.bottom, endSheetRect.bottom, navDockFrac)
             val miniLiftPx = if (canLiftMiniPlayer) {
                 (startSheetRect.top - top).coerceIn(0f, maxMiniLiftPx)
@@ -3125,12 +3125,10 @@ class PlayerActivity : AppCompatActivity() {
             }
             CairnMotion.updateHostChromeForPlayerProgress(navDockFrac, miniLiftPx)
             val sheetAlpha = HeroCoverTransitionMath.smoothstep(0f, dockFadeOpenP, p)
-            val surfaceBlendAlpha = 1f - HeroCoverTransitionMath.smoothstep(dockFadeOpenP, 0.38f, p)
+            val surfaceBlendAlpha = 1f - HeroCoverTransitionMath.smoothstep(0f, SURFACE_BLEND_END_FRACTION, elapsedFraction)
             val scrimAlpha = 0.32f * HeroCoverTransitionMath.smoothstep(0.05f, 0.85f, p)
-            val sheetElevation = 6f * density *
-                sheetAlpha *
-                (1f - HeroCoverTransitionMath.smoothstep(0.82f, 1.0f, p))
-            applySheetBoundsFrame(l, top, r, bottom, 0f, sheetAlpha, scrimAlpha, sheetElevation, surfaceBlendAlpha)
+            // Keep playerSheet flat so its downward spot shadow never spills over bottomNav.
+            applySheetBoundsFrame(l, top, r, bottom, 0f, sheetAlpha, scrimAlpha, 0f, surfaceBlendAlpha)
 
             val contentY = top * 0.85f
             val contentAlpha = HeroCoverTransitionMath.smoothstep(0.42f, 0.88f, p)
@@ -3145,14 +3143,21 @@ class PlayerActivity : AppCompatActivity() {
                 binding.heroTransitionAudioBadge.alpha = HeroCoverTransitionMath.smoothstep(0.45f, 0.92f, p)
             }
         }
-        applyEnterProgress(0f)
+        applyEnterProgress(0f, 0f)
 
         heroAnimator?.cancel()
         var cancelled = false
         heroAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
             duration = CairnMotion.DURATION_PLAYER_ENTER
             interpolator = CairnMotion.pageInterpolator
-            addUpdateListener { anim -> applyEnterProgress(anim.animatedValue as Float) }
+            addUpdateListener { anim ->
+                val elapsedFrac = if (anim.duration > 0L) {
+                    (anim.currentPlayTime.toFloat() / anim.duration.toFloat()).coerceIn(0f, 1f)
+                } else {
+                    1f
+                }
+                applyEnterProgress(anim.animatedValue as Float, elapsedFrac)
+            }
             doOnCancel { cancelled = true }
             doOnEnd {
                 if (!cancelled) {
@@ -3301,15 +3306,16 @@ class PlayerActivity : AppCompatActivity() {
 
     private fun applyCollapseFrame(
         session: CollapseTransitionSession,
-        collapseProgress: Float
+        collapseProgress: Float,
+        surfaceBlendProgress: Float = collapseProgress
     ) {
         // Symmetric with animateHeroEnter: openP = 1 is fully open, openP = 0 is docked into MiniPlayer.
         val openP = (1f - collapseProgress).coerceIn(0f, 1f)
         val closeP = 1f - openP
         val density = resources.displayMetrics.density
-        val maxMiniLiftPx = 22f * density
+        val maxMiniLiftPx = MAX_MINI_LIFT_DP * density
         val travelToTopPx = (session.endSheetRect.top - session.startSheetRect.top).coerceAtLeast(1f)
-        val dockFadeOpenP = (maxMiniLiftPx / travelToTopPx).coerceIn(0.028f, 0.055f)
+        val dockFadeOpenP = (maxMiniLiftPx / travelToTopPx).coerceIn(0.02f, 0.12f)
 
         val frame = HeroCoverTransitionMath.evaluateArcFrame(
             from = session.toCoverRect,
@@ -3326,18 +3332,16 @@ class PlayerActivity : AppCompatActivity() {
         val l = lerp(session.endSheetRect.left, session.startSheetRect.left, openP)
         val top = lerp(session.endSheetRect.top, session.startSheetRect.top, openP)
         val r = lerp(session.endSheetRect.right, session.startSheetRect.right, openP)
-        val navDockFrac = computeNavDockFraction(openP, dockFadeOpenP)
+        val navDockFrac = computeNavDockFraction(openP)
         val bottom = lerp(session.endSheetRect.bottom, session.startSheetRect.bottom, navDockFrac)
         val miniLiftPx = (session.endSheetRect.top - top).coerceIn(0f, maxMiniLiftPx)
-        CairnMotion.updateHostChromeForPlayerProgress(navDockFrac, miniLiftPx)
+        CairnMotion.updateHostChromeForPlayerProgress(navDockFrac, miniLiftPx, collapseRevealProgress = surfaceBlendProgress)
 
         val sheetAlpha = HeroCoverTransitionMath.smoothstep(0f, dockFadeOpenP, openP)
-        val surfaceBlendAlpha = 1f - HeroCoverTransitionMath.smoothstep(dockFadeOpenP, 0.38f, openP)
+        val surfaceBlendAlpha = HeroCoverTransitionMath.smoothstep(0f, SURFACE_BLEND_END_FRACTION, surfaceBlendProgress)
         val scrimAlpha = 0.32f * HeroCoverTransitionMath.smoothstep(0.05f, 0.85f, openP)
-        val sheetElevation = 6f * density *
-            sheetAlpha *
-            (1f - HeroCoverTransitionMath.smoothstep(0.82f, 1.0f, openP))
-        applySheetBoundsFrame(l, top, r, bottom, 0f, sheetAlpha, scrimAlpha, sheetElevation, surfaceBlendAlpha)
+        // Keep playerSheet flat so its downward spot shadow never spills over bottomNav.
+        applySheetBoundsFrame(l, top, r, bottom, 0f, sheetAlpha, scrimAlpha, 0f, surfaceBlendAlpha)
 
         val contentY = (top - session.startSheetRect.top) * 0.85f
         val contentAlpha = HeroCoverTransitionMath.smoothstep(0.42f, 0.88f, openP)
@@ -3376,7 +3380,13 @@ class PlayerActivity : AppCompatActivity() {
             duration = animDuration
             interpolator = if (startP > 0.05f) CairnMotion.decelerateInterpolator else CairnMotion.playerExitInterpolator
             addUpdateListener { anim ->
-                applyCollapseFrame(session, anim.animatedValue as Float)
+                val elapsedFrac = if (anim.duration > 0L) {
+                    (anim.currentPlayTime.toFloat() / anim.duration.toFloat()).coerceIn(0f, 1f)
+                } else {
+                    1f
+                }
+                val blendProgress = lerp(startP, 1f, elapsedFrac)
+                applyCollapseFrame(session, anim.animatedValue as Float, surfaceBlendProgress = blendProgress)
             }
             doOnCancel { cancelled = true }
             doOnEnd {
@@ -3621,10 +3631,7 @@ class PlayerActivity : AppCompatActivity() {
         cancelLyricsToggleAnimator(resetState = resetLyricsState)
     }
 
-    private fun computeNavDockFraction(openP: Float, dockFadeOpenP: Float): Float {
-        val span = (1f - dockFadeOpenP).coerceAtLeast(0.01f)
-        return ((openP - dockFadeOpenP) / span).coerceIn(0f, 1f)
-    }
+    private fun computeNavDockFraction(openP: Float): Float = openP.coerceIn(0f, 1f)
 
     private fun lerp(start: Float, end: Float, fraction: Float): Float =
         start + (end - start) * fraction
@@ -3660,6 +3667,8 @@ class PlayerActivity : AppCompatActivity() {
         private const val PAUSED_COVER_SCALE = 0.93f
         private const val PLAYING_COVER_ELEVATION_DP = 8f
         private const val PAUSED_COVER_ELEVATION_DP = 5f
+        private const val MAX_MINI_LIFT_DP = 24f
+        private const val SURFACE_BLEND_END_FRACTION = 0.45f
         private val LOSSLESS_CODECS = setOf("FLAC", "ALAC", "WAV", "APE", "DSD")
     }
 }
