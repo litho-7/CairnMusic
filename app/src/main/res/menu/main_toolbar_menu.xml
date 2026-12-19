@@ -15,6 +15,13 @@
         app:iconTint="@color/cairn_text_primary"
         app:showAsAction="always" />
     <item
+        android:id="@+id/action_scan_rules"
+        android:icon="@drawable/ic_filter_list"
+        android:title="@string/settings_cat_scan_rules_title"
+        android:visible="false"
+        app:iconTint="@color/cairn_text_primary"
+        app:showAsAction="always" />
+    <item
         android:id="@+id/action_scan"
         android:icon="@drawable/ic_refresh"
         android:title="@string/action_scan"

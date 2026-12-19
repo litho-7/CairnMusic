@@ -35,6 +35,7 @@ import com.litho.cairn.ui.home.HomeFragment
 import com.litho.cairn.ui.library.LibraryFragment
 import com.litho.cairn.ui.me.MeFragment
 import com.litho.cairn.ui.search.SearchActivity
+import com.litho.cairn.ui.settings.LibraryScanSettingsActivity
 import kotlinx.coroutines.launch
 
 class MainActivity : AppCompatActivity() {
@@ -95,6 +96,10 @@ class MainActivity : AppCompatActivity() {
                 }
                 R.id.action_sort -> {
                     showSortDialog()
+                    true
+                }
+                R.id.action_scan_rules -> {
+                    CairnMotion.startSlidePage(this, LibraryScanSettingsActivity.createIntent(this))
                     true
                 }
                 R.id.action_scan -> {
@@ -208,6 +213,7 @@ class MainActivity : AppCompatActivity() {
         val menu = binding.toolbar.menu
         menu.findItem(R.id.action_timer)?.isVisible = tabId == R.id.nav_home
         menu.findItem(R.id.action_sort)?.isVisible = tabId == R.id.nav_library
+        menu.findItem(R.id.action_scan_rules)?.isVisible = tabId == R.id.nav_library
         menu.findItem(R.id.action_scan)?.isVisible = tabId == R.id.nav_library
         menu.findItem(R.id.action_create_playlist)?.isVisible = tabId == R.id.nav_me
         menu.findItem(R.id.action_search)?.isVisible = true

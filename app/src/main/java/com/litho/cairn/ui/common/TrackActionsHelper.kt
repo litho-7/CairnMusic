@@ -152,8 +152,51 @@ object TrackActionsHelper {
                     }
                 }
             }
+            if (track.isLocal) {
+                addItem(R.string.action_delete_track) {
+                    showDeleteTrackConfirmDialog(
+                        context = context,
+                        scope = scope,
+                        track = track,
+                        feedbackHostView = feedbackHostView,
+                        onDeleted = onRemovedFromPlaylist
+                    )
+                }
+            }
             show()
         }
+    }
+
+    fun showDeleteTrackConfirmDialog(
+        context: Context,
+        scope: CoroutineScope,
+        track: Track,
+        feedbackHostView: View? = null,
+        onDeleted: (() -> Unit)? = null
+    ) {
+        val locator = CairnServiceLocator.get(context)
+        CairnAlertDialogBuilder(context)
+            .setTitle(R.string.title_delete_track)
+            .setMessage("将「${track.title}」移入回收站？歌曲会从曲库和当前队列中移除，可在「曲库扫描规则 → 回收站」中随时还原或彻底删除。")
+            .setNegativeButton(R.string.action_cancel, null)
+            .setPositiveButton(R.string.action_move_to_trash) { _, _ ->
+                locator.repository.moveTrackToTrash(track)
+                locator.playbackController.removeTrackFromQueue(track.id)
+                onDeleted?.invoke()
+                showScopedFeedback(
+                    context = context,
+                    hostView = feedbackHostView,
+                    message = "已将「${track.title}」移入回收站",
+                    actionLabel = context.getString(R.string.action_undo),
+                    onAction = {
+                        scope.launch {
+                            locator.repository.restoreTrackFromTrash(track.id)
+                            locator.repository.scanLocalLibrary()
+                        }
+                    }
+                )
+            }
+            .show()
     }
 
     fun showAddToPlaylistDialog(
@@ -365,6 +408,86 @@ object TrackActionsHelper {
             }
             .setNegativeButton(R.string.action_cancel, null)
             .show()
+    }
+
+    fun showTrashDialog(
+        context: Context,
+        scope: CoroutineScope,
+        hasAudioPermission: () -> Boolean,
+        onChanged: (() -> Unit)? = null
+    ) {
+        val locator = CairnServiceLocator.get(context)
+        val items = locator.trashManager.items.value
+        if (items.isEmpty()) {
+            CairnAlertDialogBuilder(context)
+                .setTitle(R.string.title_trash_bin)
+                .setMessage("回收站是空的。")
+                .setPositiveButton(R.string.action_confirm, null)
+                .show()
+            return
+        }
+        val labels = items.map { "${it.title}\n${it.artist} · ${it.album}" }.toTypedArray()
+        CairnAlertDialogBuilder(context)
+            .setTitle("${context.getString(R.string.title_trash_bin)}（${items.size}）")
+            .setItems(labels) { _, which ->
+                val target = items.getOrNull(which) ?: return@setItems
+                val actions = arrayOf("还原到曲库", "彻底删除本地文件")
+                CairnAlertDialogBuilder(context)
+                    .setTitle(target.title)
+                    .setItems(actions) { _, actIdx ->
+                        if (actIdx == 0) {
+                            scope.launch {
+                                locator.repository.restoreTrackFromTrash(target.id)
+                                if (hasAudioPermission()) locator.repository.scanLocalLibrary()
+                                onChanged?.invoke()
+                                CairnFeedback.show(context, "已还原「${target.title}」")
+                            }
+                        } else {
+                            scope.launch {
+                                val deletedFile = permanentlyDeleteLocalFile(context, target.contentUri, target.filePath)
+                                locator.trashManager.removeRecord(target.id)
+                                if (hasAudioPermission()) locator.repository.scanLocalLibrary()
+                                onChanged?.invoke()
+                                CairnFeedback.show(
+                                    context,
+                                    if (deletedFile) "已彻底删除「${target.title}」" else "已移除回收站记录（系统未允许直接删除文件）"
+                                )
+                            }
+                        }
+                    }
+                    .setNegativeButton(R.string.action_cancel, null)
+                    .show()
+            }
+            .setNeutralButton("全部还原") { _, _ ->
+                scope.launch {
+                    val count = locator.repository.restoreAllFromTrash()
+                    if (hasAudioPermission()) locator.repository.scanLocalLibrary()
+                    onChanged?.invoke()
+                    CairnFeedback.show(context, "已还原 $count 首歌曲")
+                }
+            }
+            .setNegativeButton(R.string.action_cancel, null)
+            .show()
+    }
+
+    private suspend fun permanentlyDeleteLocalFile(
+        context: Context,
+        contentUri: String?,
+        filePath: String?
+    ): Boolean = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        if (!contentUri.isNullOrBlank()) {
+            val rows = runCatching {
+                context.contentResolver.delete(android.net.Uri.parse(contentUri), null, null)
+            }.getOrDefault(0)
+            if (rows > 0) return@withContext true
+        }
+        if (!filePath.isNullOrBlank()) {
+            val f = java.io.File(filePath)
+            if (f.exists() && runCatching { f.delete() }.getOrDefault(false)) {
+                return@withContext true
+            }
+        }
+        false
     }
 
     private fun showScopedFeedback(

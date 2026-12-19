@@ -4,6 +4,9 @@ import com.litho.cairn.data.db.CairnDatabaseHelper
 import com.litho.cairn.data.local.CairnOnlineMarker
 import com.litho.cairn.data.local.CairnTrackMetadataTag
 import com.litho.cairn.data.local.LocalMediaScanner
+import com.litho.cairn.data.local.ScanConfig
+import com.litho.cairn.data.local.ScanPreferences
+import com.litho.cairn.data.local.TrashManager
 import com.litho.cairn.data.model.AlbumGroup
 import com.litho.cairn.data.model.ArtistGroup
 import com.litho.cairn.data.model.FolderGroup
@@ -20,7 +23,9 @@ import java.io.File
 
 class MusicRepository(
     private val db: CairnDatabaseHelper,
-    private val scanner: LocalMediaScanner
+    private val scanner: LocalMediaScanner,
+    private val scanPreferences: ScanPreferences? = null,
+    private val trashManager: TrashManager? = null
 ) {
     enum class SortOrder {
         TITLE_ASC,
@@ -56,7 +61,9 @@ class MusicRepository(
     val isScanning: StateFlow<Boolean> = _isScanning.asStateFlow()
 
     suspend fun loadCachedLibrary() = withContext(Dispatchers.IO) {
-        val tracks = db.getLocalTracks()
+        val tracks = db.getLocalTracks().filterNot { track ->
+            trashManager?.isTrashed(track.id, track.filePath) == true
+        }
         publishLocalTracks(tracks)
         refreshPlaylistsLocked()
         CairnLogger.i(TAG, "Loaded cached library tracks=${tracks.size} playlists=${_playlists.value.size}")
@@ -67,7 +74,10 @@ class MusicRepository(
         _isScanning.value = true
         CairnLogger.breadcrumb("LIBRARY", "Local media scan started")
         try {
-            val scanned = scanner.scan()
+            val config = scanPreferences?.config?.value ?: ScanConfig()
+            val scanned = scanner.scan(config).filterNot { track ->
+                trashManager?.isTrashed(track.id, track.filePath) == true
+            }
             db.replaceLocalTracks(scanned)
             publishLocalTracks(scanned)
             refreshPlaylistsLocked()
@@ -79,6 +89,25 @@ class MusicRepository(
         } finally {
             _isScanning.value = false
         }
+    }
+
+    fun moveTrackToTrash(track: Track) {
+        val tm = trashManager ?: return
+        tm.moveToTrash(track)
+        val remaining = rawLocalTracks.filterNot { it.id == track.id }
+        publishLocalTracks(remaining)
+    }
+
+    suspend fun restoreTrackFromTrash(trackId: String): Boolean = withContext(Dispatchers.IO) {
+        val tm = trashManager ?: return@withContext false
+        val restored = tm.restore(trackId) ?: return@withContext false
+        CairnLogger.i(TAG, "Restored track from trash id=${restored.id}")
+        true
+    }
+
+    suspend fun restoreAllFromTrash(): Int = withContext(Dispatchers.IO) {
+        val tm = trashManager ?: return@withContext 0
+        tm.restoreAll()
     }
 
     suspend fun getTrackById(trackId: String): Track? = withContext(Dispatchers.IO) {

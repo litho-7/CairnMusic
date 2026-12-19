@@ -4,6 +4,8 @@ import android.content.Context
 import com.litho.cairn.artwork.ArtworkLoader
 import com.litho.cairn.data.db.CairnDatabaseHelper
 import com.litho.cairn.data.local.LocalMediaScanner
+import com.litho.cairn.data.local.ScanPreferences
+import com.litho.cairn.data.local.TrashManager
 import com.litho.cairn.data.repository.MusicRepository
 import com.litho.cairn.flavor.FlavorCapabilities
 import com.litho.cairn.flavor.FlavorCapabilitiesProvider
@@ -22,9 +24,13 @@ class CairnServiceLocator private constructor(private val appContext: Context) {
 
     val database: CairnDatabaseHelper by lazy { CairnDatabaseHelper(appContext) }
 
+    val scanPreferences: ScanPreferences by lazy { ScanPreferences(appContext) }
+
+    val trashManager: TrashManager by lazy { TrashManager(appContext) }
+
     val localScanner: LocalMediaScanner by lazy { LocalMediaScanner(appContext) }
 
-    val repository: MusicRepository by lazy { MusicRepository(database, localScanner) }
+    val repository: MusicRepository by lazy { MusicRepository(database, localScanner, scanPreferences, trashManager) }
 
     val flavorCapabilities: FlavorCapabilities by lazy {
         FlavorCapabilitiesProvider.create(appContext, database)
