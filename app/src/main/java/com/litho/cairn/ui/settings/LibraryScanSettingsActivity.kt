@@ -53,6 +53,7 @@ class LibraryScanSettingsActivity : AppCompatActivity() {
     private var rulesDirty = false
     private var suppressSliderCallback = false
     private var suppressKeywordsWatcher = false
+    private val chipHighlightedStates = HashMap<String, Boolean>()
 
     private val audioPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -104,6 +105,7 @@ class LibraryScanSettingsActivity : AppCompatActivity() {
         setupFolderControls()
         setupKeywordControls()
         binding.btnRescanNow.setOnClickListener {
+            saveKeywordsFromInput()
             if (hasAudioPermission()) {
                 triggerRescan(showMessage = true)
             } else {
@@ -129,7 +131,6 @@ class LibraryScanSettingsActivity : AppCompatActivity() {
         CairnThemeControls.applyTextInputStyle(binding.inputLayoutKeywords, binding.editKeywords, this)
         CairnThemeControls.applyOutlinedButtonStyle(binding.btnPickFolders, this)
         CairnThemeControls.applyOutlinedButtonStyle(binding.btnAddFolderManual, this)
-        CairnThemeControls.applyOutlinedButtonStyle(binding.btnApplyKeywords, this)
         CairnThemeControls.applyContainedButtonStyle(binding.btnRescanNow, this)
     }
 
@@ -186,12 +187,11 @@ class LibraryScanSettingsActivity : AppCompatActivity() {
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
             override fun afterTextChanged(s: Editable?) {
                 if (!suppressKeywordsWatcher) {
+                    saveKeywordsFromInput()
                     refreshPresetChipHighlights(animate = true)
                 }
             }
         })
-
-        binding.btnApplyKeywords.setOnClickListener { applyKeywordsFromInput() }
     }
 
     private fun togglePresetInInput(preset: String) {
@@ -207,23 +207,16 @@ class LibraryScanSettingsActivity : AppCompatActivity() {
         binding.editKeywords.setText(formatted)
         binding.editKeywords.setSelection(formatted.length)
         suppressKeywordsWatcher = false
+        saveKeywordsFromInput()
         refreshPresetChipHighlights(animate = true)
     }
 
-    private fun applyKeywordsFromInput() {
-        val parsed = parseKeywords(binding.editKeywords.text?.toString().orEmpty())
-        locator.scanPreferences.setExcludedKeywords(parsed.toSet())
-        markDirty()
-        val formatted = parsed.joinToString(", ")
-        suppressKeywordsWatcher = true
-        binding.editKeywords.setText(formatted)
-        binding.editKeywords.setSelection(formatted.length)
-        suppressKeywordsWatcher = false
-        refreshPresetChipHighlights(animate = true)
-        CairnFeedback.show(
-            this,
-            if (parsed.isEmpty()) "已清空排除关键词" else "已应用 ${parsed.size} 个排除关键词"
-        )
+    private fun saveKeywordsFromInput() {
+        val parsed = parseKeywords(binding.editKeywords.text?.toString().orEmpty()).toSet()
+        if (parsed != locator.scanPreferences.config.value.excludedKeywords) {
+            locator.scanPreferences.setExcludedKeywords(parsed)
+            markDirty()
+        }
     }
 
     private fun refreshPresetChipHighlights(animate: Boolean) {
@@ -233,7 +226,13 @@ class LibraryScanSettingsActivity : AppCompatActivity() {
         for (i in 0 until binding.chipGroupKeywordPresets.childCount) {
             val chip = binding.chipGroupKeywordPresets.getChildAt(i) as? Chip ?: continue
             val label = chip.text?.toString().orEmpty()
-            val included = label.lowercase() in activeLower
+            val key = label.lowercase()
+            val included = key in activeLower
+            val previous = chipHighlightedStates[key]
+            if (animate && previous == included) {
+                continue
+            }
+            chipHighlightedStates[key] = included
             if (animate) {
                 CairnThemeControls.animateTagChipStyle(chip, this, highlighted = included)
             } else {
@@ -368,7 +367,11 @@ class LibraryScanSettingsActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             setPadding(padH, padTop, padH, 0)
         }
-        val inputLayout = TextInputLayout(this).apply {
+        val inputLayout = TextInputLayout(
+            this,
+            null,
+            com.google.android.material.R.attr.textInputOutlinedStyle
+        ).apply {
             hint = getString(R.string.settings_scan_add_folder_hint)
             boxBackgroundMode = TextInputLayout.BOX_BACKGROUND_OUTLINE
         }
