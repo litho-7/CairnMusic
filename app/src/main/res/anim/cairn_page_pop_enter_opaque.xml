@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<set xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shareInterpolator="false"
+    android:zAdjustment="bottom">
+    <translate
+        android:duration="380"
+        android:fromXDelta="-25%p"
+        android:interpolator="@interpolator/cairn_page_close_interpolator"
+        android:toXDelta="0" />
+</set>

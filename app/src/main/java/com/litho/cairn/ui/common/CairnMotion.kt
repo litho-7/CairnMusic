@@ -497,13 +497,20 @@ object CairnMotion {
         else -> null
     }
 
-    fun startSlidePage(context: Context, intent: Intent) {
+    const val EXTRA_SLIDE_OPAQUE_SOURCE = "extra_slide_opaque_source"
+
+    fun startSlidePage(context: Context, intent: Intent, opaqueSource: Boolean = false) {
         val host = findActivity(context)
+        val useOpaque = opaqueSource || host is com.litho.cairn.ui.player.PlayerActivity
+        if (useOpaque) {
+            intent.putExtra(EXTRA_SLIDE_OPAQUE_SOURCE, true)
+        }
         if (host != null && areAnimatorsEnabled(host)) {
+            val exitAnim = if (useOpaque) R.anim.cairn_page_exit_opaque else R.anim.cairn_page_exit
             val options = ActivityOptions.makeCustomAnimation(
                 host,
                 R.anim.cairn_page_enter,
-                R.anim.cairn_page_exit
+                exitAnim
             )
             host.startActivity(intent, options.toBundle())
         } else {
@@ -517,14 +524,17 @@ object CairnMotion {
     fun configureSlidePageTarget(activity: Activity) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             if (areAnimatorsEnabled(activity)) {
+                val useOpaque = activity.intent?.getBooleanExtra(EXTRA_SLIDE_OPAQUE_SOURCE, false) == true
+                val exitAnim = if (useOpaque) R.anim.cairn_page_exit_opaque else R.anim.cairn_page_exit
+                val popEnterAnim = if (useOpaque) R.anim.cairn_page_pop_enter_opaque else R.anim.cairn_page_pop_enter
                 activity.overrideActivityTransition(
                     Activity.OVERRIDE_TRANSITION_OPEN,
                     R.anim.cairn_page_enter,
-                    R.anim.cairn_page_exit
+                    exitAnim
                 )
                 activity.overrideActivityTransition(
                     Activity.OVERRIDE_TRANSITION_CLOSE,
-                    R.anim.cairn_page_pop_enter,
+                    popEnterAnim,
                     R.anim.cairn_page_pop_exit
                 )
             } else {
@@ -538,8 +548,10 @@ object CairnMotion {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             @Suppress("DEPRECATION")
             if (areAnimatorsEnabled(activity)) {
+                val useOpaque = activity.intent?.getBooleanExtra(EXTRA_SLIDE_OPAQUE_SOURCE, false) == true
+                val popEnterAnim = if (useOpaque) R.anim.cairn_page_pop_enter_opaque else R.anim.cairn_page_pop_enter
                 activity.overridePendingTransition(
-                    R.anim.cairn_page_pop_enter,
+                    popEnterAnim,
                     R.anim.cairn_page_pop_exit
                 )
             } else {
