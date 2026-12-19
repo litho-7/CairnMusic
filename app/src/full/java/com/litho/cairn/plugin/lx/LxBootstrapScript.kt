@@ -316,7 +316,7 @@ internal const val LX_BOOTSTRAP_JS = """
   if (typeof global.URLSearchParams === "undefined") global.URLSearchParams = LxURLSearchParams;
   if (typeof global.URL === "undefined") global.URL = LxURL;
 
-  // Real async timers backed by native coroutine delay
+  // Real async timers backed by cancellable native coroutine delay
   let nextTimerId = 1;
   const activeTimers = new Set();
   global.setTimeout = function (fn, ms) {
@@ -324,15 +324,20 @@ internal const val LX_BOOTSTRAP_JS = """
     activeTimers.add(id);
     const delayMs = Math.max(0, Number(ms) || 0);
     const args = Array.prototype.slice.call(arguments, 2);
-    __native.delay(delayMs).then(() => {
-      if (!activeTimers.has(id)) return;
+    __native.delay(id, delayMs).then((fired) => {
+      if (fired === false || !activeTimers.has(id)) return;
       activeTimers.delete(id);
       if (typeof fn === "function") fn.apply(undefined, args);
     });
     return id;
   };
   global.clearTimeout = function (id) {
-    activeTimers.delete(id);
+    if (!activeTimers.delete(id)) return;
+    try {
+      if (typeof __native.cancelDelay === "function") {
+        __native.cancelDelay(id);
+      }
+    } catch (_) {}
   };
 
   function normalizeHeadersMap(headersObj) {
@@ -399,6 +404,8 @@ internal const val LX_BOOTSTRAP_JS = """
     listeners: Object.create(null)
   };
 
+  let nextHttpReqId = 1;
+
   global.lx = {
     version: "2.0.0",
     env: "mobile",
@@ -443,6 +450,7 @@ internal const val LX_BOOTSTRAP_JS = """
         options = optionsOrCallback;
       }
 
+      const reqId = nextHttpReqId++;
       let cancelled = false;
       const method = String(options.method || "GET").toUpperCase();
       const headers = normalizeHeadersMap(options.headers);
@@ -467,6 +475,7 @@ internal const val LX_BOOTSTRAP_JS = """
       const timeoutMs = Number(options.timeout) || 0;
 
       __native.httpRequest(
+        reqId,
         String(url || ""),
         JSON.stringify({ method, headers, body: serializedBody, timeout: timeoutMs })
       ).then((raw) => {
@@ -499,7 +508,13 @@ internal const val LX_BOOTSTRAP_JS = """
       });
 
       return function cancelRequest() {
+        if (cancelled) return;
         cancelled = true;
+        try {
+          if (typeof __native.cancelHttp === "function") {
+            __native.cancelHttp(reqId);
+          }
+        } catch (_) {}
       };
     },
     utils: {

@@ -22,6 +22,7 @@ import com.litho.cairn.diagnostics.CairnLogger
 import com.litho.cairn.flavor.OnlineSourceEngine
 import com.litho.cairn.flavor.PluginExecutionException
 import com.litho.cairn.plugin.lx.LxProtocolParser
+import com.litho.cairn.plugin.lx.LxRequestTimeoutException
 import com.litho.cairn.plugin.lx.LxRuntimePool
 import com.litho.cairn.plugin.metadata.NativeMetadataHub
 import com.litho.cairn.ui.me.MeFragment
@@ -284,7 +285,11 @@ class FullOnlineSourceEngine(
                     } catch (te: TimeoutCancellationException) {
                         CairnLogger.w(TAG, "LX musicUrl timed out for ${plugin.id} ($platform/$lxQuality)", te)
                         lastError = IOException("音源「${plugin.name}」解析超时", te)
-                        continue
+                        break
+                    } catch (te: LxRequestTimeoutException) {
+                        CairnLogger.w(TAG, "LX musicUrl timed out for ${plugin.id} ($platform/$lxQuality)", te)
+                        lastError = IOException("音源「${plugin.name}」解析超时", te)
+                        break
                     } catch (ce: CancellationException) {
                         throw ce
                     } catch (t: Throwable) {
@@ -601,6 +606,7 @@ class FullOnlineSourceEngine(
 
     override fun clearCaches() {
         streamCache.clear()
+        runtimePool.clearCooldowns()
         metadataHub.clearCaches()
         database.clearLyricCache()
     }

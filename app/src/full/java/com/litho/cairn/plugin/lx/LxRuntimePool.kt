@@ -18,18 +18,135 @@ import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
+import okhttp3.Call
+import okhttp3.Callback
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
 import java.io.IOException
+import java.io.InterruptedIOException
+import java.net.ConnectException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import javax.net.ssl.SSLException
+import kotlin.coroutines.resume
+
+class LxRequestTimeoutException(
+    message: String,
+    cause: Throwable? = null
+) : IOException(message, cause)
+
+/**
+ * Lightweight per-host and per-endpoint failure cooldown tracker for LX plugin HTTP calls.
+ * Prevents dead DNS entries, stalled TLS endpoints, and HTTP 410/502-504 routes from being
+ * probed repeatedly across quality fallbacks and consecutive tracks.
+ */
+internal class EndpointCooldownTracker(
+    private val clockMs: () -> Long = System::currentTimeMillis
+) {
+    private val cooldowns = ConcurrentHashMap<String, Long>()
+
+    fun checkBlocked(url: String, method: String): String? {
+        val parsed = url.toHttpUrlOrNull() ?: return null
+        val now = clockMs()
+        val host = parsed.host.lowercase()
+        val hostKey = "$HOST_PREFIX$host"
+        if (isActiveAndPrune(hostKey, now)) {
+            return "Host unreachable (cooldown)"
+        }
+        val endpointKey = "$ENDPOINT_PREFIX${method.uppercase()}:$host:${parsed.encodedPath}"
+        if (isActiveAndPrune(endpointKey, now)) {
+            return "Endpoint unavailable (cooldown)"
+        }
+        return null
+    }
+
+    fun recordFailure(url: String, error: Throwable) {
+        val parsed = url.toHttpUrlOrNull() ?: return
+        val durationMs = when (error) {
+            is UnknownHostException -> DNS_COOLDOWN_MS
+            is ConnectException,
+            is SSLException,
+            is SocketTimeoutException,
+            is InterruptedIOException -> NETWORK_COOLDOWN_MS
+            else -> return
+        }
+        putCooldown("$HOST_PREFIX${parsed.host.lowercase()}", durationMs)
+    }
+
+    fun recordHttpStatus(url: String, method: String, statusCode: Int) {
+        val parsed = url.toHttpUrlOrNull() ?: return
+        val host = parsed.host.lowercase()
+        val hostKey = "$HOST_PREFIX$host"
+        val endpointKey = "$ENDPOINT_PREFIX${method.uppercase()}:$host:${parsed.encodedPath}"
+        when (statusCode) {
+            in 200..399 -> {
+                cooldowns.remove(hostKey)
+                cooldowns.remove(endpointKey)
+            }
+            410 -> {
+                cooldowns.remove(hostKey)
+                putCooldown(endpointKey, GONE_COOLDOWN_MS)
+            }
+            502, 503, 504 -> {
+                cooldowns.remove(hostKey)
+                putCooldown(endpointKey, BAD_GATEWAY_COOLDOWN_MS)
+            }
+            else -> {
+                cooldowns.remove(hostKey)
+            }
+        }
+    }
+
+    fun clear() {
+        cooldowns.clear()
+    }
+
+    private fun isActiveAndPrune(key: String, now: Long): Boolean {
+        val until = cooldowns[key] ?: return false
+        if (until > now) return true
+        cooldowns.remove(key, until)
+        return false
+    }
+
+    private fun putCooldown(key: String, durationMs: Long) {
+        val now = clockMs()
+        if (cooldowns.size >= MAX_ENTRIES) {
+            val expiredKeys = cooldowns.entries
+                .filter { it.value <= now }
+                .map { it.key }
+            expiredKeys.forEach { cooldowns.remove(it) }
+            if (cooldowns.size >= MAX_ENTRIES) {
+                cooldowns.clear()
+            }
+        }
+        cooldowns[key] = now + durationMs
+    }
+
+    companion object {
+        private const val HOST_PREFIX = "h:"
+        private const val ENDPOINT_PREFIX = "e:"
+        private const val MAX_ENTRIES = 256
+        internal const val DNS_COOLDOWN_MS = 120_000L
+        internal const val NETWORK_COOLDOWN_MS = 90_000L
+        internal const val BAD_GATEWAY_COOLDOWN_MS = 60_000L
+        internal const val GONE_COOLDOWN_MS = 300_000L
+    }
+}
 
 /**
  * Session-reusable QuickJS runtime pool for LX Music 2.0 custom audio sources.
@@ -51,23 +168,48 @@ class LxRuntimePool(
         val platforms: List<LxPlatformSupport>
     )
 
+    private class ActiveHttpHandle {
+        val canceled = AtomicBoolean(false)
+        @Volatile var call: Call? = null
+
+        fun cancel() {
+            canceled.set(true)
+            call?.cancel()
+        }
+    }
+
     private class LxVmSession(
         val pluginId: String,
         val scriptHash: String,
         val quickJs: QuickJs,
         val mutex: Mutex = Mutex(),
         val pendingCalls: ConcurrentHashMap<Int, CompletableDeferred<String>> = ConcurrentHashMap(),
+        val activeHttpCalls: ConcurrentHashMap<Int, ActiveHttpHandle> = ConcurrentHashMap(),
+        val activeTimers: ConcurrentHashMap<Int, CompletableDeferred<Unit>> = ConcurrentHashMap(),
         val nextCallId: AtomicInteger = AtomicInteger(1),
         @Volatile var lastUsedAtMs: Long = 0L,
         @Volatile var inited: Boolean = false
     ) {
         fun close() {
+            activeTimers.values.forEach { it.complete(Unit) }
+            activeTimers.clear()
+            activeHttpCalls.values.forEach { it.cancel() }
+            activeHttpCalls.clear()
             pendingCalls.values.forEach { it.cancel() }
             pendingCalls.clear()
             runCatching { quickJs.close() }
         }
     }
 
+    private val pluginHttpClient: OkHttpClient = httpClient.newBuilder()
+        .connectTimeout(HTTP_CONNECT_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+        .readTimeout(HTTP_READ_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+        .writeTimeout(HTTP_WRITE_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+        .callTimeout(HTTP_CALL_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+        .retryOnConnectionFailure(false)
+        .build()
+
+    private val cooldownTracker = EndpointCooldownTracker(clockMs)
     private val poolMutex = Mutex()
     private val sessions = LinkedHashMap<String, LxVmSession>(4, 0.75f, true)
     private val poolScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -131,7 +273,7 @@ class LxRuntimePool(
             }
         } catch (te: TimeoutCancellationException) {
             evict(plugin.id)
-            throw IOException("音源解析超时 (${REQUEST_TIMEOUT_MS / 1000}s)", te)
+            throw LxRequestTimeoutException("音源解析超时 (${REQUEST_TIMEOUT_MS / 1000}s)", te)
         } catch (ce: CancellationException) {
             throw ce
         } catch (t: Throwable) {
@@ -150,6 +292,10 @@ class LxRuntimePool(
             sessions.remove(pluginId)
         }
         removed?.close()
+    }
+
+    fun clearCooldowns() {
+        cooldownTracker.clear()
     }
 
     fun releaseAll() {
@@ -304,13 +450,43 @@ class LxRuntimePool(
 
         qjs.define("__lxNative") {
             asyncFunction("delay") { args ->
-                val ms = ((args.getOrNull(0) as? Number)?.toLong() ?: 0L).coerceIn(0L, 30_000L)
-                if (ms > 0L) delay(ms)
+                val timerId = (args.getOrNull(0) as? Number)?.toInt() ?: 0
+                val ms = ((args.getOrNull(1) as? Number)?.toLong() ?: 0L).coerceIn(0L, 30_000L)
+                if (ms <= 0L) return@asyncFunction true
+                if (timerId <= 0) {
+                    delay(ms)
+                    return@asyncFunction true
+                }
+                val newSignal = CompletableDeferred<Unit>()
+                val existing = session.activeTimers.putIfAbsent(timerId, newSignal)
+                if (existing != null && existing.isCompleted) {
+                    session.activeTimers.remove(timerId, existing)
+                    return@asyncFunction false
+                }
+                val signal = existing ?: newSignal
+                try {
+                    val canceled = withTimeoutOrNull(ms) {
+                        signal.await()
+                        true
+                    } ?: false
+                    !canceled
+                } finally {
+                    session.activeTimers.remove(timerId, signal)
+                }
+            }
+            function("cancelDelay") { args ->
+                val timerId = (args.getOrNull(0) as? Number)?.toInt() ?: return@function
+                session.activeTimers.putIfAbsent(timerId, CompletableDeferred(Unit))?.complete(Unit)
             }
             asyncFunction("httpRequest") { args ->
-                val url = args.getOrNull(0)?.toString().orEmpty()
-                val optionsJson = args.getOrNull(1)?.toString()
-                performHttpRequest(url, optionsJson)
+                val reqId = (args.getOrNull(0) as? Number)?.toInt() ?: 0
+                val url = args.getOrNull(1)?.toString().orEmpty()
+                val optionsJson = args.getOrNull(2)?.toString()
+                performHttpRequest(session, reqId, url, optionsJson)
+            }
+            function("cancelHttp") { args ->
+                val reqId = (args.getOrNull(0) as? Number)?.toInt() ?: return@function
+                session.activeHttpCalls[reqId]?.cancel()
             }
             function("hash") { args ->
                 val algo = args.getOrNull(0)?.toString().orEmpty()
@@ -369,21 +545,16 @@ class LxRuntimePool(
         }
     }
 
-    private suspend fun performHttpRequest(url: String, optionsJson: String?): String =
+    private suspend fun performHttpRequest(
+        session: LxVmSession,
+        reqId: Int,
+        url: String,
+        optionsJson: String?
+    ): String =
         withContext(Dispatchers.IO) {
             when (val check = NetworkUrlValidator.validateUrl(url)) {
                 is NetworkUrlValidator.ValidationResult.Blocked -> {
-                    return@withContext MiniJson.encode(
-                        linkedMapOf(
-                            "status" to 0,
-                            "statusText" to "",
-                            "ok" to false,
-                            "url" to url,
-                            "headers" to emptyMap<String, String>(),
-                            "error" to check.reason,
-                            "body" to ""
-                        )
-                    )
+                    return@withContext encodeHttpError(url, check.reason)
                 }
                 is NetworkUrlValidator.ValidationResult.Allowed -> Unit
             }
@@ -394,78 +565,148 @@ class LxRuntimePool(
                 ?.takeIf { it in SUPPORTED_HTTP_METHODS }
                 ?: "GET"
 
-            val builder = Request.Builder().url(url)
-            val headersObj = options?.obj("headers")
-            var explicitContentType: String? = null
-            headersObj?.map?.forEach { (key, value) ->
-                val strVal = when (value) {
-                    is MiniJson.JsonStr -> value.value
-                    is MiniJson.JsonNum -> value.raw
-                    is MiniJson.JsonBool -> value.value.toString()
-                    else -> ""
-                }
-                if (strVal.isNotEmpty()) {
-                    builder.header(key, strVal)
-                    if (key.equals("Content-Type", ignoreCase = true)) {
-                        explicitContentType = strVal
-                    }
-                }
+            cooldownTracker.checkBlocked(url, method)?.let { reason ->
+                return@withContext encodeHttpError(url, reason)
             }
 
-            if (method == "POST" || method == "PUT" || method == "PATCH" || method == "DELETE") {
-                val bodyStr = options?.str("body")
-                if (bodyStr != null) {
-                    val mediaType = (explicitContentType ?: "application/json; charset=utf-8").toMediaTypeOrNull()
-                    builder.method(method, bodyStr.toRequestBody(mediaType))
-                } else if (method != "DELETE") {
-                    val mediaType = (explicitContentType ?: "application/json; charset=utf-8").toMediaTypeOrNull()
-                    builder.method(method, "".toRequestBody(mediaType))
-                } else {
-                    builder.method(method, null)
-                }
-            } else if (method == "HEAD") {
-                builder.head()
+            val handle = if (reqId > 0) {
+                ActiveHttpHandle().also { session.activeHttpCalls[reqId] = it }
             } else {
-                builder.get()
+                null
             }
 
-            runCatching {
-                httpClient.newCall(builder.build()).execute().use { response ->
-                    val responseBody = readCappedBody(response)
-                    val resHeaders = LinkedHashMap<String, Any>()
-                    for ((name, values) in response.headers.toMultimap()) {
-                        val lower = name.lowercase()
-                        if (lower == "set-cookie" && values.size > 1) {
-                            resHeaders[lower] = values
-                        } else {
-                            resHeaders[lower] = values.joinToString(", ")
+            try {
+                if (handle?.canceled?.get() == true) {
+                    return@withContext encodeHttpError(url, "Canceled")
+                }
+
+                val builder = Request.Builder().url(url)
+                val headersObj = options?.obj("headers")
+                var explicitContentType: String? = null
+                headersObj?.map?.forEach { (key, value) ->
+                    val strVal = when (value) {
+                        is MiniJson.JsonStr -> value.value
+                        is MiniJson.JsonNum -> value.raw
+                        is MiniJson.JsonBool -> value.value.toString()
+                        else -> ""
+                    }
+                    if (strVal.isNotEmpty()) {
+                        builder.header(key, strVal)
+                        if (key.equals("Content-Type", ignoreCase = true)) {
+                            explicitContentType = strVal
                         }
                     }
-                    MiniJson.encode(
-                        linkedMapOf(
-                            "status" to response.code,
-                            "statusText" to response.message,
-                            "ok" to response.isSuccessful,
-                            "url" to response.request.url.toString(),
-                            "headers" to resHeaders,
-                            "body" to responseBody
-                        )
-                    )
                 }
-            }.getOrElse { ex ->
-                MiniJson.encode(
-                    linkedMapOf(
-                        "status" to 0,
-                        "statusText" to "",
-                        "ok" to false,
-                        "url" to url,
-                        "headers" to emptyMap<String, String>(),
-                        "error" to (ex.message ?: "Network error"),
-                        "body" to ""
-                    )
-                )
+
+                if (method == "POST" || method == "PUT" || method == "PATCH" || method == "DELETE") {
+                    val bodyStr = options?.str("body")
+                    if (bodyStr != null) {
+                        val mediaType = (explicitContentType ?: "application/json; charset=utf-8").toMediaTypeOrNull()
+                        builder.method(method, bodyStr.toRequestBody(mediaType))
+                    } else if (method != "DELETE") {
+                        val mediaType = (explicitContentType ?: "application/json; charset=utf-8").toMediaTypeOrNull()
+                        builder.method(method, "".toRequestBody(mediaType))
+                    } else {
+                        builder.method(method, null)
+                    }
+                } else if (method == "HEAD") {
+                    builder.head()
+                } else {
+                    builder.get()
+                }
+
+                val requestedTimeoutMs = options?.long("timeout") ?: 0L
+                val callClient = if (requestedTimeoutMs > 0L && requestedTimeoutMs < HTTP_CALL_TIMEOUT_MS) {
+                    val clamped = requestedTimeoutMs.coerceIn(HTTP_MIN_CALL_TIMEOUT_MS, HTTP_CALL_TIMEOUT_MS)
+                    pluginHttpClient.newBuilder()
+                        .connectTimeout(minOf(HTTP_CONNECT_TIMEOUT_MS, clamped), TimeUnit.MILLISECONDS)
+                        .readTimeout(minOf(HTTP_READ_TIMEOUT_MS, clamped), TimeUnit.MILLISECONDS)
+                        .callTimeout(clamped, TimeUnit.MILLISECONDS)
+                        .build()
+                } else {
+                    pluginHttpClient
+                }
+
+                val call = callClient.newCall(builder.build())
+                handle?.call = call
+                if (handle?.canceled?.get() == true) {
+                    call.cancel()
+                    return@withContext encodeHttpError(url, "Canceled")
+                }
+
+                suspendCancellableCoroutine { cont ->
+                    cont.invokeOnCancellation {
+                        handle?.cancel()
+                        call.cancel()
+                    }
+                    call.enqueue(object : Callback {
+                        override fun onFailure(call: Call, e: IOException) {
+                            val callerCanceled = handle?.canceled?.get() == true || cont.isCancelled
+                            if (!callerCanceled) {
+                                cooldownTracker.recordFailure(url, e)
+                            }
+                            if (cont.isActive) {
+                                cont.resume(encodeHttpError(url, e.message ?: "Network error"))
+                            }
+                        }
+
+                        override fun onResponse(call: Call, response: Response) {
+                            response.use { resp ->
+                                cooldownTracker.recordHttpStatus(url, method, resp.code)
+                                val encoded = runCatching {
+                                    val responseBody = readCappedBody(resp)
+                                    val resHeaders = LinkedHashMap<String, Any>()
+                                    for ((name, values) in resp.headers.toMultimap()) {
+                                        val lower = name.lowercase()
+                                        if (lower == "set-cookie" && values.size > 1) {
+                                            resHeaders[lower] = values
+                                        } else {
+                                            resHeaders[lower] = values.joinToString(", ")
+                                        }
+                                    }
+                                    MiniJson.encode(
+                                        linkedMapOf(
+                                            "status" to resp.code,
+                                            "statusText" to resp.message,
+                                            "ok" to resp.isSuccessful,
+                                            "url" to resp.request.url.toString(),
+                                            "headers" to resHeaders,
+                                            "body" to responseBody
+                                        )
+                                    )
+                                }.getOrElse { ex ->
+                                    if (ex is IOException && handle?.canceled?.get() != true && !cont.isCancelled) {
+                                        cooldownTracker.recordFailure(url, ex)
+                                    }
+                                    encodeHttpError(url, ex.message ?: "Network error")
+                                }
+                                if (cont.isActive) {
+                                    cont.resume(encoded)
+                                }
+                            }
+                        }
+                    })
+                }
+            } finally {
+                if (reqId > 0 && handle != null) {
+                    session.activeHttpCalls.remove(reqId, handle)
+                }
             }
         }
+
+    private fun encodeHttpError(url: String, errorMessage: String): String {
+        return MiniJson.encode(
+            linkedMapOf(
+                "status" to 0,
+                "statusText" to "",
+                "ok" to false,
+                "url" to url,
+                "headers" to emptyMap<String, String>(),
+                "error" to errorMessage,
+                "body" to ""
+            )
+        )
+    }
 
     private fun readCappedBody(response: okhttp3.Response): String {
         val body = response.body ?: return ""
@@ -491,7 +732,12 @@ class LxRuntimePool(
         private const val TAG = "CairnLxQuickJs"
         private const val HEX_DIGITS = "0123456789abcdef"
         private const val INIT_TIMEOUT_MS = 15_000L
-        private const val REQUEST_TIMEOUT_MS = 12_000L
+        private const val REQUEST_TIMEOUT_MS = 18_000L
+        private const val HTTP_MIN_CALL_TIMEOUT_MS = 1_000L
+        private const val HTTP_CONNECT_TIMEOUT_MS = 4_000L
+        private const val HTTP_READ_TIMEOUT_MS = 6_000L
+        private const val HTTP_WRITE_TIMEOUT_MS = 4_000L
+        private const val HTTP_CALL_TIMEOUT_MS = 7_000L
         private const val IDLE_TTL_MS = 120_000L
         private const val REAP_CHECK_INTERVAL_MS = 30_000L
         private const val MAX_WARM_SESSIONS = 3
