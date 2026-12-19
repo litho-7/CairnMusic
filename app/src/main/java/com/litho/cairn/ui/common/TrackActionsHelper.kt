@@ -260,6 +260,7 @@ object TrackActionsHelper {
         tracks: List<Track>,
         playlistId: Long? = null,
         allowSaveAsLocalPlaylist: Boolean = false,
+        showPlayAll: Boolean = true,
         onPlayAll: ((List<Track>, Int) -> Unit)? = null
     ) {
         val locator = CairnServiceLocator.get(context)
@@ -329,7 +330,7 @@ object TrackActionsHelper {
                 binding.btnCancelResolve.visibility =
                     if (state.isResolving) View.VISIBLE else View.GONE
                 binding.btnPlayAll.visibility =
-                    if (state.isResolving || currentTracks.isEmpty()) View.GONE else View.VISIBLE
+                    if (!showPlayAll || state.isResolving || currentTracks.isEmpty()) View.GONE else View.VISIBLE
                 state.lastError?.let { error ->
                     CairnFeedback.showOnView(binding.root, error, longDuration = true)
                     locator.playbackController.clearError()
@@ -355,7 +356,7 @@ object TrackActionsHelper {
         }
 
         binding.btnPlayAll.visibility =
-            if (currentTracks.isEmpty() || locator.playbackController.state.value.isResolving) {
+            if (!showPlayAll || currentTracks.isEmpty() || locator.playbackController.state.value.isResolving) {
                 View.GONE
             } else {
                 View.VISIBLE

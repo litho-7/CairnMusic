@@ -105,6 +105,10 @@ class PlayerActivity : AppCompatActivity() {
     private var lyricScrollResumeJob: Job? = null
     private var lyricsAutoCompactJob: Job? = null
     private var isLyricsCompactActive = false
+    private var isLyricsImmersiveActive = false
+    private var cachedSeekSectionHeight = 0
+    private var cachedTransportSectionHeight = 0
+    private var cachedQuickToolsHeight = 0
 
     private var lastLoadedTrackId: String? = null
     private var pendingLyricCenterRecheckPos: Int = -1
@@ -256,6 +260,8 @@ class PlayerActivity : AppCompatActivity() {
     )
 
     // Touch gesture helpers
+    private var lyricsScrollOrTapDownX = 0f
+    private var lyricsScrollOrTapDownY = 0f
     private var touchSlop = 0
     private var pullDownStartX = 0f
     private var pullDownStartY = 0f
@@ -324,7 +330,7 @@ class PlayerActivity : AppCompatActivity() {
         setContentView(binding.root)
         binding.heroTransitionCard.outlineProvider = heroOutlineProvider
         binding.heroTransitionCard.clipToOutline = true
-        binding.heroTransitionLayer.translationZ = 16f * resources.displayMetrics.density
+        binding.heroTransitionLayer.translationZ = 24f * resources.displayMetrics.density
         binding.playerSheet.outlineProvider = sheetOutlineProvider
         binding.playerSheet.clipToOutline = true
         binding.coverAudioBadge.setTag(R.id.cairn_theme_skip, true)
@@ -449,6 +455,10 @@ class PlayerActivity : AppCompatActivity() {
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
         val touchInsideLyricsExpandBtn = isTouchInsideView(binding.btnToggleLyricsExpand, ev.rawX, ev.rawY)
         val shouldTrackLyricsIdle = showingLyrics && !isClosing && !touchInsideLyricsExpandBtn
+        if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
+            lyricsScrollOrTapDownX = ev.rawX
+            lyricsScrollOrTapDownY = ev.rawY
+        }
         if (shouldTrackLyricsIdle &&
             (ev.actionMasked == MotionEvent.ACTION_DOWN || ev.actionMasked == MotionEvent.ACTION_MOVE)
         ) {
@@ -460,10 +470,12 @@ class PlayerActivity : AppCompatActivity() {
             else -> super.dispatchTouchEvent(ev)
         }
         if (shouldTrackLyricsIdle && ev.actionMasked == MotionEvent.ACTION_UP) {
-            // Expand only after child click/drag handling completes so buttons and the
-            // seek bar do not shift upward under the user's finger during the gesture.
-            if (isLyricsCompactActive && isTouchInsideBottomControls(ev.rawX, ev.rawY)) {
-                applyBottomCompactState(compact = false, animate = true)
+            val isTap = abs(ev.rawX - lyricsScrollOrTapDownX) <= touchSlop * 1.5f &&
+                abs(ev.rawY - lyricsScrollOrTapDownY) <= touchSlop * 1.5f
+            if (isLyricsImmersiveActive && isTap) {
+                applyLyricsBottomMode(compact = true, immersive = false, animate = true)
+            } else if (isLyricsCompactActive && !isLyricsImmersiveActive && isTouchInsideBottomControls(ev.rawX, ev.rawY)) {
+                applyLyricsBottomMode(compact = false, immersive = false, animate = true)
             }
             scheduleLyricsAutoCompact()
         } else if (shouldTrackLyricsIdle && ev.actionMasked == MotionEvent.ACTION_CANCEL) {
@@ -836,6 +848,10 @@ class PlayerActivity : AppCompatActivity() {
                 if (!showingLyrics || lastRenderedLyrics?.isSynced != true) return
                 when (newState) {
                     RecyclerView.SCROLL_STATE_DRAGGING -> {
+                        if (isLyricsImmersiveActive) {
+                            applyLyricsBottomMode(compact = true, immersive = false, animate = true)
+                            scheduleLyricsAutoCompact()
+                        }
                         enterManualLyricScroll()
                         updateCenterSeekPreview()
                     }
@@ -876,9 +892,9 @@ class PlayerActivity : AppCompatActivity() {
         }
 
         binding.btnToggleLyricsExpand.setOnClickListener {
-            val nextCompact = !isLyricsCompactActive
-            applyBottomCompactState(compact = showingLyrics && nextCompact, animate = true)
-            if (showingLyrics && !nextCompact) {
+            val enterCompact = !isLyricsCompactActive || isLyricsImmersiveActive
+            applyLyricsBottomMode(compact = showingLyrics && enterCompact, immersive = false, animate = true)
+            if (showingLyrics && enterCompact) {
                 scheduleLyricsAutoCompact()
             } else {
                 cancelLyricsAutoCompact()
@@ -989,7 +1005,11 @@ class PlayerActivity : AppCompatActivity() {
 
     private fun scheduleLyricsAutoCompact() {
         cancelLyricsAutoCompact()
+        // Never auto-compact or auto-immerse from the default expanded state.
+        // Auto-immersion only arms after the user explicitly compacts the bottom controls.
         if (!showingLyrics ||
+            !isLyricsCompactActive ||
+            isLyricsImmersiveActive ||
             !locator.playerPreferences.lyricsCompactControls.value ||
             isClosing ||
             isDestroyed ||
@@ -999,13 +1019,17 @@ class PlayerActivity : AppCompatActivity() {
         }
         lyricsAutoCompactJob = lifecycleScope.launch {
             while (showingLyrics &&
+                isLyricsCompactActive &&
+                !isLyricsImmersiveActive &&
                 locator.playerPreferences.lyricsCompactControls.value &&
                 !isClosing &&
                 !isDestroyed &&
                 !isFinishing
             ) {
-                delay(LYRICS_AUTO_COMPACT_DELAY_MS)
+                delay(LYRICS_AUTO_IMMERSIVE_DELAY_MS)
                 if (!showingLyrics ||
+                    !isLyricsCompactActive ||
+                    isLyricsImmersiveActive ||
                     !locator.playerPreferences.lyricsCompactControls.value ||
                     isClosing ||
                     isDestroyed ||
@@ -1016,9 +1040,7 @@ class PlayerActivity : AppCompatActivity() {
                 if (isSeeking || isDraggingLyricsToggle || isUserScrollingLyrics) {
                     continue
                 }
-                if (!isLyricsCompactActive) {
-                    applyBottomCompactState(compact = true, animate = true)
-                }
+                applyLyricsBottomMode(compact = true, immersive = true, animate = true)
                 return@launch
             }
         }
@@ -1030,13 +1052,29 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun applyBottomCompactState(compact: Boolean, animate: Boolean) {
-        isLyricsCompactActive = compact
-        val iconRes = if (compact) R.drawable.ic_unfold_more else R.drawable.ic_unfold_less
+        applyLyricsBottomMode(compact = compact, immersive = false, animate = animate)
+    }
+
+    /**
+     * Two-stage lyrics bottom chrome controller:
+     * - 0f: expanded (full bottom bar, seek section, transport controls)
+     * - 1f: compact (bottomActionBar collapsed, FAB slightly scaled down, tighter padding)
+     * - 2f: immersive (seekSection, transportSection, and lyricQuickTools slid out of the bottom
+     *       while collapsing their layout space so lyrics fill the entire vertical viewport)
+     */
+    private fun applyLyricsBottomMode(compact: Boolean, immersive: Boolean, animate: Boolean) {
+        isLyricsCompactActive = compact || immersive
+        isLyricsImmersiveActive = immersive
+        val iconRes = if (isLyricsCompactActive) R.drawable.ic_unfold_more else R.drawable.ic_unfold_less
         binding.btnToggleLyricsExpand.setImageResource(iconRes)
-        val tintRes = if (compact) R.color.cairn_secondary else R.color.cairn_text_secondary
+        val tintRes = if (isLyricsCompactActive) R.color.cairn_secondary else R.color.cairn_text_secondary
         binding.btnToggleLyricsExpand.imageTintList = CairnTheme.colorStateList(this, tintRes)
 
-        val targetFraction = if (compact) 1f else 0f
+        val targetFraction = when {
+            immersive -> 2f
+            compact -> 1f
+            else -> 0f
+        }
         if (!animate || !CairnMotion.areAnimatorsEnabled(this)) {
             compactControlsAnimator?.cancel()
             compactControlsAnimator = null
@@ -1050,9 +1088,18 @@ class PlayerActivity : AppCompatActivity() {
         }
         compactControlsAnimator?.cancel()
         val startFraction = currentCompactFraction
+        val durationMs = when {
+            targetFraction > startFraction && targetFraction >= 1.99f -> 340L
+            targetFraction < startFraction && startFraction > 1.01f -> 300L
+            else -> 260L
+        }
         compactControlsAnimator = ValueAnimator.ofFloat(startFraction, targetFraction).apply {
-            duration = 260L
-            interpolator = CairnMotion.standardInterpolator
+            duration = durationMs
+            interpolator = if (targetFraction > startFraction) {
+                CairnMotion.standardInterpolator
+            } else {
+                CairnMotion.decelerateInterpolator
+            }
             addUpdateListener { anim ->
                 applyCompactFraction(anim.animatedValue as Float)
             }
@@ -1061,37 +1108,78 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun applyCompactFraction(fraction: Float) {
-        currentCompactFraction = fraction.coerceIn(0f, 1f)
+        currentCompactFraction = fraction.coerceIn(0f, 2f)
+        val compactP = currentCompactFraction.coerceIn(0f, 1f)
+        val immersiveP = (currentCompactFraction - 1f).coerceIn(0f, 1f)
         val density = resources.displayMetrics.density
 
+        // Stage 1: Compact bottom bar (0f -> 1f)
         val barFullHeight = (60f * density).toInt()
-        val barHeight = (barFullHeight * (1f - currentCompactFraction)).toInt()
+        val barHeight = (barFullHeight * (1f - compactP)).toInt()
         val barLp = binding.bottomActionBar.layoutParams
         if (barLp.height != barHeight) {
             barLp.height = barHeight
             binding.bottomActionBar.layoutParams = barLp
         }
-        binding.bottomActionBar.alpha = (1f - currentCompactFraction * 1.4f).coerceIn(0f, 1f)
-        binding.bottomActionBar.visibility = if (barHeight <= 1) View.GONE else View.VISIBLE
+        binding.bottomActionBar.alpha = (1f - compactP * 1.4f).coerceIn(0f, 1f)
+        binding.bottomActionBar.visibility = if (barHeight <= 1 || immersiveP > 0.01f) View.GONE else View.VISIBLE
 
-        val seekPadTop = lerp(4f * density, 0f, currentCompactFraction).toInt()
+        val seekPadTop = lerp(4f * density, 0f, compactP).toInt()
         binding.seekSection.setPadding(
             binding.seekSection.paddingLeft,
             seekPadTop,
             binding.seekSection.paddingRight,
             0
         )
-        val transportPadTop = lerp(8f * density, 4f * density, currentCompactFraction).toInt()
-        val transportPadBottom = lerp(16f * density, 8f * density, currentCompactFraction).toInt()
+        val transportPadTop = lerp(8f * density, 4f * density, compactP).toInt()
+        val transportPadBottom = lerp(16f * density, 8f * density, compactP).toInt()
         binding.transportSection.setPadding(
             binding.transportSection.paddingLeft,
             transportPadTop,
             binding.transportSection.paddingRight,
             transportPadBottom
         )
-        val fabScale = lerp(1f, 0.84f, currentCompactFraction)
+        val fabScale = lerp(1f, 0.84f, compactP)
         binding.fabPlayPause.scaleX = fabScale
         binding.fabPlayPause.scaleY = fabScale
+
+        // Stage 2: Full lyrics immersion (1f -> 2f)
+        if (immersiveP <= 0.001f) {
+            if (binding.seekSection.height > 0) cachedSeekSectionHeight = binding.seekSection.height
+            if (binding.transportSection.height > 0) cachedTransportSectionHeight = binding.transportSection.height
+            if (binding.lyricQuickTools.height > 0) cachedQuickToolsHeight = binding.lyricQuickTools.height
+        }
+        val seekH = cachedSeekSectionHeight.takeIf { it > 0 } ?: (56f * density).toInt()
+        val transportH = cachedTransportSectionHeight.takeIf { it > 0 } ?: (80f * density).toInt()
+        val toolsH = cachedQuickToolsHeight.takeIf { it > 0 } ?: (48f * density).toInt()
+        val slideOffset = (seekH + transportH + toolsH) * immersiveP
+        val immersiveAlpha = (1f - immersiveP * 1.15f).coerceIn(0f, 1f)
+        val hideControls = immersiveP >= 0.99f
+
+        setNegativeBottomMargin(binding.seekSection, -(seekH * immersiveP).toInt())
+        binding.seekSection.translationY = slideOffset
+        binding.seekSection.alpha = immersiveAlpha
+        binding.seekSection.visibility = if (hideControls) View.INVISIBLE else View.VISIBLE
+
+        setNegativeBottomMargin(binding.transportSection, -(transportH * immersiveP).toInt())
+        binding.transportSection.translationY = slideOffset
+        binding.transportSection.alpha = immersiveAlpha
+        binding.transportSection.visibility = if (hideControls) View.INVISIBLE else View.VISIBLE
+
+        setNegativeBottomMargin(binding.lyricQuickTools, -(toolsH * immersiveP).toInt())
+        binding.lyricQuickTools.translationY = slideOffset
+        binding.lyricQuickTools.alpha = immersiveAlpha
+        binding.lyricQuickTools.visibility = if (hideControls) View.INVISIBLE else View.VISIBLE
+
+        binding.lyricsContainer.translationY = 0f
+    }
+
+    private fun setNegativeBottomMargin(view: View, bottomMarginPx: Int) {
+        val lp = view.layoutParams as? android.view.ViewGroup.MarginLayoutParams ?: return
+        if (lp.bottomMargin != bottomMarginPx) {
+            lp.bottomMargin = bottomMarginPx
+            view.layoutParams = lp
+        }
     }
 
     private data class TextAnchor(
@@ -1250,6 +1338,9 @@ class PlayerActivity : AppCompatActivity() {
 
         showingLyrics = targetLyricsMode
         clearManualLyricScroll()
+        if (!targetLyricsMode && currentCompactFraction > 0.01f) {
+            applyLyricsBottomMode(compact = false, immersive = false, animate = true)
+        }
 
         val tintRes = if (showingLyrics) R.color.cairn_secondary else R.color.cairn_text_secondary
         binding.btnToggleLyrics.imageTintList = CairnTheme.colorStateList(this, tintRes)
@@ -1429,7 +1520,7 @@ class PlayerActivity : AppCompatActivity() {
         val p = progress.coerceIn(0f, 1f)
         lyricsTransitionProgress = p
         val density = resources.displayMetrics.density
-        binding.playerTopBar.translationZ = if (p > 0f) 16f * density else 0f
+        binding.playerTopBar.translationZ = if (p > 0f) 8f * density else 0f
 
         val frame = HeroCoverTransitionMath.evaluateArcFrame(
             from = session.fromCoverRect,
@@ -1440,8 +1531,15 @@ class PlayerActivity : AppCompatActivity() {
             toRadiusPx = session.toRadiusPx,
             t = p
         )
-        val elevation = HeroCoverTransitionMath.exitElevation(session.fromElevationPx, 0f, p)
-        applyHeroFrame(frame, elevation, PLAYING_COVER_ELEVATION_DP * density)
+        val shadowProgress = HeroCoverTransitionMath.smoothstep(0f, 0.78f, p)
+        val elevation = lerp(session.fromElevationPx, 0f, shadowProgress)
+        val explicitShadowAlpha = ((1f - shadowProgress) * 255f + 0.5f).toInt().coerceIn(0, 255)
+        applyHeroFrame(
+            frame = frame,
+            elevationPx = elevation,
+            maxElevationPx = PLAYING_COVER_ELEVATION_DP * density,
+            shadowAlphaOverride = explicitShadowAlpha
+        )
         binding.heroTransitionAudioBadge.alpha = (1f - p * 2.3f).coerceIn(0f, 1f)
 
         applyTextMorphArc(binding.miniHeaderTitle, session.titleFrom, session.titleTo, p)
@@ -1508,10 +1606,13 @@ class PlayerActivity : AppCompatActivity() {
 
     private fun updateLyricsPaddingIfNeeded(rv: RecyclerView): Boolean {
         if (rv.height <= 0) return false
-        val halfPad = (rv.height / 2 - (28 * resources.displayMetrics.density).toInt())
-            .coerceAtLeast((48 * resources.displayMetrics.density).toInt())
-        if (rv.paddingTop != halfPad || rv.paddingBottom != halfPad) {
-            rv.setPadding(rv.paddingLeft, halfPad, rv.paddingRight, halfPad)
+        val itemHalfPx = (28 * resources.displayMetrics.density).toInt()
+        val minPadPx = (48 * resources.displayMetrics.density).toInt()
+        val anchorY = (rv.height * LYRIC_ANCHOR_RATIO).toInt()
+        val topPad = (anchorY - itemHalfPx).coerceAtLeast(minPadPx)
+        val bottomPad = (rv.height - anchorY - itemHalfPx).coerceAtLeast(minPadPx)
+        if (rv.paddingTop != topPad || rv.paddingBottom != bottomPad) {
+            rv.setPadding(rv.paddingLeft, topPad, rv.paddingRight, bottomPad)
             return true
         }
         return false
@@ -1558,10 +1659,10 @@ class PlayerActivity : AppCompatActivity() {
         updateLyricsPaddingIfNeeded(rv)
 
         val existingChild = lm.findViewByPosition(activeIndex)
+        val anchorY = (rv.height * LYRIC_ANCHOR_RATIO).toInt()
         if (existingChild != null && existingChild.height > 0) {
-            val rvCenter = rv.height / 2
             val childCenter = (existingChild.top + existingChild.bottom) / 2
-            val delta = childCenter - rvCenter
+            val delta = childCenter - anchorY
             if (abs(delta) > 1) {
                 rv.scrollBy(0, delta)
             }
@@ -1570,7 +1671,7 @@ class PlayerActivity : AppCompatActivity() {
         }
 
         val estimatedHalfItemH = (28 * resources.displayMetrics.density).toInt()
-        val approxOffset = (rv.height / 2 - rv.paddingTop - estimatedHalfItemH)
+        val approxOffset = (anchorY - rv.paddingTop - estimatedHalfItemH)
         lm.scrollToPositionWithOffset(activeIndex, approxOffset)
         pendingLyricCenterRecheckPos = activeIndex
 
@@ -1579,9 +1680,9 @@ class PlayerActivity : AppCompatActivity() {
             val targetPos = pendingLyricCenterRecheckPos
             if (targetPos != activeIndex) return@post
             val laidOut = lm.findViewByPosition(activeIndex) ?: return@post
-            val rvCenter = rv.height / 2
+            val laidAnchorY = (rv.height * LYRIC_ANCHOR_RATIO).toInt()
             val childCenter = (laidOut.top + laidOut.bottom) / 2
-            val delta = childCenter - rvCenter
+            val delta = childCenter - laidAnchorY
             if (abs(delta) > 1) {
                 rv.scrollBy(0, delta)
             }
@@ -1603,11 +1704,13 @@ class PlayerActivity : AppCompatActivity() {
         lyricsToggleSession = null
         lyricsToggleAnimator = null
         applyModeRestState(inLyricsMode)
-        applyBottomCompactState(compact = false, animate = false)
         if (inLyricsMode) {
             scheduleLyricsAutoCompact()
         } else {
             cancelLyricsAutoCompact()
+            if (currentCompactFraction > 0.01f) {
+                applyLyricsBottomMode(compact = false, immersive = false, animate = true)
+            }
         }
         if (inLyricsMode && !isUserScrollingLyrics) {
             binding.lyricsRecyclerView.post {
@@ -1768,6 +1871,7 @@ class PlayerActivity : AppCompatActivity() {
                 scope = lifecycleScope,
                 title = getString(R.string.title_queue),
                 tracks = queue,
+                showPlayAll = false,
                 onPlayAll = { _, index -> locator.playbackController.playQueueIndex(index) }
             )
         }
@@ -1869,25 +1973,62 @@ class PlayerActivity : AppCompatActivity() {
         }
         val matchedLocal = locator.repository.findMatchedLocalTrack(track)
         if (matchedLocal != null) {
-            CairnFeedback.show(this, "该歌曲已下载并配对本地曲库")
+            showUpgradeDownloadQualityDialog(track, matchedLocal)
             return
         }
+        startTrackDownload(track, locator.flavorCapabilities.onlineSourceEngine.getPreferredQuality())
+    }
+
+    private fun showUpgradeDownloadQualityDialog(onlineTrack: Track, matchedLocal: Track) {
+        val currentMarker = com.litho.cairn.data.local.CairnOnlineMarker.parseExtraJson(matchedLocal.extraJson)
+        val currentQuality = currentMarker?.quality.orEmpty()
+        val allQualities = listOf(
+            OnlineSourceEngine.QUALITY_LOW,
+            OnlineSourceEngine.QUALITY_STANDARD,
+            OnlineSourceEngine.QUALITY_HIGH,
+            OnlineSourceEngine.QUALITY_SUPER
+        )
+        val currentIndex = allQualities.indexOf(currentQuality)
+        val candidateQualities = if (currentIndex >= 0 && currentIndex < allQualities.lastIndex) {
+            allQualities.subList(currentIndex + 1, allQualities.size)
+        } else {
+            allQualities
+        }
+        val labels = candidateQualities.map { q ->
+            val label = TrackInfoDialog.qualityDisplayName(q)
+            if (q == currentQuality) "$label（当前）" else label
+        }.toTypedArray()
+
+        val title = if (currentIndex >= 0 && currentIndex < allQualities.lastIndex) {
+            "提升下载音质（当前：${TrackInfoDialog.qualityDisplayName(currentQuality)}）"
+        } else {
+            "已下载，选择音质重新下载"
+        }
+        CairnAlertDialogBuilder(this)
+            .setTitle(title)
+            .setItems(labels) { _, which ->
+                startTrackDownload(onlineTrack, candidateQualities[which], isUpgrade = true)
+            }
+            .setNegativeButton(R.string.action_cancel, null)
+            .show()
+    }
+
+    private fun startTrackDownload(track: Track, quality: String, isUpgrade: Boolean = false) {
         isDownloadingTrack = true
-        val quality = locator.flavorCapabilities.onlineSourceEngine.getPreferredQuality()
-        CairnFeedback.show(this, "开始下载「${track.title}」（${TrackInfoDialog.qualityDisplayName(quality)}）")
+        val prefix = if (isUpgrade) "开始升级音质" else "开始下载"
+        CairnFeedback.show(this, "$prefix「${track.title}」（${TrackInfoDialog.qualityDisplayName(quality)}）")
         lifecycleScope.launch {
             try {
                 val res = locator.flavorCapabilities.onlineSourceEngine.downloadTrack(track, quality)
                 res.onSuccess { result ->
-                    if (result.alreadyExists) {
-                        locator.repository.scanLocalLibrary()
-                        updateTimerOrDownloadButton(track, locator.playbackController.sleepTimerMinutesRemaining.value)
-                        CairnFeedback.show(this@PlayerActivity, "文件已存在于 Music/Cairn")
-                    } else {
-                        locator.repository.scanLocalLibrary()
-                        updateTimerOrDownloadButton(track, locator.playbackController.sleepTimerMinutesRemaining.value)
-                        CairnFeedback.show(this@PlayerActivity, "已保存至 Music/Cairn 并写入封面与在线配对备注")
+                    locator.repository.scanLocalLibrary()
+                    updateTimerOrDownloadButton(track, locator.playbackController.sleepTimerMinutesRemaining.value)
+                    val message = when {
+                        result.alreadyExists -> "该音质文件已存在于 Music/Cairn"
+                        isUpgrade -> "已升级至${TrackInfoDialog.qualityDisplayName(quality)}并保存至 Music/Cairn"
+                        else -> "已保存至 Music/Cairn 并写入封面与在线配对备注"
                     }
+                    CairnFeedback.show(this@PlayerActivity, message)
                 }.onFailure { err ->
                     CairnFeedback.show(this@PlayerActivity, err.message ?: "下载失败")
                 }
@@ -1928,7 +2069,7 @@ class PlayerActivity : AppCompatActivity() {
 
         // Interpolate scroll offset continuously between the current line and next line centers
         // so dragging the seek bar glides smoothly instead of stepping abruptly line-by-line.
-        val rvCenter = rv.height / 2f
+        val rvCenter = rv.height * LYRIC_ANCHOR_RATIO
         val curCenter = (currentView.top + currentView.bottom) / 2f
         val nextIndex = activeIndex + 1
         val targetCenter = if (nextIndex < lyrics.lines.size) {
@@ -1986,10 +2127,29 @@ class PlayerActivity : AppCompatActivity() {
         val track = locator.playbackController.state.value.currentTrack
         val sleepMinutes = locator.playbackController.sleepTimerMinutesRemaining.value
         val isOnlineTrack = track?.isOnline == true && locator.flavorCapabilities.isOnlineEnabled
+        val localMarker = if (track != null && track.isLocal && locator.flavorCapabilities.isOnlineEnabled) {
+            com.litho.cairn.data.local.CairnOnlineMarker.parseExtraJson(track.extraJson)
+        } else null
 
         val menu = TrackActionsHelper.createOverflowMenu(this, binding.btnMore)
         menu.addItem(R.string.action_add_to_playlist, enabled = track != null) {
             track?.let { TrackActionsHelper.showAddToPlaylistDialog(this, lifecycleScope, it) }
+        }
+        if (localMarker != null && track != null) {
+            val onlineProxy = Track(
+                id = Track.pluginTrackId(localMarker.platform, localMarker.sourceId),
+                sourceType = com.litho.cairn.data.model.TrackSourceType.PLUGIN,
+                pluginId = localMarker.platform,
+                sourceTrackId = localMarker.sourceId,
+                title = track.title,
+                artist = track.artist,
+                album = track.album,
+                durationMs = track.durationMs,
+                artworkUri = track.artworkUri
+            )
+            menu.addItem("提升下载音质") {
+                showUpgradeDownloadQualityDialog(onlineProxy, track)
+            }
         }
         if (isOnlineTrack) {
             menu.addItem(
@@ -3103,7 +3263,12 @@ class PlayerActivity : AppCompatActivity() {
         binding.heroTransitionCard.pivotY = h / 2f
     }
 
-    private fun applyHeroFrame(frame: HeroFrame, elevationPx: Float, maxElevationPx: Float) {
+    private fun applyHeroFrame(
+        frame: HeroFrame,
+        elevationPx: Float,
+        maxElevationPx: Float,
+        shadowAlphaOverride: Int? = null
+    ) {
         val card = binding.heroTransitionCard
         card.translationX = frame.translationX
         card.translationY = frame.translationY
@@ -3111,14 +3276,19 @@ class PlayerActivity : AppCompatActivity() {
         card.scaleY = frame.scaleY
         heroOutlineProvider.cornerRadiusPx = frame.unscaledCornerRadiusPx
         card.invalidateOutline()
-        applyHardwareShadow(card, elevationPx, maxElevationPx)
+        applyHardwareShadow(card, elevationPx, maxElevationPx, shadowAlphaOverride)
 
         activeHeroRect = frame.rect
         activeHeroVisualRadiusPx = frame.visualRadiusPx
         activeHeroElevationPx = elevationPx
     }
 
-    private fun applyHardwareShadow(view: View, elevationPx: Float, maxElevationPx: Float) {
+    private fun applyHardwareShadow(
+        view: View,
+        elevationPx: Float,
+        maxElevationPx: Float,
+        shadowAlphaOverride: Int? = null
+    ) {
         val clampedElevation = elevationPx.coerceAtLeast(0f)
         view.translationZ = 0f
         if (view is MaterialCardView) {
@@ -3127,7 +3297,8 @@ class PlayerActivity : AppCompatActivity() {
             view.elevation = clampedElevation
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            val alpha = HeroCoverTransitionMath.shadowAlpha(clampedElevation, maxElevationPx)
+            val alpha = shadowAlphaOverride?.coerceIn(0, 255)
+                ?: HeroCoverTransitionMath.shadowAlpha(clampedElevation, maxElevationPx)
             val shadowColor = alpha shl 24
             view.outlineAmbientShadowColor = shadowColor
             view.outlineSpotShadowColor = shadowColor
@@ -3302,6 +3473,8 @@ class PlayerActivity : AppCompatActivity() {
     companion object {
         private const val MANUAL_SCROLL_RESUME_DELAY_MS = 3500L
         private const val LYRICS_AUTO_COMPACT_DELAY_MS = 4000L
+        private const val LYRICS_AUTO_IMMERSIVE_DELAY_MS = 3500L
+        private const val LYRIC_ANCHOR_RATIO = 0.38f
         private const val LYRIC_TRANSITION_LEAD_MS = 240L
         private const val COVER_ARTWORK_SIZE_PX = 640
         private const val PLAYING_COVER_SCALE = 1.0f
