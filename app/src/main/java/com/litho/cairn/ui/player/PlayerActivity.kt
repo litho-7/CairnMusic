@@ -324,18 +324,15 @@ class PlayerActivity : AppCompatActivity() {
                 return
             }
             val state = locator.playbackController.state.value
-            val offsetMs = locator.playerPreferences.lyricOffsetMs.value
-            val effectivePos = (locator.playbackController.currentPositionExactMs() + offsetMs).coerceAtLeast(0L)
-            val activeLyrics = if (state.lyrics === lastRenderedLyrics || state.lyrics == lastRenderedLyrics) {
-                displayLyrics
-            } else {
-                state.lyrics.withInterludes()
-            }
-            syncLyricHighlight(activeLyrics, effectivePos, state.isPlaying)
-            if (state.isPlaying && activeLyrics.hasAnimatedContent) {
+            val activeLyrics = displayLyrics
+            val shouldContinue = state.isPlaying &&
+                activeLyrics.hasAnimatedContent &&
+                state.lyrics === lastRenderedLyrics
+            if (shouldContinue) {
+                val offsetMs = locator.playerPreferences.lyricOffsetMs.value
+                val effectivePos = (locator.playbackController.currentPositionExactMs() + offsetMs).coerceAtLeast(0L)
+                syncLyricHighlight(activeLyrics, effectivePos, state.isPlaying)
                 lyricsAdapter.updateVerbatimPosition(effectivePos, binding.lyricsRecyclerView)
-            }
-            if (state.isPlaying) {
                 binding.lyricsRecyclerView.postOnAnimation(this)
             } else {
                 isVerbatimFrameLoopRunning = false
@@ -2795,7 +2792,8 @@ class PlayerActivity : AppCompatActivity() {
         val shouldRun = lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) &&
             showingLyrics &&
             state.isPlaying &&
-            state.lyrics.isSynced
+            state.lyrics === lastRenderedLyrics &&
+            displayLyrics.hasAnimatedContent
         if (shouldRun && !isVerbatimFrameLoopRunning) {
             isVerbatimFrameLoopRunning = true
             binding.lyricsRecyclerView.postOnAnimation(verbatimFrameRunnable)

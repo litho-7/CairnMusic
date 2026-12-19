@@ -725,9 +725,9 @@ class LxRuntimePool(
         private const val HTTP_READ_TIMEOUT_MS = 6_000L
         private const val HTTP_WRITE_TIMEOUT_MS = 4_000L
         private const val HTTP_CALL_TIMEOUT_MS = 7_000L
-        private const val IDLE_TTL_MS = 120_000L
-        private const val REAP_CHECK_INTERVAL_MS = 30_000L
-        private const val MAX_WARM_SESSIONS = 3
+        private const val IDLE_TTL_MS = 45_000L
+        private const val REAP_CHECK_INTERVAL_MS = 15_000L
+        private const val MAX_WARM_SESSIONS = 1
         private const val MAX_HTTP_RESPONSE_BYTES = 2 * 1024 * 1024
         private val SUPPORTED_HTTP_METHODS = setOf("GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS")
     }

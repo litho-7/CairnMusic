@@ -59,11 +59,7 @@ class LyricsAdapter(
         val targetIndex = activeIndex
         if (targetIndex !in lines.indices) return
         val holder = recyclerView?.findViewHolderForAdapterPosition(targetIndex) as? LyricViewHolder
-        if (holder != null) {
-            holder.updateProgressOnly(positionMs)
-        } else if (recyclerView == null || (!recyclerView.isComputingLayout && !recyclerView.hasPendingAdapterUpdates())) {
-            notifyItemChanged(targetIndex, PAYLOAD_VERBATIM_PROGRESS)
-        }
+        holder?.updateProgressOnly(positionMs)
     }
 
     fun updateDisplayOptions(
@@ -98,10 +94,6 @@ class LyricsAdapter(
     }
 
     override fun onBindViewHolder(holder: LyricViewHolder, position: Int, payloads: MutableList<Any>) {
-        if (payloads.isNotEmpty() && payloads.all { it == PAYLOAD_VERBATIM_PROGRESS }) {
-            holder.updateProgressOnly(currentPositionMs)
-            return
-        }
         val animate = payloads.any { it == PAYLOAD_STATE }
         holder.bind(
             line = lines[position],
@@ -204,6 +196,5 @@ class LyricsAdapter(
 
     companion object {
         private const val PAYLOAD_STATE = "lyric_state"
-        private const val PAYLOAD_VERBATIM_PROGRESS = "lyric_verbatim_progress"
     }
 }

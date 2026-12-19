@@ -28,23 +28,37 @@ class OkHttpRemoteArtworkFetcher(
             return@withContext null
         }
         val cacheFile = File(cacheDir, sha256Short(url))
-        val bytes = if (cacheFile.isFile && cacheFile.length() > 0L) {
-            runCatching { cacheFile.readBytes() }.getOrNull()
-        } else {
-            val request = Request.Builder().url(url).get().build()
-            runCatching {
-                httpClient.newCall(request).execute().use { response ->
-                    if (!response.isSuccessful) return@use null
-                    val data = response.body?.bytes() ?: return@use null
-                    if (data.size in 1..MAX_IMAGE_BYTES) {
-                        runCatching { cacheFile.writeBytes(data) }
-                        data
-                    } else null
-                }
-            }.getOrNull()
-        } ?: return@withContext null
+        if (cacheFile.isFile && cacheFile.length() > 0L) {
+            return@withContext decodeDownsampledFile(cacheFile, targetSizePx)
+        }
+        val request = Request.Builder().url(url).get().build()
+        val bytes = runCatching {
+            httpClient.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) return@use null
+                val body = response.body ?: return@use null
+                val source = body.source()
+                if (source.request(MAX_IMAGE_BYTES + 1L)) return@use null
+                val buffer = source.buffer
+                if (buffer.size !in 1L..MAX_IMAGE_BYTES.toLong()) return@use null
+                val data = buffer.readByteArray()
+                runCatching { cacheFile.writeBytes(data) }
+                data
+            }
+        }.getOrNull() ?: return@withContext null
 
         decodeDownsampled(bytes, targetSizePx)
+    }
+
+    private fun decodeDownsampledFile(file: File, targetSizePx: Int): Bitmap? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.path, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+
+        val opts = BitmapFactory.Options().apply {
+            inSampleSize = ArtworkLoader.calculateInSampleSize(bounds.outWidth, bounds.outHeight, targetSizePx)
+            inPreferredConfig = Bitmap.Config.RGB_565
+        }
+        return BitmapFactory.decodeFile(file.path, opts)
     }
 
     private fun decodeDownsampled(bytes: ByteArray, targetSizePx: Int): Bitmap? {

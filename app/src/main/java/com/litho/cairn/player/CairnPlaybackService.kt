@@ -18,6 +18,7 @@ import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.datasource.TransferListener
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.audio.AudioSink
@@ -160,8 +161,20 @@ class CairnPlaybackService : MediaSessionService() {
             }
         }
 
+        val loadControl = DefaultLoadControl.Builder()
+            .setBufferDurationsMs(
+                AUDIO_MIN_BUFFER_MS,
+                AUDIO_MAX_BUFFER_MS,
+                AUDIO_BUFFER_FOR_PLAYBACK_MS,
+                AUDIO_BUFFER_FOR_REBUFFER_MS
+            )
+            .setTargetBufferBytes(AUDIO_TARGET_BUFFER_BYTES)
+            .setPrioritizeTimeOverSizeThresholds(false)
+            .build()
+
         val player = ExoPlayer.Builder(this, renderersFactory)
             .setMediaSourceFactory(DefaultMediaSourceFactory(mediaDataSourceFactory))
+            .setLoadControl(loadControl)
             .setAudioAttributes(audioAttributes, true)
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_LOCAL)
@@ -399,6 +412,11 @@ class CairnPlaybackService : MediaSessionService() {
     companion object {
         private const val TAG = "CairnPlaybackService"
         private const val RETRY_COOLDOWN_MS = 15_000L
+        private const val AUDIO_MIN_BUFFER_MS = 15_000
+        private const val AUDIO_MAX_BUFFER_MS = 25_000
+        private const val AUDIO_BUFFER_FOR_PLAYBACK_MS = 1_500
+        private const val AUDIO_BUFFER_FOR_REBUFFER_MS = 3_000
+        private const val AUDIO_TARGET_BUFFER_BYTES = 4 * 1024 * 1024
         private val EXPIRED_HTTP_CODES = setOf(401, 403, 404, 410)
     }
 

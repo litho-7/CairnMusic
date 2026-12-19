@@ -41,6 +41,7 @@ class VerbatimLyricTextView @JvmOverloads constructor(
     private var words: List<LyricWord> = emptyList()
     private var wordCharRanges: List<IntRange> = emptyList()
     private var currentPositionMs: Long = 0L
+    private var lastDrawnCharProgress: Float = -1f
     private var isCenteredGravity = false
 
     private val density = resources.displayMetrics.density
@@ -115,6 +116,7 @@ class VerbatimLyricTextView @JvmOverloads constructor(
         isLinePreview = isPreview
 
         updatePivot()
+        lastDrawnCharProgress = -1f
 
         if (animateTransition && (activeChanged || currentDisplayColor != targetColor || kotlin.math.abs(currentScale - targetScale) > 0.005f)) {
             startStateTransition(targetColor, targetScale)
@@ -132,14 +134,36 @@ class VerbatimLyricTextView @JvmOverloads constructor(
 
     fun updateVerbatimPosition(positionMs: Long) {
         if (currentPositionMs == positionMs) return
+        val prevPositionMs = currentPositionMs
         currentPositionMs = positionMs
-        if (isLineActive && words.isNotEmpty()) {
-            invalidate()
+        if (!isLineActive || words.isEmpty()) return
+
+        val firstStart = words.first().startMs
+        val lastEnd = words.last().endMs
+        if ((prevPositionMs <= firstStart && positionMs <= firstStart) ||
+            (prevPositionMs >= lastEnd && positionMs >= lastEnd)
+        ) {
+            return
         }
+
+        if (!isInterludeMode) {
+            val nextProgress = computeCharProgress(positionMs)
+            val totalLen = (text?.length ?: 0).toFloat()
+            val atBoundary = nextProgress <= 0f || nextProgress >= totalLen
+            if (!atBoundary &&
+                lastDrawnCharProgress >= 0f &&
+                kotlin.math.abs(nextProgress - lastDrawnCharProgress) < MIN_CHAR_PROGRESS_DELTA
+            ) {
+                return
+            }
+            if (lastDrawnCharProgress == nextProgress) return
+        }
+        invalidate()
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
+        lastDrawnCharProgress = -1f
         updatePivot()
     }
 
@@ -194,14 +218,26 @@ class VerbatimLyricTextView @JvmOverloads constructor(
         }
 
         val charProgress = computeCharProgress(currentPositionMs)
+        lastDrawnCharProgress = charProgress
         val padLeft = compoundPaddingLeft.toFloat()
         val padTop = extendedPaddingTop.toFloat()
+        val totalLen = (text?.length ?: 0).toFloat()
+
+        val prevBold = paint.isFakeBoldText
+        if (charProgress >= totalLen && totalLen > 0f) {
+            paint.isFakeBoldText = true
+            paint.color = currentDisplayColor
+            canvas.save()
+            canvas.translate(padLeft, padTop)
+            textLayout.draw(canvas)
+            canvas.restore()
+            paint.isFakeBoldText = prevBold
+            return
+        }
 
         // Base pass: un-sung portion in inactive gray color (regular weight)
-        val prevBold = paint.isFakeBoldText
         paint.isFakeBoldText = false
         paint.color = inactiveColor
-        paint.drawableState = drawableState
         canvas.save()
         canvas.translate(padLeft, padTop)
         textLayout.draw(canvas)
@@ -212,9 +248,12 @@ class VerbatimLyricTextView @JvmOverloads constructor(
             return
         }
 
-        // Foreground pass: sung portion clipped per visual line in active bold color
+        // Foreground pass: batch fully sung lines into one clip rect, clip only the active line horizontally
         paint.isFakeBoldText = true
         paint.color = currentDisplayColor
+        var completedTop = -1f
+        var completedBottom = -1f
+        var partialLineIdx = -1
         for (lineIdx in 0 until textLayout.lineCount) {
             val lineStart = textLayout.getLineStart(lineIdx)
             val lineEnd = textLayout.getLineEnd(lineIdx)
@@ -222,22 +261,39 @@ class VerbatimLyricTextView @JvmOverloads constructor(
 
             val lineTop = padTop + textLayout.getLineTop(lineIdx)
             val lineBottom = padTop + textLayout.getLineBottom(lineIdx)
-
-            val clipRight = if (charProgress >= lineEnd) {
-                width.toFloat()
+            if (charProgress >= lineEnd) {
+                if (completedTop < 0f) completedTop = lineTop
+                completedBottom = lineBottom
             } else {
-                val floorIdx = charProgress.toInt().coerceIn(lineStart, (lineEnd - 1).coerceAtLeast(lineStart))
-                val ceilIdx = (floorIdx + 1).coerceIn(lineStart, lineEnd)
-                val frac = (charProgress - floorIdx).coerceIn(0f, 1f)
-                val x0 = textLayout.getPrimaryHorizontal(floorIdx)
-                val x1 = if (ceilIdx > floorIdx && ceilIdx < lineEnd) {
-                    textLayout.getPrimaryHorizontal(ceilIdx)
-                } else {
-                    textLayout.getLineRight(lineIdx)
-                }
-                (padLeft + x0 + (x1 - x0) * frac).coerceIn(0f, width.toFloat())
+                partialLineIdx = lineIdx
+                break
             }
+        }
 
+        val viewWidth = width.toFloat()
+        if (completedTop >= 0f && completedBottom > completedTop && viewWidth > 0f) {
+            canvas.save()
+            canvas.clipRect(0f, completedTop, viewWidth, completedBottom)
+            canvas.translate(padLeft, padTop)
+            textLayout.draw(canvas)
+            canvas.restore()
+        }
+
+        if (partialLineIdx >= 0) {
+            val lineStart = textLayout.getLineStart(partialLineIdx)
+            val lineEnd = textLayout.getLineEnd(partialLineIdx)
+            val lineTop = padTop + textLayout.getLineTop(partialLineIdx)
+            val lineBottom = padTop + textLayout.getLineBottom(partialLineIdx)
+            val floorIdx = charProgress.toInt().coerceIn(lineStart, (lineEnd - 1).coerceAtLeast(lineStart))
+            val ceilIdx = (floorIdx + 1).coerceIn(lineStart, lineEnd)
+            val frac = (charProgress - floorIdx).coerceIn(0f, 1f)
+            val x0 = textLayout.getPrimaryHorizontal(floorIdx)
+            val x1 = if (ceilIdx > floorIdx && ceilIdx < lineEnd) {
+                textLayout.getPrimaryHorizontal(ceilIdx)
+            } else {
+                textLayout.getLineRight(partialLineIdx)
+            }
+            val clipRight = (padLeft + x0 + (x1 - x0) * frac).coerceIn(0f, viewWidth)
             if (clipRight > 0f) {
                 canvas.save()
                 canvas.clipRect(0f, lineTop, clipRight, lineBottom)
@@ -352,5 +408,6 @@ class VerbatimLyricTextView @JvmOverloads constructor(
         private const val INACTIVE_SCALE = 0.84f
         private const val INTERLUDE_DOT_COUNT = 3
         private const val INTERLUDE_MEASURE_TEXT = "•••"
+        private const val MIN_CHAR_PROGRESS_DELTA = 0.008f
     }
 }

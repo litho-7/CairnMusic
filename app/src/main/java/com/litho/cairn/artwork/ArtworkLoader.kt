@@ -23,8 +23,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * Ultra-lightweight album artwork loader tailored for <50MB background RAM:
- * - Hard-capped 6MB RGB_565 bitmap LruCache.
+ * Lightweight album artwork loader:
+ * - Hard-capped 4MB RGB_565 bitmap LruCache.
  * - Immediately evicts in-memory cache when UI hides via [clearMemoryCache].
  * - Zero reflection, zero network code in `store` flavor.
  */
@@ -128,11 +128,15 @@ class ArtworkLoader(
         }
 
         imageView.setTag(R.id.tag_artwork_key, cacheKey)
-        val previewCached = listOf(128, 160, 640)
-            .asSequence()
-            .filter { it != sizePx }
-            .mapNotNull { memoryCache.get("$key#$it") }
-            .firstOrNull { !it.isRecycled }
+        var previewCached: Bitmap? = null
+        for (candidateSize in PREVIEW_SIZES) {
+            if (candidateSize == sizePx) continue
+            val candidate = memoryCache.get("$key#$candidateSize")
+            if (candidate != null && !candidate.isRecycled) {
+                previewCached = candidate
+                break
+            }
+        }
         if (previewCached != null) {
             if ((imageView.drawable as? BitmapDrawable)?.bitmap !== previewCached) {
                 imageView.setImageBitmap(previewCached)
@@ -187,7 +191,9 @@ class ArtworkLoader(
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 runCatching {
                     context.contentResolver.loadThumbnail(uri, Size(targetSizePx, targetSizePx), null)
-                }.getOrNull()?.let { return it }
+                }.getOrNull()?.let { thumb ->
+                    return convertToRgb565IfOpaque(thumb)
+                }
             }
             decodeEmbeddedArtwork(uri, targetSizePx)?.let { return it }
         }
@@ -228,8 +234,18 @@ class ArtworkLoader(
         }
     }
 
+    private fun convertToRgb565IfOpaque(bitmap: Bitmap): Bitmap {
+        if (bitmap.isRecycled || bitmap.config != Bitmap.Config.ARGB_8888 || bitmap.hasAlpha()) {
+            return bitmap
+        }
+        val compact = bitmap.copy(Bitmap.Config.RGB_565, false) ?: return bitmap
+        bitmap.recycle()
+        return compact
+    }
+
     companion object {
-        private const val MAX_CACHE_BYTES = 6 * 1024 * 1024 // 6MB cap
+        private const val MAX_CACHE_BYTES = 4 * 1024 * 1024 // 4MB cap
+        private val PREVIEW_SIZES = intArrayOf(128, 160, 640)
 
         fun calculateInSampleSize(width: Int, height: Int, reqSize: Int): Int {
             var sampleSize = 1

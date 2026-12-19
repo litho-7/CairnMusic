@@ -9,6 +9,7 @@ import com.litho.cairn.plugin.NetworkUrlValidator
 import com.litho.cairn.plugin.OkHttpRemoteArtworkFetcher
 import com.litho.cairn.plugin.PluginManagerActivity
 import com.litho.cairn.ui.common.CairnMotion
+import okhttp3.ConnectionPool
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
 
@@ -20,6 +21,7 @@ import java.util.concurrent.TimeUnit
 object FlavorCapabilitiesProvider {
     fun create(context: Context, database: CairnDatabaseHelper): FlavorCapabilities {
         val httpClient = OkHttpClient.Builder()
+            .connectionPool(ConnectionPool(2, 60, TimeUnit.SECONDS))
             .dns(NetworkUrlValidator.createSafeDns())
             .addInterceptor(NetworkUrlValidator.createSafeInterceptor())
             .connectTimeout(10, TimeUnit.SECONDS)

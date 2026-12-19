@@ -5,6 +5,7 @@ import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.audio.TeeAudioProcessor
 import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.ln
@@ -55,8 +56,8 @@ class WaveformAudioSink(
         val totalFrames = remaining / frameSize
         if (totalFrames < WINDOW_SIZE) return
 
-        val slice = buffer.asReadOnlyBuffer().order(buffer.order())
-        val basePos = slice.position()
+        val isLittleEndian = buffer.order() == ByteOrder.LITTLE_ENDIAN
+        val basePos = buffer.position()
 
         // Slice each decoded PCM buffer into ~8.7ms segments so 120Hz UI Vsync gets continuous frames
         val sliceFrames = (sampleRateHz / TARGET_SLICE_HZ).coerceAtLeast(WINDOW_SIZE)
@@ -76,8 +77,8 @@ class WaveformAudioSink(
                 for (ch in 0 until channelCount) {
                     val samplePos = framePos + ch * bytesPerSample
                     mono += when (encoding) {
-                        C.ENCODING_PCM_16BIT -> slice.getShort(samplePos) / 32768f
-                        C.ENCODING_PCM_FLOAT -> slice.getFloat(samplePos).coerceIn(-1f, 1f)
+                        C.ENCODING_PCM_16BIT -> readPcm16(buffer, samplePos, isLittleEndian) / 32768f
+                        C.ENCODING_PCM_FLOAT -> readPcmFloat(buffer, samplePos, isLittleEndian).coerceIn(-1f, 1f)
                         else -> 0f
                     }
                 }
@@ -121,6 +122,29 @@ class WaveformAudioSink(
 
             offsetFrames += chunkFrames
         }
+    }
+
+    private fun readPcm16(buffer: ByteBuffer, pos: Int, littleEndian: Boolean): Short {
+        val b0 = buffer.get(pos).toInt() and 0xFF
+        val b1 = buffer.get(pos + 1).toInt() and 0xFF
+        return if (littleEndian) {
+            ((b1 shl 8) or b0).toShort()
+        } else {
+            ((b0 shl 8) or b1).toShort()
+        }
+    }
+
+    private fun readPcmFloat(buffer: ByteBuffer, pos: Int, littleEndian: Boolean): Float {
+        val b0 = buffer.get(pos).toInt() and 0xFF
+        val b1 = buffer.get(pos + 1).toInt() and 0xFF
+        val b2 = buffer.get(pos + 2).toInt() and 0xFF
+        val b3 = buffer.get(pos + 3).toInt() and 0xFF
+        val bits = if (littleEndian) {
+            b0 or (b1 shl 8) or (b2 shl 16) or (b3 shl 24)
+        } else {
+            (b0 shl 24) or (b1 shl 16) or (b2 shl 8) or b3
+        }
+        return Float.fromBits(bits)
     }
 
     private fun recomputeCoeffs(rateHz: Int) {
