@@ -9,8 +9,6 @@
 ![Media3](https://img.shields.io/badge/Media3-ExoPlayer-4285F4)
 ![License](https://img.shields.io/badge/License-GPL--3.0-blue)
 
-</div>
-
 Cairn 专注于流畅的本地听歌体验与克制的 Material Design 2 视觉秩序，同时通过 Gradle Product Flavors 提供**物理隔离**的纯本地商店版（`store`）与可扩展在线音源版（`full`）。
 
 ## 核心亮点
@@ -165,3 +163,7 @@ Cairn 专注于流畅的本地听歌体验与克制的 Material Design 2 视觉�
 - Cairn 仅作为本地音乐播放器框架与技术学习项目开源，**不内置、不提供、也不分发任何受版权保护的音频、歌词、第三方平台接口或音源脚本**。
 - 用户自行配置的元数据服务地址与外部插件脚本均由用户自行负责，请务必遵守相关服务条款、著作权法及所在地法律法规。
 - 本项目基于 [GNU General Public License v3.0 (GPL-3.0)](LICENSE) 开源。
+
+---
+
+<p align="center">Made with ❤️ Gemini</p>
