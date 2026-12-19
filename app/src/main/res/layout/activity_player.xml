@@ -629,11 +629,13 @@
             android:id="@+id/transportSection"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:clipChildren="false"
+            android:clipToPadding="false"
             android:gravity="center"
             android:orientation="horizontal"
             android:paddingHorizontal="16dp"
-            android:paddingTop="4dp"
-            android:paddingBottom="8dp">
+            android:paddingTop="8dp"
+            android:paddingBottom="16dp">
 
             <ImageButton
                 android:id="@+id/btnPlayMode"
@@ -663,6 +665,8 @@
                 android:src="@drawable/ic_play"
                 app:backgroundTint="@color/cairn_secondary"
                 app:elevation="6dp"
+                app:fabCustomSize="60dp"
+                app:maxImageSize="28dp"
                 app:tint="@color/cairn_on_secondary" />
 
             <ImageButton

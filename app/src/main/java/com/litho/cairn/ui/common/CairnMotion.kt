@@ -783,7 +783,12 @@ object CairnMotion {
         }
     }
 
-    fun smoothScrollToCenter(recyclerView: RecyclerView, position: Int) {
+    fun smoothScrollToCenter(
+        recyclerView: RecyclerView,
+        position: Int,
+        minDurationMs: Int = 240,
+        maxDurationMs: Int = 380
+    ) {
         val lm = recyclerView.layoutManager ?: return
         if (position < 0) return
         val scroller = object : LinearSmoothScroller(recyclerView.context) {
@@ -796,11 +801,11 @@ object CairnMotion {
             ): Int = (boxStart + (boxEnd - boxStart) / 2) - (viewStart + (viewEnd - viewStart) / 2)
 
             override fun calculateSpeedPerPixel(displayMetrics: android.util.DisplayMetrics): Float {
-                return 120f / displayMetrics.densityDpi
+                return (if (maxDurationMs <= 220) 75f else 120f) / displayMetrics.densityDpi
             }
 
             override fun calculateTimeForScrolling(dx: Int): Int {
-                return super.calculateTimeForScrolling(dx).coerceIn(180, 360)
+                return super.calculateTimeForScrolling(dx).coerceIn(minDurationMs, maxDurationMs)
             }
 
             override fun onTargetFound(
@@ -811,7 +816,7 @@ object CairnMotion {
                 val dy = calculateDyToMakeVisible(targetView, verticalSnapPreference)
                 val dx = calculateDxToMakeVisible(targetView, horizontalSnapPreference)
                 val distance = kotlin.math.hypot(dx.toDouble(), dy.toDouble()).toInt()
-                val time = calculateTimeForDeceleration(distance).coerceIn(240, 380)
+                val time = calculateTimeForDeceleration(distance).coerceIn(minDurationMs, maxDurationMs)
                 if (time > 0) {
                     action.update(-dx, -dy, time, standardInterpolator)
                 }
