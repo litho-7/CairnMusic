@@ -177,9 +177,9 @@
     <string name="settings_scan_add_keyword_hint">输入要排除的关键词（如 录音、CallRecord）</string>
     <string name="action_apply">应用</string>
     <string name="settings_config_export_title">导出配置</string>
-    <string name="settings_config_export_summary">将外观、播放页、歌词、扫描规则及音源插件/仓库导出为 ZIP 备份包</string>
+    <string name="settings_config_export_summary">导出设置、听歌数据、音源与仓库为 ZIP</string>
     <string name="settings_config_import_title">导入配置</string>
-    <string name="settings_config_import_summary">从 ZIP（或旧版 JSON）备份文件恢复应用设置与音源</string>
+    <string name="settings_config_import_summary">从 ZIP 备份恢复设置、歌单与音源</string>
     <string name="settings_config_export_success">已导出配置文件</string>
     <string name="settings_config_export_failed">导出配置失败：%1$s</string>
     <string name="settings_config_import_failed">导入配置失败：%1$s</string>
