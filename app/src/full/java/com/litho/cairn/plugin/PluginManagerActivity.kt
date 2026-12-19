@@ -4,9 +4,11 @@ import com.litho.cairn.theme.CairnAlertDialogBuilder
 import com.litho.cairn.theme.CairnBottomSheetDialog
 import com.litho.cairn.theme.cairnThemed
 
+import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.provider.OpenableColumns
+import android.text.InputType
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -85,6 +87,11 @@ class PluginManagerActivity : AppCompatActivity() {
         val engine = locator.flavorCapabilities.onlineSourceEngine
 
         binding.pluginToolbar.setNavigationOnClickListener { finish() }
+
+        updateMetadataEndpointSummary(engine)
+        binding.cardMetadataEndpoint.setOnClickListener {
+            CairnMotion.startSlidePage(this, Intent(this, MetadataServiceActivity::class.java))
+        }
 
         updateQualitySummary(engine.getPreferredQuality())
         binding.cardQualitySelector.setOnClickListener {
@@ -285,18 +292,21 @@ class PluginManagerActivity : AppCompatActivity() {
     ) {
         val density = resources.displayMetrics.density
         val hPad = (24 * density).toInt()
-        val topPad = (12 * density).toInt()
+        val topPad = (16 * density).toInt()
+        val bottomPad = (8 * density).toInt()
         val gap = (16 * density).toInt()
 
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(hPad, topPad, hPad, 0)
+            setPadding(hPad, topPad, hPad, bottomPad)
         }
         val (tilName, inputName) = TrackActionsHelper.createOutlinedTextField(this, "仓库名称（可选）")
         val (tilUrl, inputUrl) = TrackActionsHelper.createOutlinedTextField(
             this,
-            "汇总仓库 URL（JSON / GitHub / README.md）"
+            "汇总仓库 URL"
         )
+        tilUrl.placeholderText = "JSON / GitHub / README.md"
+        inputUrl.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
         container.addView(
             tilName,
             LinearLayout.LayoutParams(
@@ -351,8 +361,9 @@ class PluginManagerActivity : AppCompatActivity() {
     private fun showImportDirectUrlDialog(engine: OnlineSourceEngine) {
         val (container, input) = TrackActionsHelper.createOutlinedInputView(
             context = this,
-            hint = "输入 LX 2.0 音源 .js 直链（http/https）"
+            hint = "LX 2.0 音源 .js 直链"
         )
+        input.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
         CairnAlertDialogBuilder(this)
             .setTitle("从直链导入 .js 音源")
             .setView(container)
@@ -376,6 +387,23 @@ class PluginManagerActivity : AppCompatActivity() {
             }
             .setNegativeButton(R.string.action_cancel, null)
             .show()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (::locator.isInitialized) {
+            updateMetadataEndpointSummary(locator.flavorCapabilities.onlineSourceEngine)
+        }
+    }
+
+    private fun updateMetadataEndpointSummary(engine: OnlineSourceEngine) {
+        val services = (engine as? FullOnlineSourceEngine)?.getMetadataServices().orEmpty()
+        binding.textMetadataEndpointSummary.text = if (services.isEmpty()) {
+            "未配置（点击管理服务）"
+        } else {
+            val enabledCount = services.count { it.enabled }
+            "已启用 $enabledCount / 共 ${services.size} 个服务"
+        }
     }
 
     private fun showQualityPickerDialog(engine: OnlineSourceEngine) {

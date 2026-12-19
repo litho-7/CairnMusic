@@ -8,7 +8,6 @@ import com.litho.cairn.data.model.PluginPlaylist
 import com.litho.cairn.data.model.PluginSearchResult
 import com.litho.cairn.data.model.Track
 import com.litho.cairn.diagnostics.CairnLogger
-import com.litho.cairn.plugin.NetworkUrlValidator
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -16,24 +15,19 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
-import okhttp3.Request
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * Coordinates built-in native metadata providers (`wy`, `tx`, `kw`, extensible to `kg`/`mg`).
- * Provides platform-bound tracks, lyrics, charts, and playlist importing without needing any JS plugin.
+ * Coordinates metadata lookup via either a user-configured custom HTTP JSON endpoint
+ * or explicitly injected [PlatformMetadataProvider] instances.
  */
 class NativeMetadataHub(
-    private val providers: List<PlatformMetadataProvider>,
-    private val httpClient: OkHttpClient? = null
+    private val providers: List<PlatformMetadataProvider> = emptyList(),
+    private val customProvider: CustomMetadataProvider? = null
 ) {
-    constructor(httpClient: OkHttpClient) : this(
-        providers = listOf(
-            WyMetadataProvider(httpClient),
-            TxMetadataProvider(httpClient),
-            KwMetadataProvider(httpClient)
-        ),
-        httpClient = httpClient
+    constructor(httpClient: OkHttpClient, configsProvider: () -> List<MetadataServiceConfig>) : this(
+        providers = emptyList(),
+        customProvider = CustomMetadataProvider(httpClient, configsProvider)
     )
 
     private val providersByCode = providers.associateBy { it.platformCode }
@@ -62,6 +56,29 @@ class NativeMetadataHub(
         val query = keyword.trim()
         if (query.isEmpty()) return@withContext PluginSearchResult(emptyList())
 
+        val custom = customProvider
+        if (providers.isEmpty() && custom != null) {
+            if (!custom.isConfigured()) return@withContext PluginSearchResult(emptyList())
+            return@withContext try {
+                val tracks = custom.search(query, page = page, limit = DEFAULT_SEARCH_LIMIT, platform = platform)
+                PluginSearchResult(tracks = tracks)
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                CairnLogger.w(TAG, "Custom metadata search failed", t)
+                PluginSearchResult(
+                    tracks = emptyList(),
+                    errors = listOf(
+                        PluginError(
+                            sourceId = "custom",
+                            sourceName = "元数据服务",
+                            message = t.message?.take(120) ?: "搜索请求失败"
+                        )
+                    )
+                )
+            }
+        }
+
         val targetProviders = if (platform.isNullOrBlank()) {
             providers
         } else {
@@ -77,7 +94,7 @@ class NativeMetadataHub(
                     } catch (ce: CancellationException) {
                         throw ce
                     } catch (t: Throwable) {
-                        CairnLogger.w(TAG, "Native search failed for ${provider.platformCode}", t)
+                        CairnLogger.w(TAG, "Provider search failed for ${provider.platformCode}", t)
                         emptyList<Track>() to PluginError(
                             sourceId = provider.platformCode,
                             sourceName = provider.displayName,
@@ -97,10 +114,16 @@ class NativeMetadataHub(
 
     suspend fun getLyrics(track: Track): PluginLyricResult? = withContext(Dispatchers.IO) {
         val platform = MusicPlatform.normalizeCode(track.platformCode, track.extraJson)
-            ?: return@withContext null
-        val provider = providersByCode[platform] ?: return@withContext null
-        runCatching { provider.getLyrics(track) }
-            .onFailure { CairnLogger.w(TAG, "Native getLyrics failed for ${track.id}", it) }
+        val provider = platform?.let { providersByCode[it] }
+        if (provider != null) {
+            return@withContext runCatching { provider.getLyrics(track) }
+                .onFailure { CairnLogger.w(TAG, "Provider getLyrics failed for ${track.id}", it) }
+                .getOrNull()
+        }
+        val custom = customProvider ?: return@withContext null
+        if (!custom.isConfigured()) return@withContext null
+        runCatching { custom.getLyrics(track) }
+            .onFailure { CairnLogger.w(TAG, "Custom getLyrics failed for ${track.id}", it) }
             .getOrNull()
     }
 
@@ -110,14 +133,22 @@ class NativeMetadataHub(
             if (now < cached.expiresAtMs) return@withContext cached.charts
         }
 
-        val fetched = coroutineScope {
-            providers.map { provider ->
-                async {
-                    runCatching { provider.getCharts() }
-                        .onFailure { CairnLogger.w(TAG, "Native getCharts failed for ${provider.platformCode}", it) }
-                        .getOrDefault(emptyList())
-                }
-            }.awaitAll().flatten()
+        val fetched = if (providers.isNotEmpty()) {
+            coroutineScope {
+                providers.map { provider ->
+                    async {
+                        runCatching { provider.getCharts() }
+                            .onFailure { CairnLogger.w(TAG, "Provider getCharts failed for ${provider.platformCode}", it) }
+                            .getOrDefault(emptyList())
+                    }
+                }.awaitAll().flatten()
+            }
+        } else {
+            val custom = customProvider ?: return@withContext emptyList()
+            if (!custom.isConfigured()) return@withContext emptyList()
+            runCatching { custom.getCharts() }
+                .onFailure { CairnLogger.w(TAG, "Custom getCharts failed", it) }
+                .getOrDefault(emptyList())
         }
 
         if (fetched.isNotEmpty()) {
@@ -135,8 +166,12 @@ class NativeMetadataHub(
             chartDetailCache.remove(key)
         }
 
-        val provider = providersByCode[chart.platform.lowercase().trim()] ?: return@withContext emptyList()
-        val tracks = provider.getChartDetail(chart)
+        val provider = providersByCode[chart.platform.lowercase().trim()]
+        val tracks = when {
+            provider != null -> provider.getChartDetail(chart)
+            customProvider != null && customProvider.isConfigured() -> customProvider.getChartDetail(chart)
+            else -> emptyList()
+        }
         if (tracks.isNotEmpty()) {
             chartDetailCache[key] = CachedTracks(tracks = tracks, expiresAtMs = now + CHART_CACHE_TTL_MS)
         }
@@ -148,64 +183,28 @@ class NativeMetadataHub(
             val input = urlOrId.trim()
             if (input.isEmpty()) return@withContext null
 
-            if (!platform.isNullOrBlank()) {
-                val p = providersByCode[platform.lowercase().trim()] ?: return@withContext null
-                val matchedId = p.matchPlaylistUrl(input) ?: input.takeIf { it.all(Char::isDigit) }
-                return@withContext matchedId?.let { runCatching { p.importPlaylist(it) }.getOrNull() }
-            }
-
-            // 1. Match explicit platform URL or prefix (`wy:123`, `tx:123`, `kw:123`)
-            for (provider in providers) {
-                val matchedId = provider.matchPlaylistUrl(input)
-                if (matchedId != null) {
-                    val imported = runCatching { provider.importPlaylist(matchedId) }.getOrNull()
-                    if (imported != null) return@withContext imported
+            if (providers.isNotEmpty()) {
+                if (!platform.isNullOrBlank()) {
+                    val p = providersByCode[platform.lowercase().trim()] ?: return@withContext null
+                    val matchedId = p.matchPlaylistUrl(input) ?: input.takeIf { it.all(Char::isDigit) }
+                    return@withContext matchedId?.let { runCatching { p.importPlaylist(it) }.getOrNull() }
                 }
-            }
-
-            // 2. Follow short-link redirects (e.g. `http://163cn.tv/xxxx` from NetEase share text)
-            val embeddedUrl = URL_REGEX.find(input)?.value
-            if (embeddedUrl != null) {
-                val resolvedUrl = resolveRedirectUrl(embeddedUrl)
-                if (resolvedUrl != null && resolvedUrl != embeddedUrl) {
-                    for (provider in providers) {
-                        val matchedId = provider.matchPlaylistUrl(resolvedUrl)
-                        if (matchedId != null) {
-                            val imported = runCatching { provider.importPlaylist(matchedId) }.getOrNull()
-                            if (imported != null) return@withContext imported
-                        }
-                    }
-                }
-            }
-
-            // 3. Fallback for bare numeric ID: try providers in order
-            if (input.all(Char::isDigit)) {
                 for (provider in providers) {
-                    val imported = runCatching { provider.importPlaylist(input) }.getOrNull()
-                    if (imported != null && imported.tracks.isNotEmpty()) {
-                        return@withContext imported
+                    val matchedId = provider.matchPlaylistUrl(input)
+                    if (matchedId != null) {
+                        val imported = runCatching { provider.importPlaylist(matchedId) }.getOrNull()
+                        if (imported != null) return@withContext imported
                     }
                 }
+                return@withContext null
             }
-            null
-        }
 
-    private fun resolveRedirectUrl(rawUrl: String): String? {
-        val client = httpClient ?: return null
-        if (NetworkUrlValidator.validateUrl(rawUrl) !is NetworkUrlValidator.ValidationResult.Allowed) {
-            return null
+            val custom = customProvider ?: return@withContext null
+            if (!custom.isConfigured()) return@withContext null
+            runCatching { custom.importPlaylist(input, platform) }
+                .onFailure { CairnLogger.w(TAG, "Custom importPlaylist failed", it) }
+                .getOrNull()
         }
-        val req = Request.Builder()
-            .url(rawUrl)
-            .header("User-Agent", "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 CairnMusic/1.0")
-            .get()
-            .build()
-        return runCatching {
-            client.newCall(req).execute().use { response ->
-                response.request.url.toString()
-            }
-        }.getOrNull()
-    }
 
     fun clearCaches() {
         chartListCache = null
@@ -228,6 +227,5 @@ class NativeMetadataHub(
         private const val TAG = "CairnMetadataHub"
         private const val DEFAULT_SEARCH_LIMIT = 20
         private const val CHART_CACHE_TTL_MS = 10 * 60 * 1000L
-        private val URL_REGEX = Regex("""https?://[^\s"'<>]+""")
     }
 }

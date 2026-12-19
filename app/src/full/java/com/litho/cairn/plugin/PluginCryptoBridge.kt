@@ -105,7 +105,7 @@ object PluginCryptoBridge {
 
     /**
      * Encrypts hex payload with an X.509 RSA public key (PEM or raw Base64).
-     * Supported [padding]: `NoPadding` (for raw textbook/weapi RSA), `PKCS1Padding`, `OAEP`.
+     * Supported [padding]: `NoPadding` (for raw textbook RSA), `PKCS1Padding`, `OAEP`.
      */
     fun rsaEncryptHex(
         dataHex: String,

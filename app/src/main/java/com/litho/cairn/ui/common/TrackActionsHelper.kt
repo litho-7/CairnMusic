@@ -7,7 +7,6 @@ import com.litho.cairn.theme.cairnThemed
 import android.content.Context
 import android.content.Intent
 import android.graphics.Rect
-import android.view.ContextThemeWrapper
 import android.view.LayoutInflater
 import android.view.View
 import android.widget.FrameLayout
@@ -55,9 +54,10 @@ object TrackActionsHelper {
     ): Pair<View, TextInputEditText> {
         val density = context.resources.displayMetrics.density
         val hPad = (24 * density).toInt()
-        val topPad = (12 * density).toInt()
+        val topPad = (16 * density).toInt()
+        val bottomPad = (8 * density).toInt()
         val container = FrameLayout(context).apply {
-            setPadding(hPad, topPad, hPad, 0)
+            setPadding(hPad, topPad, hPad, bottomPad)
         }
         val (til, editText) = createOutlinedTextField(context, hint, initialText)
         container.addView(
@@ -75,13 +75,12 @@ object TrackActionsHelper {
         hint: CharSequence,
         initialText: CharSequence? = null
     ): Pair<TextInputLayout, TextInputEditText> {
-        val themed = ContextThemeWrapper(
+        val til = TextInputLayout(
             context,
-            com.google.android.material.R.style.Widget_MaterialComponents_TextInputLayout_OutlinedBox
-        )
-        val til = TextInputLayout(themed).apply {
+            null,
+            com.google.android.material.R.attr.textInputOutlinedStyle
+        ).apply {
             this.hint = hint
-            boxBackgroundMode = TextInputLayout.BOX_BACKGROUND_OUTLINE
         }
         val editText = TextInputEditText(til.context).apply {
             isSingleLine = true

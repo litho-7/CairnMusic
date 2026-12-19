@@ -57,4 +57,24 @@ Cairn 通过 Gradle Product Flavors 提供两个物理隔离的构建版本（�
 - [x] Media3 播放核心（`ResolvingDataSource` 动态解析在线直链）与前台播放服务
 - [x] MD2 主界面重构（主页 / 曲库 / 我的三 Tab、独立搜索页、有界水波纹与状态着色修复）
 - [x] 外挂 `.lrc` / 内嵌标签（ID3v2 USLT & FLAC Vorbis）歌词解析与状态栏歌词（Flyme 协议）
-- [x] `full` 版 QuickJS 轻量插件引擎、插件管理与聚合搜索接入
+- [x] `full` 版 QuickJS 轻量插件引擎、插件管理与自定义元数据服务接入
+
+## 自定义元数据服务接口（`full` 版可选）
+
+`full` 版不内置任何第三方音乐平台接口、密钥、Cookie 或热门榜单。如需使用在线搜索、歌词、榜单或歌单导入，可在「在线音源 -> 自定义元数据服务」中填写你自行部署或合法授权的服务 Base URL（默认留空）：
+
+| 接口 | 方法 | 说明与返回格式 |
+| --- | --- | --- |
+| `/search?q={keyword}&page={page}&limit={limit}[&platform={platform}]` | `GET` | 返回 `{ "tracks": [TrackItem] }` 或 `[TrackItem]` |
+| `/lyrics?platform={platform}&id={id}` | `GET` | 返回 `{ "lrc": "...", "tlyric": "...", "verbatim": "..." }` |
+| `/charts` | `GET` | 返回 `{ "charts": [{ "id", "title", "platform", "description" }] }` |
+| `/charts/{chartId}[?platform={platform}]` | `GET` | 返回 `{ "tracks": [TrackItem] }` |
+| `/playlist?url={urlOrId}[&platform={platform}]` | `GET` | 返回 `{ "id", "name", "platform", "tracks": [TrackItem] }` |
+
+`TrackItem` 字段示例：`{ "id": "track_1", "platform": "demo", "title": "...", "artist": "...", "album": "...", "durationMs": 215000, "artworkUrl": "https://..." }`。
+
+## 免责声明与许可
+
+- Cairn 仅作为本地音乐播放器框架与技术学习项目开源，**不内置、不提供、也不分发任何受版权保护的音频、歌词、第三方平台接口或音源脚本**。
+- 用户自行配置的元数据服务地址与外部插件脚本均由用户自行负责，请务必遵守相关服务条款、著作权法及所在地法律法规。
+- 本项目基于 [GNU General Public License v3.0 (GPL-3.0)](LICENSE) 开源。

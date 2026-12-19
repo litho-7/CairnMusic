@@ -34,7 +34,7 @@ data class RemoteSourceHubCatalog(
 /**
  * Pure-Kotlin parser for LX source aggregator repositories:
  * - JSON manifests (`{ sources / plugins / data / list: [...] }` or root `[...]`)
- * - Markdown / README source indexes (e.g. `pdone/lx-music-source`, `lxmusic-source-all`)
+ * - Markdown / README source indexes
  * - GitHub repository URLs automatically expanded to raw `README.md` candidates
  */
 object SourceHubParser {

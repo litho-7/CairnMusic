@@ -24,6 +24,8 @@ import com.litho.cairn.flavor.PluginExecutionException
 import com.litho.cairn.plugin.lx.LxProtocolParser
 import com.litho.cairn.plugin.lx.LxRequestTimeoutException
 import com.litho.cairn.plugin.lx.LxRuntimePool
+import com.litho.cairn.plugin.metadata.CustomMetadataProvider
+import com.litho.cairn.plugin.metadata.MetadataServiceConfig
 import com.litho.cairn.plugin.metadata.NativeMetadataHub
 import com.litho.cairn.ui.me.MeFragment
 import kotlinx.coroutines.CancellationException
@@ -44,12 +46,7 @@ import java.io.File
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 
-/**
- * `full` flavor online engine combining:
- * - Native Kotlin + OkHttp metadata providers (`wy`, `tx`, `kw`) for search, lyrics, charts, and playlist import.
- * - Minimal QuickJS LX Music 2.0 runtime pool (`globalThis.lx`) with session reuse and priority fallback
- *   for resolving playable stream URLs (plus optional lyric fallback).
- */
+/** `full` flavor engine pairing a user-configured metadata endpoint with the QuickJS LX 2.0 pool. */
 class FullOnlineSourceEngine(
     context: Context,
     private val database: CairnDatabaseHelper,
@@ -60,7 +57,7 @@ class FullOnlineSourceEngine(
     private val prefs = appContext.getSharedPreferences(MeFragment.PREFS_NAME, Context.MODE_PRIVATE)
     private val sourceDir = File(appContext.filesDir, "lx_sources").apply { mkdirs() }
 
-    private val metadataHub = NativeMetadataHub(httpClient)
+    private val metadataHub = NativeMetadataHub(httpClient) { getMetadataServices() }
     private val runtimePool = LxRuntimePool(httpClient)
     private val streamCache = StreamUrlCache()
     private val engineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -400,6 +397,75 @@ class FullOnlineSourceEngine(
     override suspend fun importPlaylist(urlOrId: String, platform: String?): PluginPlaylist? =
         metadataHub.importPlaylist(urlOrId, platform)
 
+    fun getMetadataServices(): List<MetadataServiceConfig> {
+        val raw = prefs.getString(KEY_METADATA_SERVICES, null)
+        if (!raw.isNullOrBlank()) {
+            return CustomMetadataProvider.parseConfigs(raw)
+        }
+        val legacyUrl = prefs.getString(KEY_METADATA_BASE_URL, "").orEmpty().trim()
+        val normalized = CustomMetadataProvider.normalizeEndpointUrl(legacyUrl) ?: return emptyList()
+        val migrated = listOf(
+            MetadataServiceConfig(
+                id = "legacy",
+                name = CustomMetadataProvider.defaultNameFromUrl(normalized),
+                provider = "custom",
+                baseUrl = normalized,
+                enabled = true
+            )
+        )
+        saveMetadataServices(migrated)
+        return migrated
+    }
+
+    fun saveMetadataServices(services: List<MetadataServiceConfig>) {
+        prefs.edit()
+            .putString(KEY_METADATA_SERVICES, CustomMetadataProvider.serializeConfigs(services))
+            .remove(KEY_METADATA_BASE_URL)
+            .apply()
+        metadataHub.clearCaches()
+    }
+
+    fun upsertMetadataService(
+        existingId: String?,
+        name: String,
+        provider: String,
+        rawUrl: String
+    ): Result<MetadataServiceConfig> {
+        val normalized = CustomMetadataProvider.normalizeEndpointUrl(rawUrl)
+            ?: return Result.failure(IllegalArgumentException("请输入以 http:// 或 https:// 开头的合法地址"))
+        if (NetworkUrlValidator.validateUrl(normalized) !is NetworkUrlValidator.ValidationResult.Allowed) {
+            return Result.failure(IllegalArgumentException("地址被安全策略拦截，请输入公网 http/https 地址"))
+        }
+        val cleanName = name.trim().ifEmpty { CustomMetadataProvider.defaultNameFromUrl(normalized) }
+        val cleanProvider = provider.trim().ifEmpty { "custom" }
+        val current = getMetadataServices().toMutableList()
+        val index = existingId?.let { id -> current.indexOfFirst { it.id == id } } ?: -1
+        val saved = if (index >= 0) {
+            current[index].copy(name = cleanName, provider = cleanProvider, baseUrl = normalized).also {
+                current[index] = it
+            }
+        } else {
+            MetadataServiceConfig(
+                name = cleanName,
+                provider = cleanProvider,
+                baseUrl = normalized,
+                enabled = true
+            ).also { current.add(it) }
+        }
+        saveMetadataServices(current)
+        return Result.success(saved)
+    }
+
+    fun setMetadataServiceEnabled(id: String, enabled: Boolean) {
+        val updated = getMetadataServices().map { if (it.id == id) it.copy(enabled = enabled) else it }
+        saveMetadataServices(updated)
+    }
+
+    fun deleteMetadataService(id: String) {
+        val updated = getMetadataServices().filterNot { it.id == id }
+        saveMetadataServices(updated)
+    }
+
     override fun getPreferredQuality(): String {
         return prefs.getString(KEY_PREFERRED_QUALITY, OnlineSourceEngine.QUALITY_STANDARD)
             ?.takeIf { it in VALID_QUALITIES }
@@ -656,6 +722,8 @@ class FullOnlineSourceEngine(
         private const val LYRIC_CACHE_TTL_MS = 7L * 24 * 60 * 60 * 1000L
         private const val MAX_SCRIPT_BYTES = 2 * 1024 * 1024L
         private const val KEY_PREFERRED_QUALITY = "preferred_online_quality"
+        private const val KEY_METADATA_BASE_URL = "custom_metadata_base_url"
+        private const val KEY_METADATA_SERVICES = "custom_metadata_services_json"
         private val VALID_QUALITIES = setOf(
             OnlineSourceEngine.QUALITY_LOW,
             OnlineSourceEngine.QUALITY_STANDARD,

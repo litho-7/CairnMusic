@@ -64,7 +64,7 @@ class PluginCryptoBridgeTest {
         val unpadded = rawDecrypted.dropWhile { it.toInt() == 0 }.toByteArray()
         assertEquals(plainHex, PluginCryptoBridge.bytesToHex(unpadded))
 
-        // Short input left-zero-padding verification (required by LX Music 2.0 rsaEncrypt / NetEase weapi)
+        // Short input left-zero-padding verification for raw textbook RSA
         val shortPlainHex = PluginCryptoBridge.bytesToHex("lx2".toByteArray(Charsets.UTF_8))
         val lxCipherHex = PluginCryptoBridge.rsaEncryptHex(shortPlainHex, pem, "NoPadding")
         assertEquals(256, lxCipherHex.length) // 1024-bit RSA block = 128 bytes = 256 hex chars

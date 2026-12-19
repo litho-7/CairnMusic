@@ -52,10 +52,10 @@ class LrcParserTest {
     @Test
     fun parseInlineSameTimestampBilingualLrcMergesTranslation() {
         val inlineBilingual = """
-            [00:18.19]Wanna be in it forever girl
-            [00:18.19]愿永困在此刻
-            [00:30.08]I want you bad
-            [00:30.08]心昭然无须隐
+            [00:18.19]Sample first lyric line
+            [00:18.19]第一句示例歌词
+            [00:30.08]Sample second lyric line
+            [00:30.08]第二句示例歌词
         """.trimIndent()
 
         val parsed = LrcParser.parse(inlineBilingual)
@@ -63,12 +63,12 @@ class LrcParserTest {
         assertEquals(2, parsed.lines.size)
 
         assertEquals(18190L, parsed.lines[0].timestampMs)
-        assertEquals("Wanna be in it forever girl", parsed.lines[0].text)
-        assertEquals("愿永困在此刻", parsed.lines[0].translation)
+        assertEquals("Sample first lyric line", parsed.lines[0].text)
+        assertEquals("第一句示例歌词", parsed.lines[0].translation)
 
         assertEquals(30080L, parsed.lines[1].timestampMs)
-        assertEquals("I want you bad", parsed.lines[1].text)
-        assertEquals("心昭然无须隐", parsed.lines[1].translation)
+        assertEquals("Sample second lyric line", parsed.lines[1].text)
+        assertEquals("第二句示例歌词", parsed.lines[1].translation)
 
         assertEquals(1, parsed.findActiveIndex(30080L))
     }
@@ -76,13 +76,13 @@ class LrcParserTest {
     @Test
     fun sameTimestampSingerLabelWithSeparateTranslationPreservesLabelThenLyricAndTranslation() {
         val mainLrc = """
-            [00:23.10](The Kid LAROI)
-            [00:23.10]I get drunk, wake up, I'm wasted still
-            [00:26.50]I realize the time that I wasted here
+            [00:23.10](Singer A)
+            [00:23.10]Morning light across the silent hill
+            [00:26.50]Walking down the quiet road ahead
         """.trimIndent()
         val transLrc = """
-            [00:23.10]我买醉 醒来依然烂醉如泥
-            [00:26.50]才意识到我在这里荒废的光阴
+            [00:23.10]晨光洒过安静的山丘
+            [00:26.50]沿着宁静的小路向前走
         """.trimIndent()
 
         val parsed = LrcParser.parse(mainLrc, transLrc)
@@ -90,14 +90,14 @@ class LrcParserTest {
         assertEquals(2, parsed.lines.size)
 
         assertEquals(23100L, parsed.lines[0].timestampMs)
-        assertEquals("(The Kid LAROI)", parsed.lines[0].speaker)
-        assertEquals("I get drunk, wake up, I'm wasted still", parsed.lines[0].text)
-        assertEquals("我买醉 醒来依然烂醉如泥", parsed.lines[0].translation)
+        assertEquals("(Singer A)", parsed.lines[0].speaker)
+        assertEquals("Morning light across the silent hill", parsed.lines[0].text)
+        assertEquals("晨光洒过安静的山丘", parsed.lines[0].translation)
 
         assertEquals(26500L, parsed.lines[1].timestampMs)
         assertNull(parsed.lines[1].speaker)
-        assertEquals("I realize the time that I wasted here", parsed.lines[1].text)
-        assertEquals("才意识到我在这里荒废的光阴", parsed.lines[1].translation)
+        assertEquals("Walking down the quiet road ahead", parsed.lines[1].text)
+        assertEquals("沿着宁静的小路向前走", parsed.lines[1].translation)
 
         assertEquals(0, parsed.findActiveIndex(23100L))
         assertEquals(0, parsed.findActiveIndexWithLead(22900L, 240L))
@@ -106,47 +106,47 @@ class LrcParserTest {
     @Test
     fun sameTimestampSingerLabelWithRepeatedLabelOrSlashPlaceholderInTranslation() {
         val mainLrc = """
-            [00:23.10](The Kid LAROI)
-            [00:23.10]I get drunk, wake up, I'm wasted still
-            [00:30.00]Justin Bieber:
-            [00:30.00]I do the same thing I told you that I never would
+            [00:23.10](Singer A)
+            [00:23.10]Morning light across the silent hill
+            [00:30.00]Singer B:
+            [00:30.00]Paper clouds are drifting through the sky
         """.trimIndent()
         val transLrc = """
-            [00:23.10](The Kid LAROI)
-            [00:23.10]我买醉 醒来依然烂醉如泥
+            [00:23.10](Singer A)
+            [00:23.10]晨光洒过安静的山丘
             [00:30.00]//
-            [00:30.00]我又重蹈覆辙 做着发誓不再做的事
+            [00:30.00]纸做的云朵缓缓飘过天空
         """.trimIndent()
 
         val parsed = LrcParser.parse(mainLrc, transLrc)
         assertEquals(2, parsed.lines.size)
 
-        assertEquals("(The Kid LAROI)", parsed.lines[0].speaker)
-        assertEquals("I get drunk, wake up, I'm wasted still", parsed.lines[0].text)
-        assertEquals("我买醉 醒来依然烂醉如泥", parsed.lines[0].translation)
+        assertEquals("(Singer A)", parsed.lines[0].speaker)
+        assertEquals("Morning light across the silent hill", parsed.lines[0].text)
+        assertEquals("晨光洒过安静的山丘", parsed.lines[0].translation)
 
-        assertEquals("Justin Bieber:", parsed.lines[1].speaker)
-        assertEquals("I do the same thing I told you that I never would", parsed.lines[1].text)
-        assertEquals("我又重蹈覆辙 做着发誓不再做的事", parsed.lines[1].translation)
+        assertEquals("Singer B:", parsed.lines[1].speaker)
+        assertEquals("Paper clouds are drifting through the sky", parsed.lines[1].text)
+        assertEquals("纸做的云朵缓缓飘过天空", parsed.lines[1].translation)
     }
 
     @Test
     fun nearTimestampSingerLabelGivesPriorityToActualLyricLine() {
         val mainLrc = """
-            [00:23.00](The Kid LAROI)
-            [00:23.25]I get drunk, wake up, I'm wasted still
+            [00:23.00](Singer A)
+            [00:23.25]Morning light across the silent hill
         """.trimIndent()
         val transLrc = """
-            [00:23.00]我买醉 醒来依然烂醉如泥
+            [00:23.00]晨光洒过安静的山丘
         """.trimIndent()
 
         val parsed = LrcParser.parse(mainLrc, transLrc)
         assertEquals(1, parsed.lines.size)
 
         assertEquals(23250L, parsed.lines[0].timestampMs)
-        assertEquals("(The Kid LAROI)", parsed.lines[0].speaker)
-        assertEquals("I get drunk, wake up, I'm wasted still", parsed.lines[0].text)
-        assertEquals("我买醉 醒来依然烂醉如泥", parsed.lines[0].translation)
+        assertEquals("(Singer A)", parsed.lines[0].speaker)
+        assertEquals("Morning light across the silent hill", parsed.lines[0].text)
+        assertEquals("晨光洒过安静的山丘", parsed.lines[0].translation)
     }
 
     @Test
@@ -154,9 +154,9 @@ class LrcParserTest {
         val inlineThreeLines = """
             [00:01.00]作词 : A
             [00:01.00]作曲 : B
-            [00:23.10](The Kid LAROI)
-            [00:23.10]I get drunk, wake up, I'm wasted still
-            [00:23.10]我买醉 醒来依然烂醉如泥
+            [00:23.10](Singer A)
+            [00:23.10]Morning light across the silent hill
+            [00:23.10]晨光洒过安静的山丘
         """.trimIndent()
         val parsedThree = LrcParser.parse(inlineThreeLines)
         assertEquals(3, parsedThree.lines.size)
@@ -166,15 +166,15 @@ class LrcParserTest {
         assertNull(parsedThree.lines[1].speaker)
         assertEquals("作曲 : B", parsedThree.lines[1].text)
         assertNull(parsedThree.lines[1].translation)
-        assertEquals("(The Kid LAROI)", parsedThree.lines[2].speaker)
-        assertEquals("I get drunk, wake up, I'm wasted still", parsedThree.lines[2].text)
-        assertEquals("我买醉 醒来依然烂醉如泥", parsedThree.lines[2].translation)
+        assertEquals("(Singer A)", parsedThree.lines[2].speaker)
+        assertEquals("Morning light across the silent hill", parsedThree.lines[2].text)
+        assertEquals("晨光洒过安静的山丘", parsedThree.lines[2].translation)
 
         val inlineTwoLines = """
-            [00:23.10](The Kid LAROI)
-            [00:23.10]I get drunk, wake up, I'm wasted still
-            [00:35.00]Justin Bieber：
-            [00:35.00]I told you that I'd change
+            [00:23.10](Singer A)
+            [00:23.10]Morning light across the silent hill
+            [00:35.00]Singer B：
+            [00:35.00]Keep the lantern burning in the rain
             [00:40.00]（男）
             [00:40.00]夜晚的风吹过
             [00:45.00][Verse 1]
@@ -182,12 +182,12 @@ class LrcParserTest {
         """.trimIndent()
         val parsedTwo = LrcParser.parse(inlineTwoLines)
         assertEquals(4, parsedTwo.lines.size)
-        assertEquals("(The Kid LAROI)", parsedTwo.lines[0].speaker)
-        assertEquals("I get drunk, wake up, I'm wasted still", parsedTwo.lines[0].text)
+        assertEquals("(Singer A)", parsedTwo.lines[0].speaker)
+        assertEquals("Morning light across the silent hill", parsedTwo.lines[0].text)
         assertNull(parsedTwo.lines[0].translation)
 
-        assertEquals("Justin Bieber：", parsedTwo.lines[1].speaker)
-        assertEquals("I told you that I'd change", parsedTwo.lines[1].text)
+        assertEquals("Singer B：", parsedTwo.lines[1].speaker)
+        assertEquals("Keep the lantern burning in the rain", parsedTwo.lines[1].text)
         assertNull(parsedTwo.lines[1].translation)
 
         assertEquals("（男）", parsedTwo.lines[2].speaker)
@@ -202,14 +202,14 @@ class LrcParserTest {
     @Test
     fun standaloneFarApartSpeakerLabelIsPreservedAsOwnLine() {
         val raw = """
-            [00:18.00](The Kid LAROI)
-            [00:23.10]I get drunk, wake up, I'm wasted still
+            [00:18.00](Singer A)
+            [00:23.10]Morning light across the silent hill
         """.trimIndent()
         val parsed = LrcParser.parse(raw)
         assertEquals(2, parsed.lines.size)
-        assertEquals("(The Kid LAROI)", parsed.lines[0].text)
+        assertEquals("(Singer A)", parsed.lines[0].text)
         assertNull(parsed.lines[0].speaker)
-        assertEquals("I get drunk, wake up, I'm wasted still", parsed.lines[1].text)
+        assertEquals("Morning light across the silent hill", parsed.lines[1].text)
         assertNull(parsed.lines[1].speaker)
     }
 
@@ -238,41 +238,41 @@ class LrcParserTest {
     @Test
     fun verbatimLinesWithSameTimestampSingerLabelAttachTranslationToLyricLine() {
         val yrc = """
-            [23100,500](23100,500,0)(The Kid LAROI)
-            [23100,3000](23100,400,0)I (23500,600,0)get (24100,800,0)drunk
+            [23100,500](23100,500,0)(Singer A)
+            [23100,3000](23100,400,0)Soft (23500,600,0)wind (24100,800,0)blows
         """.trimIndent()
-        val trans = "[00:23.10]我买醉"
+        val trans = "[00:23.10]微风轻拂"
 
         val parsedYrc = LrcParser.parse(rawLrc = null, rawTranslation = trans, rawVerbatim = yrc)
         assertTrue(parsedYrc.isVerbatim)
         assertEquals(1, parsedYrc.lines.size)
-        assertEquals("(The Kid LAROI)", parsedYrc.lines[0].speaker)
-        assertEquals("I get drunk", parsedYrc.lines[0].text)
-        assertEquals("我买醉", parsedYrc.lines[0].translation)
+        assertEquals("(Singer A)", parsedYrc.lines[0].speaker)
+        assertEquals("Soft wind blows", parsedYrc.lines[0].text)
+        assertEquals("微风轻拂", parsedYrc.lines[0].translation)
         assertEquals(3, parsedYrc.lines[0].words.size)
 
         val qrc = """
-            [23100,500](The Kid LAROI)(23100,500)
-            [23100,3000]I (23100,400)get (23500,600)drunk(24100,800)
+            [23100,500](Singer A)(23100,500)
+            [23100,3000]Soft (23100,400)wind (23500,600)blows(24100,800)
         """.trimIndent()
         val parsedQrc = LrcParser.parse(rawLrc = null, rawTranslation = trans, rawVerbatim = qrc)
         assertTrue(parsedQrc.isVerbatim)
         assertEquals(1, parsedQrc.lines.size)
-        assertEquals("(The Kid LAROI)", parsedQrc.lines[0].speaker)
-        assertEquals("I get drunk", parsedQrc.lines[0].text)
-        assertEquals("我买醉", parsedQrc.lines[0].translation)
+        assertEquals("(Singer A)", parsedQrc.lines[0].speaker)
+        assertEquals("Soft wind blows", parsedQrc.lines[0].text)
+        assertEquals("微风轻拂", parsedQrc.lines[0].translation)
         assertEquals(3, parsedQrc.lines[0].words.size)
 
         val krc = """
-            [23100,500]<0,500,0>(The Kid LAROI)
-            [23100,3000]<0,400,0>I <400,600,0>get <1000,800,0>drunk
+            [23100,500]<0,500,0>(Singer A)
+            [23100,3000]<0,400,0>Soft <400,600,0>wind <1000,800,0>blows
         """.trimIndent()
         val parsedKrc = LrcParser.parse(rawLrc = null, rawTranslation = trans, rawVerbatim = krc)
         assertTrue(parsedKrc.isVerbatim)
         assertEquals(1, parsedKrc.lines.size)
-        assertEquals("(The Kid LAROI)", parsedKrc.lines[0].speaker)
-        assertEquals("I get drunk", parsedKrc.lines[0].text)
-        assertEquals("我买醉", parsedKrc.lines[0].translation)
+        assertEquals("(Singer A)", parsedKrc.lines[0].speaker)
+        assertEquals("Soft wind blows", parsedKrc.lines[0].text)
+        assertEquals("微风轻拂", parsedKrc.lines[0].translation)
         assertEquals(3, parsedKrc.lines[0].words.size)
     }
 
@@ -379,27 +379,27 @@ class LrcParserTest {
     @Test
     fun cairnOnlineMarkerRoundTrip() {
         val online = Track(
-            id = Track.pluginTrackId("wy", "186016"),
+            id = Track.pluginTrackId("demo", "10001"),
             sourceType = TrackSourceType.PLUGIN,
-            pluginId = "wy",
-            sourceTrackId = "186016",
-            title = "晴天",
-            artist = "周杰伦",
-            album = "叶惠美"
+            pluginId = "demo",
+            sourceTrackId = "10001",
+            title = "示例曲目",
+            artist = "示例歌手",
+            album = "示例专辑"
         )
         val marker = CairnOnlineMarker.fromTrack(online, "high")
         val comment = marker.toCommentString()
         val parsed = CairnOnlineMarker.parseComment(comment)
         assertNotNull(parsed)
-        assertEquals("wy", parsed?.platform)
-        assertEquals("186016", parsed?.sourceId)
-        assertEquals("plugin:wy:186016", parsed?.trackId)
+        assertEquals("demo", parsed?.platform)
+        assertEquals("10001", parsed?.sourceId)
+        assertEquals("plugin:demo:10001", parsed?.trackId)
         assertEquals("high", parsed?.quality)
 
         val wrapped = marker.toExtraJsonWrapper()
         val parsedExtra = CairnOnlineMarker.parseExtraJson(wrapped)
         assertNotNull(parsedExtra)
-        assertEquals("plugin:wy:186016", parsedExtra?.trackId)
+        assertEquals("plugin:demo:10001", parsedExtra?.trackId)
     }
 
     @Test
@@ -476,29 +476,29 @@ class LrcParserTest {
     @Test
     fun netEaseYrcAndLrcPreserveJsonCreditsWithoutSwallowingLyrics() {
         val yrc = """
-            {"t":0,"c":[{"tx":"作词: "},{"tx":"James Napier"},{"tx":"/"},{"tx":"Jack Patterson"}]}
-            {"t":1000,"c":[{"tx":"作曲: "},{"tx":"James Napier"},{"tx":"/"},{"tx":"Jack Patterson"}]}
-            {"t":2000,"c":[{"tx":"制作人: "},{"tx":"Jack Patterson"},{"tx":"/"},{"tx":"Grace Chatto"}]}
-            [16160,3930](16160,420,0)We're (16580,120,0)a (16700,900,0)thousand (17600,630,0)miles (18230,240,0)from (18470,1320,0)comfort(19790,300,0),
+            {"t":0,"c":[{"tx":"作词: "},{"tx":"Author One"},{"tx":"/"},{"tx":"Author Two"}]}
+            {"t":1000,"c":[{"tx":"作曲: "},{"tx":"Author One"},{"tx":"/"},{"tx":"Author Two"}]}
+            {"t":2000,"c":[{"tx":"制作人: "},{"tx":"Producer A"},{"tx":"/"},{"tx":"Producer B"}]}
+            [16160,3930](16160,420,0)Steps (16580,120,0)in (16700,900,0)the (17600,630,0)morning (18230,240,0)echo (18470,1320,0)softly(19790,300,0),
         """.trimIndent()
         val trans = """
-            [00:00.00]作词: James Napier/Jack Patterson
-            [00:16.16]我们远离安逸 千山万水
+            [00:00.00]作词: Author One/Author Two
+            [00:16.16]清晨的脚步轻轻回响
         """.trimIndent()
 
         val parsed = LrcParser.parse(rawLrc = null, rawTranslation = trans, rawVerbatim = yrc)
         assertTrue(parsed.isVerbatim)
         assertEquals(4, parsed.lines.size)
         assertEquals(0L, parsed.lines[0].timestampMs)
-        assertEquals("作词: James Napier/Jack Patterson", parsed.lines[0].text)
+        assertEquals("作词: Author One/Author Two", parsed.lines[0].text)
         assertNull(parsed.lines[0].translation)
         assertEquals(1000L, parsed.lines[1].timestampMs)
-        assertEquals("作曲: James Napier/Jack Patterson", parsed.lines[1].text)
+        assertEquals("作曲: Author One/Author Two", parsed.lines[1].text)
         assertEquals(2000L, parsed.lines[2].timestampMs)
-        assertEquals("制作人: Jack Patterson/Grace Chatto", parsed.lines[2].text)
+        assertEquals("制作人: Producer A/Producer B", parsed.lines[2].text)
         assertEquals(16160L, parsed.lines[3].timestampMs)
-        assertEquals("We're a thousand miles from comfort,", parsed.lines[3].text)
-        assertEquals("我们远离安逸 千山万水", parsed.lines[3].translation)
+        assertEquals("Steps in the morning echo softly,", parsed.lines[3].text)
+        assertEquals("清晨的脚步轻轻回响", parsed.lines[3].translation)
         assertNull(parsed.lines[3].speaker)
     }
 
@@ -527,39 +527,39 @@ class LrcParserTest {
     @Test
     fun inlineMixedScriptSingerLabelDoesNotBecomeMainLyricOverActualLine() {
         val inlineLrc = """
-            [00:23.10](周杰伦)
-            [00:23.10]Baby you light up my world
-            [00:28.00](Jess Glynne)
-            [00:28.80]We're a thousand miles
+            [00:23.10](歌手甲)
+            [00:23.10]Lanterns glow along the harbor
+            [00:28.00](Singer B)
+            [00:28.80]Silver waves roll in tonight
         """.trimIndent()
         val parsed = LrcParser.parse(inlineLrc)
         assertEquals(2, parsed.lines.size)
 
-        assertEquals("(周杰伦)", parsed.lines[0].speaker)
-        assertEquals("Baby you light up my world", parsed.lines[0].text)
+        assertEquals("(歌手甲)", parsed.lines[0].speaker)
+        assertEquals("Lanterns glow along the harbor", parsed.lines[0].text)
         assertNull(parsed.lines[0].translation)
 
-        assertEquals("(Jess Glynne)", parsed.lines[1].speaker)
-        assertEquals("We're a thousand miles", parsed.lines[1].text)
+        assertEquals("(Singer B)", parsed.lines[1].speaker)
+        assertEquals("Silver waves roll in tonight", parsed.lines[1].text)
         assertNull(parsed.lines[1].translation)
     }
 
     @Test
     fun nearTimestampRepeatedSpeakerInTranslationDoesNotOverrideRealTranslation() {
         val mainLrc = """
-            [00:16.00](Jess Glynne)
-            [00:16.16]We're a thousand miles
+            [00:16.00](Singer B)
+            [00:16.16]Silver waves roll in tonight
         """.trimIndent()
         val transLrc = """
             [00:00.20]作词: Test
-            [00:16.00](Jess Glynne)
-            [00:16.00]我们相隔千里
+            [00:16.00](Singer B)
+            [00:16.00]银色波浪今晚涌来
         """.trimIndent()
         val parsed = LrcParser.parse(mainLrc, transLrc)
         assertEquals(1, parsed.lines.size)
-        assertEquals("(Jess Glynne)", parsed.lines[0].speaker)
-        assertEquals("We're a thousand miles", parsed.lines[0].text)
-        assertEquals("我们相隔千里", parsed.lines[0].translation)
+        assertEquals("(Singer B)", parsed.lines[0].speaker)
+        assertEquals("Silver waves roll in tonight", parsed.lines[0].text)
+        assertEquals("银色波浪今晚涌来", parsed.lines[0].translation)
     }
 
     @Test
@@ -567,7 +567,7 @@ class LrcParserTest {
         val yrc = """
             {"t":0,"c":[{"tx":"作词: Test"}]}
             {"t":2000,"c":[{"tx":"制作人: Test"}]}
-            [16160,3930](16160,420,0)We're (16580,120,0)a (16700,900,0)thousand (17600,630,0)miles (18230,240,0)from (18470,1320,0)comfort
+            [16160,3930](16160,420,0)Steps (16580,120,0)in (16700,900,0)the (17600,630,0)morning (18230,240,0)echo (18470,1320,0)softly
             [21500,2000](21500,1000,0)Next (22500,1000,0)line
             [35000,2000](35000,1000,0)After (36000,1000,0)solo
         """.trimIndent()
@@ -631,8 +631,8 @@ class LrcParserTest {
 
         // Pure LRC slow ballad phrasing (10s between line timestamps) must NOT cut off singing early
         val slowBalladLrc = """
-            [00:04.00]我怎会把死守的寂寞放任了
-            [00:14.00]说不痛苦那是假的
+            [00:04.00]第一句慢歌测试歌词示例
+            [00:14.00]第二句慢歌测试歌词示例
         """.trimIndent()
         val slowDisplay = LrcParser.parse(slowBalladLrc).withInterludes()
         assertEquals(2, slowDisplay.lines.size)

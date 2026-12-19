@@ -14,6 +14,10 @@
             android:name=".plugin.PluginManagerActivity"
             android:exported="false"
             android:label="@string/title_plugins" />
+        <activity
+            android:name=".plugin.MetadataServiceActivity"
+            android:exported="false"
+            android:label="自定义元数据服务" />
     </application>
 
 </manifest>

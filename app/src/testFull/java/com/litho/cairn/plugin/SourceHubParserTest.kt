@@ -10,15 +10,15 @@ class SourceHubParserTest {
 
     @Test
     fun normalizesGithubRepoUrlsAndDetectsDirectJs() {
-        assertTrue(SourceHubParser.isDirectJsUrl("https://cdn.example.com/sixyin/latest.js?t=1"))
-        assertFalse(SourceHubParser.isDirectJsUrl("https://github.com/pdone/lx-music-source"))
+        assertTrue(SourceHubParser.isDirectJsUrl("https://cdn.example.com/alpha/latest.js?t=1"))
+        assertFalse(SourceHubParser.isDirectJsUrl("https://github.com/example-org/sample-source-hub"))
 
         assertEquals(
             listOf(
-                "https://raw.githubusercontent.com/pdone/lx-music-source/main/README.md",
-                "https://raw.githubusercontent.com/pdone/lx-music-source/master/README.md"
+                "https://raw.githubusercontent.com/example-org/sample-source-hub/main/README.md",
+                "https://raw.githubusercontent.com/example-org/sample-source-hub/master/README.md"
             ),
-            SourceHubParser.normalizeRepoFetchUrls("https://github.com/pdone/lx-music-source")
+            SourceHubParser.normalizeRepoFetchUrls("https://github.com/example-org/sample-source-hub")
         )
         assertEquals(
             listOf("https://raw.githubusercontent.com/owner/repo/dev/docs/README.md"),
@@ -57,25 +57,25 @@ class SourceHubParserTest {
         assertEquals(listOf("wy", "tx", "kw"), jsonCatalog.sources[0].platforms)
 
         val markdown = """
-            # LX 音源聚合仓库
+            # 示例音源聚合仓库
             | 名称 | 链接 |
             | --- | --- |
-            | 六音音源 | [latest.js](https://raw.githubusercontent.com/pdone/lx-music-source/main/sixyin/latest.js) |
-            | 星海音源 | https://gh-proxy.org/https://raw.githubusercontent.com/pdone/lx-music-source/main/xinghai/latest.js |
-            - [长青源](./changqing/latest.js)
+            | 示例源甲 | [latest.js](https://raw.githubusercontent.com/example-org/sample-source-hub/main/alpha/latest.js) |
+            | 示例源乙 | https://proxy.example.com/https://raw.githubusercontent.com/example-org/sample-source-hub/main/beta/latest.js |
+            - [示例源丙](./gamma/latest.js)
             - [恶意本地](http://localhost/evil.js)
         """.trimIndent()
         val mdCatalog = SourceHubParser.parseCatalog(
             markdown,
-            "https://raw.githubusercontent.com/pdone/lx-music-source/main/README.md"
+            "https://raw.githubusercontent.com/example-org/sample-source-hub/main/README.md"
         )
-        assertEquals("LX 音源聚合仓库", mdCatalog.title)
+        assertEquals("示例音源聚合仓库", mdCatalog.title)
         assertEquals(3, mdCatalog.sources.size)
-        assertEquals("六音音源", mdCatalog.sources[0].name)
-        assertEquals("星海音源", mdCatalog.sources[1].name)
-        assertEquals("https://raw.githubusercontent.com/pdone/lx-music-source/main/xinghai/latest.js", mdCatalog.sources[1].url)
-        assertEquals("长青源", mdCatalog.sources[2].name)
-        assertEquals("https://raw.githubusercontent.com/pdone/lx-music-source/main/changqing/latest.js", mdCatalog.sources[2].url)
+        assertEquals("示例源甲", mdCatalog.sources[0].name)
+        assertEquals("示例源乙", mdCatalog.sources[1].name)
+        assertEquals("https://raw.githubusercontent.com/example-org/sample-source-hub/main/beta/latest.js", mdCatalog.sources[1].url)
+        assertEquals("示例源丙", mdCatalog.sources[2].name)
+        assertEquals("https://raw.githubusercontent.com/example-org/sample-source-hub/main/gamma/latest.js", mdCatalog.sources[2].url)
         assertNull(SourceHubParser.resolveScriptUrl(baseUrl, "file:///etc/passwd"))
     }
 }
