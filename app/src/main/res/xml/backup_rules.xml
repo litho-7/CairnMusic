@@ -1,13 +1,15 @@
-<?xml version="1.0" encoding="utf-8"?><!--
-   Sample backup rules file; uncomment and customize as necessary.
-   See https://developer.android.com/guide/topics/data/autobackup
-   for details.
-   Note: This file is ignored for devices older than API 31
-   See https://developer.android.com/about/versions/12/backup-restore
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+   Legacy Auto Backup rules (API 24-30).
+   Excludes sensitive preferences (custom metadata headers/cookies/tokens),
+   cached online databases, JS plugin scripts, and diagnostic logs.
 -->
 <full-backup-content>
-    <!--
-   <include domain="sharedpref" path="."/>
-   <exclude domain="sharedpref" path="device.xml"/>
--->
+    <exclude domain="sharedpref" path="cairn_prefs.xml" />
+    <exclude domain="database" path="cairn_music.db" />
+    <exclude domain="database" path="cairn_music.db-wal" />
+    <exclude domain="database" path="cairn_music.db-shm" />
+    <exclude domain="file" path="lx_sources" />
+    <exclude domain="file" path="logs" />
+    <exclude domain="file" path="crashes" />
 </full-backup-content>

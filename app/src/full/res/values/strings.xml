@@ -1,3 +1,5 @@
 <resources>
     <string name="app_name">Cairn</string>
+    <string name="title_metadata_service">自定义元数据服务</string>
+    <string name="title_text_editor">编辑文本</string>
 </resources>

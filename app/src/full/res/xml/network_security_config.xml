@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+   `full` flavor only: trusts system CAs exclusively (rejects user-installed CAs in release).
+   Cleartext HTTP remains enabled solely because user-configured metadata endpoints
+   and third-party audio CDNs may serve plain http:// URLs.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>
