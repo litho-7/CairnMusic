@@ -50,6 +50,10 @@
             android:exported="false" />
 
         <activity
+            android:name=".ui.settings.PersonalizeSettingsActivity"
+            android:exported="false" />
+
+        <activity
             android:name=".ui.crash.CrashReportActivity"
             android:exported="false"
             android:excludeFromRecents="true"

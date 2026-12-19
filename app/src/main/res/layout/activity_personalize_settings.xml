@@ -1,0 +1,110 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/rootPersonalize"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/cairn_background"
+    android:orientation="vertical">
+
+    <com.google.android.material.appbar.AppBarLayout
+        android:id="@+id/appBarLayout"
+        style="@style/Widget.MaterialComponents.AppBarLayout.Surface"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        app:elevation="4dp">
+
+        <com.google.android.material.appbar.MaterialToolbar
+            android:id="@+id/toolbar"
+            android:layout_width="match_parent"
+            android:layout_height="?attr/actionBarSize"
+            android:background="@android:color/transparent"
+            app:navigationContentDescription="@string/cd_back"
+            app:navigationIcon="@drawable/ic_arrow_back"
+            app:navigationIconTint="@color/cairn_text_primary"
+            app:title="@string/settings_cat_personalize_title"
+            app:titleTextColor="@color/cairn_text_primary" />
+    </com.google.android.material.appbar.AppBarLayout>
+
+    <!-- Non-interactive sticky phone preview stage: controlled exclusively by tabs and settings -->
+    <FrameLayout
+        android:id="@+id/previewStage"
+        android:layout_width="match_parent"
+        android:layout_height="248dp"
+        android:background="@color/cairn_surface_elevated">
+
+        <com.google.android.material.card.MaterialCardView
+            android:id="@+id/phoneBezelCard"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center"
+            android:clickable="false"
+            android:focusable="false"
+            app:cardBackgroundColor="@color/cairn_divider"
+            app:cardCornerRadius="16dp"
+            app:cardElevation="4dp"
+            app:rippleColor="@android:color/transparent"
+            app:strokeWidth="0dp">
+
+            <com.litho.cairn.ui.settings.PhoneViewportFrameLayout
+                android:id="@+id/phoneViewport"
+                android:layout_width="126dp"
+                android:layout_height="224dp"
+                android:layout_margin="4dp">
+
+                <FrameLayout
+                    android:id="@+id/phoneCameraContainer"
+                    android:layout_width="360dp"
+                    android:layout_height="640dp">
+
+                    <include
+                        android:id="@+id/screenHome"
+                        layout="@layout/phone_screen_home" />
+
+                    <!-- Subtle depth scrim during Player slide up/down -->
+                    <View
+                        android:id="@+id/phonePlayerScrim"
+                        android:layout_width="360dp"
+                        android:layout_height="640dp"
+                        android:alpha="0"
+                        android:background="@android:color/black" />
+
+                    <include
+                        android:id="@+id/screenPlayer"
+                        layout="@layout/phone_screen_player"
+                        android:visibility="gone" />
+                </FrameLayout>
+            </com.litho.cairn.ui.settings.PhoneViewportFrameLayout>
+        </com.google.android.material.card.MaterialCardView>
+    </FrameLayout>
+
+    <!-- Matches LibraryFragment's exact MD2 TabLayout with full-width 2dp active indicator -->
+    <com.google.android.material.tabs.TabLayout
+        android:id="@+id/personalizeTabs"
+        style="@style/Widget.MaterialComponents.TabLayout"
+        android:layout_width="match_parent"
+        android:layout_height="48dp"
+        android:elevation="2dp"
+        app:backgroundTint="@color/cairn_surface"
+        app:tabBackground="@drawable/ripple_tab_bounded"
+        app:tabGravity="fill"
+        app:tabIndicatorColor="@color/cairn_primary"
+        app:tabIndicatorFullWidth="true"
+        app:tabIndicatorHeight="2dp"
+        app:tabMode="fixed"
+        app:tabRippleColor="@android:color/transparent"
+        app:tabSelectedTextColor="@color/cairn_primary"
+        app:tabTextColor="@color/cairn_text_secondary"
+        app:tabUnboundedRipple="false" />
+
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:background="@color/cairn_divider" />
+
+    <androidx.viewpager2.widget.ViewPager2
+        android:id="@+id/personalizePager"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1" />
+</LinearLayout>

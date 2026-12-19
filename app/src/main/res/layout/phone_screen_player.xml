@@ -1,0 +1,497 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/phonePlayerRoot"
+    android:layout_width="360dp"
+    android:layout_height="640dp">
+
+    <!-- Opaque player backdrop matching activity_player.xml -->
+    <View
+        android:id="@+id/phonePlayerBackdrop"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
+
+    <!-- Optional ambient cover gradient -->
+    <View
+        android:id="@+id/phonePlayerDynamicBg"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:alpha="0" />
+
+    <!-- Bottom blurred waveform matching activity_player.xml -->
+    <com.litho.cairn.ui.settings.MiniWaveformPreviewView
+        android:id="@+id/phonePlayerWaveform"
+        android:layout_width="match_parent"
+        android:layout_height="184dp"
+        android:layout_gravity="bottom"
+        android:visibility="gone" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical">
+
+        <!-- Status Bar with optional Flyme status bar lyric ticker -->
+        <LinearLayout
+            android:id="@+id/phonePlayerStatusBar"
+            android:layout_width="match_parent"
+            android:layout_height="24dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingHorizontal="16dp">
+
+            <View
+                android:id="@+id/phonePlayerClockBar"
+                android:layout_width="28dp"
+                android:layout_height="6dp" />
+
+            <LinearLayout
+                android:id="@+id/phonePlayerStatusTicker"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="10dp"
+                android:layout_weight="1"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:visibility="gone">
+
+                <ImageView
+                    android:id="@+id/phonePlayerStatusTickerIcon"
+                    android:layout_width="12dp"
+                    android:layout_height="12dp"
+                    android:contentDescription="@null"
+                    android:src="@drawable/ic_music_note" />
+
+                <View
+                    android:id="@+id/phonePlayerStatusTickerBar"
+                    android:layout_width="116dp"
+                    android:layout_height="6dp"
+                    android:layout_marginStart="6dp" />
+            </LinearLayout>
+
+            <Space
+                android:id="@+id/phonePlayerStatusSpacer"
+                android:layout_width="0dp"
+                android:layout_height="1dp"
+                android:layout_weight="1" />
+
+            <View
+                android:id="@+id/phonePlayerSignalBar"
+                android:layout_width="20dp"
+                android:layout_height="6dp" />
+        </LinearLayout>
+
+        <!-- Optional pull-to-dismiss handle -->
+        <View
+            android:id="@+id/phonePlayerPullHandle"
+            android:layout_width="36dp"
+            android:layout_height="4dp"
+            android:layout_gravity="center_horizontal"
+            android:layout_marginTop="4dp"
+            android:alpha="0"
+            android:background="@drawable/bg_sheet_handle" />
+
+        <!-- Adaptive Top Bar mirroring activity_player.xml -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="52dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingHorizontal="8dp">
+
+            <ImageView
+                android:id="@+id/phonePlayerCollapseIcon"
+                android:layout_width="24dp"
+                android:layout_height="24dp"
+                android:layout_marginStart="8dp"
+                android:contentDescription="@null"
+                android:src="@drawable/ic_keyboard_arrow_down" />
+
+            <FrameLayout
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:paddingHorizontal="8dp">
+
+                <!-- Cover Mode Header: Centered "正在播放" -->
+                <TextView
+                    android:id="@+id/phoneHeaderCoverLabel"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="center"
+                    android:gravity="center"
+                    android:text="@string/player_now_playing"
+                    android:textAppearance="?attr/textAppearanceCaption" />
+
+                <!-- Lyrics Mode Header: Thumbnail + wireframe title/artist -->
+                <LinearLayout
+                    android:id="@+id/phoneHeaderLyrics"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:alpha="0"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:visibility="gone">
+
+                    <View
+                        android:id="@+id/phoneHeaderMiniCover"
+                        android:layout_width="36dp"
+                        android:layout_height="36dp" />
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="12dp"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <View
+                            android:id="@+id/phoneHeaderTitleBar"
+                            android:layout_width="112dp"
+                            android:layout_height="10dp" />
+
+                        <View
+                            android:id="@+id/phoneHeaderArtistBar"
+                            android:layout_width="72dp"
+                            android:layout_height="7dp"
+                            android:layout_marginTop="6dp" />
+                    </LinearLayout>
+                </LinearLayout>
+            </FrameLayout>
+
+            <!-- Symmetric spacer matching activity_player.xml -->
+            <View
+                android:layout_width="40dp"
+                android:layout_height="40dp" />
+        </LinearLayout>
+
+        <!-- Center Stage: Cover Panel <-> Lyrics Panel -->
+        <FrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1">
+
+            <!-- Cover Mode Panel mirroring activity_player.xml -->
+            <LinearLayout
+                android:id="@+id/phoneCoverPanel"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:gravity="center_horizontal"
+                android:orientation="vertical">
+
+                <Space
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_weight="1" />
+
+                <View
+                    android:id="@+id/phoneBigCover"
+                    android:layout_width="276dp"
+                    android:layout_height="276dp"
+                    android:elevation="8dp" />
+
+                <Space
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_weight="1" />
+
+                <!-- Title/Artist skeleton + Favorite & Lyrics buttons -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingStart="24dp"
+                    android:paddingEnd="16dp"
+                    android:paddingBottom="8dp">
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <View
+                            android:id="@+id/phoneMetaTitleBar"
+                            android:layout_width="148dp"
+                            android:layout_height="14dp" />
+
+                        <View
+                            android:id="@+id/phoneMetaArtistBar"
+                            android:layout_width="96dp"
+                            android:layout_height="9dp"
+                            android:layout_marginTop="8dp" />
+                    </LinearLayout>
+
+                    <ImageView
+                        android:id="@+id/phoneMetaFavIcon"
+                        android:layout_width="22dp"
+                        android:layout_height="22dp"
+                        android:contentDescription="@null"
+                        android:src="@drawable/ic_favorite_border" />
+
+                    <ImageView
+                        android:id="@+id/phoneMetaLyricsIcon"
+                        android:layout_width="22dp"
+                        android:layout_height="22dp"
+                        android:layout_marginStart="20dp"
+                        android:contentDescription="@null"
+                        android:src="@drawable/ic_lyrics" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- Lyrics Mode Panel mirroring activity_player.xml -->
+            <LinearLayout
+                android:id="@+id/phoneLyricsPanel"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:alpha="0"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <LinearLayout
+                    android:id="@+id/phoneLyricsLinesArea"
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_weight="1"
+                    android:gravity="center_vertical"
+                    android:orientation="vertical"
+                    android:paddingHorizontal="24dp">
+
+                    <View
+                        android:id="@+id/phoneLyricBarPrev2"
+                        android:layout_width="160dp"
+                        android:layout_height="10dp" />
+
+                    <View
+                        android:id="@+id/phoneLyricBarPrev1"
+                        android:layout_width="216dp"
+                        android:layout_height="10dp"
+                        android:layout_marginTop="20dp" />
+
+                    <View
+                        android:id="@+id/phoneLyricBarActive"
+                        android:layout_width="264dp"
+                        android:layout_height="16dp"
+                        android:layout_marginTop="24dp" />
+
+                    <View
+                        android:id="@+id/phoneLyricBarTrans"
+                        android:layout_width="196dp"
+                        android:layout_height="9dp"
+                        android:layout_marginTop="8dp" />
+
+                    <View
+                        android:id="@+id/phoneLyricBarNext1"
+                        android:layout_width="184dp"
+                        android:layout_height="10dp"
+                        android:layout_marginTop="24dp" />
+
+                    <View
+                        android:id="@+id/phoneLyricBarNext2"
+                        android:layout_width="228dp"
+                        android:layout_height="10dp"
+                        android:layout_marginTop="20dp" />
+                </LinearLayout>
+
+                <!-- lyricQuickTools mirroring activity_player.xml -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="40dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingHorizontal="20dp">
+
+                    <ImageView
+                        android:id="@+id/phoneLyricExpandIcon"
+                        android:layout_width="22dp"
+                        android:layout_height="22dp"
+                        android:contentDescription="@null"
+                        android:src="@drawable/ic_unfold_less" />
+
+                    <Space
+                        android:layout_width="0dp"
+                        android:layout_height="1dp"
+                        android:layout_weight="1" />
+
+                    <ImageView
+                        android:id="@+id/phoneLyricMoreIcon"
+                        android:layout_width="22dp"
+                        android:layout_height="22dp"
+                        android:contentDescription="@null"
+                        android:src="@drawable/ic_more_horiz" />
+                </LinearLayout>
+            </LinearLayout>
+        </FrameLayout>
+
+        <!-- Shared Seek Section mirroring activity_player.xml -->
+        <LinearLayout
+            android:id="@+id/phoneSeekSection"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:paddingHorizontal="24dp"
+            android:paddingTop="8dp">
+
+            <FrameLayout
+                android:layout_width="match_parent"
+                android:layout_height="14dp">
+
+                <View
+                    android:id="@+id/phoneSeekTrackBg"
+                    android:layout_width="match_parent"
+                    android:layout_height="3dp"
+                    android:layout_gravity="center_vertical" />
+
+                <View
+                    android:id="@+id/phoneSeekTrackActive"
+                    android:layout_width="112dp"
+                    android:layout_height="3dp"
+                    android:layout_gravity="center_vertical|start" />
+
+                <View
+                    android:id="@+id/phoneSeekThumb"
+                    android:layout_width="12dp"
+                    android:layout_height="12dp"
+                    android:layout_gravity="center_vertical|start"
+                    android:layout_marginStart="106dp" />
+            </FrameLayout>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:orientation="horizontal">
+
+                <View
+                    android:id="@+id/phoneTimeStartBar"
+                    android:layout_width="28dp"
+                    android:layout_height="6dp" />
+
+                <Space
+                    android:layout_width="0dp"
+                    android:layout_height="1dp"
+                    android:layout_weight="1" />
+
+                <View
+                    android:id="@+id/phoneTimeEndBar"
+                    android:layout_width="28dp"
+                    android:layout_height="6dp" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- Shared Transport Controls mirroring activity_player.xml: Repeat | Prev | FAB(secondary) | Next | Queue -->
+        <LinearLayout
+            android:id="@+id/phoneTransportSection"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center"
+            android:orientation="horizontal"
+            android:paddingHorizontal="16dp"
+            android:paddingTop="8dp"
+            android:paddingBottom="8dp">
+
+            <ImageView
+                android:id="@+id/phoneBtnPlayMode"
+                android:layout_width="0dp"
+                android:layout_height="24dp"
+                android:layout_weight="1"
+                android:contentDescription="@null"
+                android:src="@drawable/ic_repeat" />
+
+            <ImageView
+                android:id="@+id/phoneBtnPrev"
+                android:layout_width="0dp"
+                android:layout_height="28dp"
+                android:layout_weight="1"
+                android:contentDescription="@null"
+                android:src="@drawable/ic_skip_prev" />
+
+            <FrameLayout
+                android:id="@+id/phoneFabPlayPause"
+                android:layout_width="56dp"
+                android:layout_height="56dp"
+                android:layout_marginHorizontal="12dp"
+                android:elevation="6dp">
+
+                <ImageView
+                    android:id="@+id/phoneFabPlayIcon"
+                    android:layout_width="26dp"
+                    android:layout_height="26dp"
+                    android:layout_gravity="center"
+                    android:contentDescription="@null"
+                    android:src="@drawable/ic_play" />
+            </FrameLayout>
+
+            <ImageView
+                android:id="@+id/phoneBtnNext"
+                android:layout_width="0dp"
+                android:layout_height="28dp"
+                android:layout_weight="1"
+                android:contentDescription="@null"
+                android:src="@drawable/ic_skip_next" />
+
+            <ImageView
+                android:id="@+id/phoneBtnQueue"
+                android:layout_width="0dp"
+                android:layout_height="24dp"
+                android:layout_weight="1"
+                android:contentDescription="@null"
+                android:src="@drawable/ic_queue_music" />
+        </LinearLayout>
+
+        <!-- Bottom Utility Bar mirroring activity_player.xml: Device | Info | Timer | More (...) -->
+        <LinearLayout
+            android:id="@+id/phoneBottomActionBar"
+            android:layout_width="match_parent"
+            android:layout_height="52dp"
+            android:gravity="center"
+            android:orientation="horizontal"
+            android:paddingHorizontal="28dp"
+            android:paddingBottom="8dp">
+
+            <ImageView
+                android:id="@+id/phoneActionDevice"
+                android:layout_width="22dp"
+                android:layout_height="22dp"
+                android:contentDescription="@null"
+                android:src="@drawable/ic_speaker_device" />
+
+            <Space
+                android:layout_width="0dp"
+                android:layout_height="1dp"
+                android:layout_weight="1" />
+
+            <ImageView
+                android:id="@+id/phoneActionInfo"
+                android:layout_width="22dp"
+                android:layout_height="22dp"
+                android:contentDescription="@null"
+                android:src="@drawable/ic_info_outline" />
+
+            <Space
+                android:layout_width="0dp"
+                android:layout_height="1dp"
+                android:layout_weight="1" />
+
+            <ImageView
+                android:id="@+id/phoneActionTimer"
+                android:layout_width="22dp"
+                android:layout_height="22dp"
+                android:contentDescription="@null"
+                android:src="@drawable/ic_timer" />
+
+            <Space
+                android:layout_width="0dp"
+                android:layout_height="1dp"
+                android:layout_weight="1" />
+
+            <ImageView
+                android:id="@+id/phoneActionMore"
+                android:layout_width="22dp"
+                android:layout_height="22dp"
+                android:contentDescription="@null"
+                android:src="@drawable/ic_more_horiz" />
+        </LinearLayout>
+    </LinearLayout>
+</FrameLayout>

@@ -68,7 +68,6 @@ import com.litho.cairn.player.AudioWaveformBus
 import com.litho.cairn.player.PlaybackAudioFormat
 import com.litho.cairn.player.PlaybackUiState
 import com.litho.cairn.player.PlayerPreferences
-import com.litho.cairn.player.WaveformDisplayMode
 import com.litho.cairn.ui.common.CairnFeedback
 import com.litho.cairn.ui.common.CairnMotion
 import com.litho.cairn.ui.common.HeroCoverTransitionMath
@@ -78,7 +77,7 @@ import com.litho.cairn.ui.common.SleepTimerDialog
 import com.litho.cairn.ui.common.TrackActionsHelper
 import com.litho.cairn.ui.common.enableSeamlessEdgeToEdge
 import com.litho.cairn.ui.common.formatDurationMs
-import com.litho.cairn.ui.settings.SettingsActivity
+import com.litho.cairn.ui.settings.PersonalizeSettingsActivity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -2175,11 +2174,6 @@ class PlayerActivity : AppCompatActivity() {
 
     private fun showMainMoreMenu() {
         val track = locator.playbackController.state.value.currentTrack
-        val prefs = locator.playerPreferences
-        val statusLyricOn = locator.statusBarLyricController.isEnabled
-        val dynamicBgOn = prefs.dynamicBackground.value
-        val waveformMode = prefs.waveformDisplayMode.value
-        val pullToDismissOn = prefs.pullToDismissEnabled.value
         val sleepMinutes = locator.playbackController.sleepTimerMinutesRemaining.value
         val isOnlineTrack = track?.isOnline == true && locator.flavorCapabilities.isOnlineEnabled
 
@@ -2194,26 +2188,11 @@ class PlayerActivity : AppCompatActivity() {
                 SleepTimerDialog.show(this, locator.playbackController)
             }
         }
-        menu.addItem(if (statusLyricOn) "状态栏歌词：开" else "状态栏歌词：关") {
-            val enabled = locator.statusBarLyricController.toggle()
-            CairnFeedback.show(
-                this,
-                if (enabled) "已开启状态栏歌词（Flyme 协议）" else "已关闭状态栏歌词"
-            )
-        }
-        menu.addItem(if (dynamicBgOn) "背景封面取色：开" else "背景封面取色：关") {
-            val enabled = prefs.toggleDynamicBackground()
-            CairnFeedback.show(this, if (enabled) "已开启背景封面取色" else "已关闭背景封面取色")
-        }
-        menu.addItem("底部频谱图：${waveformMode.label}") {
-            showWaveformModeDialog(prefs)
-        }
-        menu.addItem(if (pullToDismissOn) "下拉关闭播放页：开" else "下拉关闭播放页：关") {
-            val enabled = prefs.togglePullToDismissEnabled()
-            CairnFeedback.show(this, if (enabled) "已开启下拉关闭播放页" else "已关闭下拉关闭播放页")
-        }
         menu.addItem(R.string.me_settings) {
-            CairnMotion.startSlidePage(this, Intent(this, SettingsActivity::class.java))
+            CairnMotion.startSlidePage(
+                this,
+                PersonalizeSettingsActivity.createIntent(this, PersonalizeSettingsActivity.TAB_PLAYER)
+            )
         }
         menu.show()
     }
@@ -2221,8 +2200,6 @@ class PlayerActivity : AppCompatActivity() {
     private fun showLyricsMoreMenu() {
         val prefs = locator.playerPreferences
         val showTrans = prefs.showTranslation.value
-        val dynamicBgOn = prefs.dynamicBackground.value
-        val tapToSeek = prefs.tapLyricToSeek.value
         val offsetMs = prefs.lyricOffsetMs.value
         val offsetLabel = when {
             offsetMs == 0L -> "标准"
@@ -2234,9 +2211,6 @@ class PlayerActivity : AppCompatActivity() {
         menu.addItem(if (showTrans) "歌词译文：开" else "歌词译文：关") {
             val show = prefs.toggleShowTranslation()
             CairnFeedback.show(this, if (show) "已显示歌词译文" else "已隐藏歌词译文")
-        }
-        menu.addItem(R.string.player_lyric_style_title) {
-            LyricStyleDialog.show(this, prefs)
         }
         menu.addItem("歌词提前 0.5s（当前 $offsetLabel）") {
             val next = prefs.adjustLyricOffsetMs(500L)
@@ -2252,19 +2226,11 @@ class PlayerActivity : AppCompatActivity() {
                 CairnFeedback.show(this, "已重置歌词时间偏移")
             }
         }
-        menu.addItem(if (tapToSeek) "单击歌词跳转进度：开" else "单击歌词跳转进度：关") {
-            val enabled = prefs.toggleTapLyricToSeek()
-            CairnFeedback.show(
+        menu.addItem(R.string.settings_action_lyric_settings) {
+            CairnMotion.startSlidePage(
                 this,
-                if (enabled) "单击歌词将跳转进度" else "单击歌词将返回封面"
+                PersonalizeSettingsActivity.createIntent(this, PersonalizeSettingsActivity.TAB_LYRICS)
             )
-        }
-        menu.addItem(if (dynamicBgOn) "背景封面取色：开" else "背景封面取色：关") {
-            val enabled = prefs.toggleDynamicBackground()
-            CairnFeedback.show(this, if (enabled) "已开启背景封面取色" else "已关闭背景封面取色")
-        }
-        menu.addItem("底部频谱图：${prefs.waveformDisplayMode.value.label}") {
-            showWaveformModeDialog(prefs)
         }
         val currentTrack = locator.playbackController.state.value.currentTrack
         if (currentTrack != null && currentTrack.isLocal) {
@@ -2292,20 +2258,6 @@ class PlayerActivity : AppCompatActivity() {
         offsetMs == 0L -> "0.0s"
         offsetMs > 0L -> "+${String.format("%.1f", offsetMs / 1000f)}s"
         else -> "${String.format("%.1f", offsetMs / 1000f)}s"
-    }
-
-    private fun showWaveformModeDialog(prefs: PlayerPreferences) {
-        val modes = WaveformDisplayMode.entries
-        val labels = modes.map { it.label }.toTypedArray()
-        val currentIdx = modes.indexOf(prefs.waveformDisplayMode.value).coerceAtLeast(0)
-        CairnAlertDialogBuilder(this)
-            .setTitle(R.string.player_waveform_title)
-            .setSingleChoiceItems(labels, currentIdx) { dialog, which ->
-                prefs.setWaveformDisplayMode(modes[which])
-                dialog.dismiss()
-            }
-            .setNegativeButton(R.string.action_cancel, null)
-            .show()
     }
 
     private fun observeState() {

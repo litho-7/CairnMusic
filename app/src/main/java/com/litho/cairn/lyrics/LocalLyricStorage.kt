@@ -74,6 +74,24 @@ class LocalLyricStorage(context: Context) {
         return true
     }
 
+    fun removeAuthorizedTreeUri(uri: Uri) {
+        val target = uri.toString()
+        runCatching {
+            appContext.contentResolver.releasePersistableUriPermission(
+                uri,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION
+            )
+        }
+        val current = prefs.getStringSet(KEY_TREE_URIS, emptySet()).orEmpty().toMutableSet()
+        if (current.remove(target)) {
+            if (current.isEmpty()) {
+                prefs.edit().remove(KEY_TREE_URIS).apply()
+            } else {
+                prefs.edit().putStringSet(KEY_TREE_URIS, current).apply()
+            }
+        }
+    }
+
     fun clearAuthorizedTreeUris() {
         val current = prefs.getStringSet(KEY_TREE_URIS, emptySet()).orEmpty()
         for (uriStr in current) {

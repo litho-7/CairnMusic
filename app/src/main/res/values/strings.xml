@@ -144,4 +144,90 @@
     <string name="settings_diagnostics_export_success">已导出诊断日志 (ZIP)</string>
     <string name="settings_lyric_folders_title">本地歌词目录授权</string>
     <string name="settings_lyric_folders_empty">授权音乐文件夹以自动读取 .yrc / .lrc 歌词</string>
+
+    <string name="me_settings_summary">外观、播放页、歌词与关于</string>
+
+    <string name="settings_group_personalize">个性化</string>
+    <string name="settings_group_library_source">曲库与音源</string>
+    <string name="settings_group_system_about">存储与关于</string>
+
+    <string name="settings_cat_theme_title">外观与主题</string>
+    <string name="settings_cat_player_title">播放页</string>
+    <string name="settings_cat_lyric_title">歌词</string>
+    <string name="settings_cat_scan_title">扫描本地音乐</string>
+    <string name="settings_cat_plugins_summary">管理 LX 2.0 自定义音源与默认音质</string>
+    <string name="settings_cat_clear_cache_title">清理缓存</string>
+    <string name="settings_cat_about_title">关于 Cairn</string>
+
+    <string name="settings_theme_group_mode">明暗模式</string>
+    <string name="settings_theme_group_color">主题色彩</string>
+    <string name="settings_theme_mode_title">外观主题</string>
+    <string name="settings_theme_mode_system">跟随系统</string>
+    <string name="settings_theme_mode_light">浅色</string>
+    <string name="settings_theme_mode_dark">深色</string>
+    <string name="settings_theme_source_title">主题色来源</string>
+    <string name="settings_theme_color_title">主题色</string>
+    <string name="settings_theme_mode_cover">跟随封面取色</string>
+    <string name="settings_theme_source_brand">默认品牌色</string>
+    <string name="settings_theme_source_system">系统取色</string>
+    <string name="settings_theme_source_custom">自定义颜色</string>
+    <string name="settings_theme_source_cover">封面取色中</string>
+    <string name="settings_theme_swatches_title">自定义色板</string>
+    <string name="settings_theme_swatches_summary">点选预设色，或展开滑块实时微调</string>
+    <string name="settings_theme_cover_title">全应用封面取色</string>
+    <string name="settings_theme_cover_summary">让整个应用的主题色跟随当前播放歌曲封面</string>
+    <string name="settings_theme_custom_apply">应用颜色</string>
+    <string name="settings_theme_custom_reset">还原</string>
+
+    <string name="settings_player_group_visual">视觉效果</string>
+    <string name="settings_player_group_interaction">手势与布局</string>
+    <string name="settings_player_cover_bg_title">播放页封面背景</string>
+    <string name="settings_player_cover_bg_summary">仅在播放页用当前封面主色渲染渐变背景</string>
+    <string name="settings_player_waveform_summary">选择频谱在播放页的显示位置</string>
+    <string name="settings_player_compact_title">歌词页精简控制区</string>
+    <string name="settings_player_compact_summary">进入歌词视图时收起部分按钮，留出更多歌词空间</string>
+
+    <string name="settings_lyric_group_style">显示样式</string>
+    <string name="settings_lyric_group_system">交互与状态栏</string>
+    <string name="settings_lyric_group_local">本地歌词</string>
+    <string name="settings_lyric_size_title">歌词字号</string>
+    <string name="settings_lyric_align_title">歌词对齐</string>
+    <string name="settings_lyric_translation_title">默认显示译文</string>
+    <string name="settings_lyric_translation_summary">歌词包含翻译时自动在下方显示译文</string>
+    <string name="settings_lyric_status_summary">通过 Flyme 协议通知在状态栏显示当前歌词</string>
+    <string name="settings_lyric_status_perm_denied">未授予通知权限，无法显示状态栏歌词</string>
+    <string name="settings_lyric_offset_title">歌词时间偏移</string>
+    <string name="settings_lyric_offset_reset">重置为标准</string>
+    <string name="settings_lyric_offset_minus">-0.5s</string>
+    <string name="settings_lyric_offset_plus">+0.5s</string>
+
+    <string name="settings_preview_sample_title">海边散步</string>
+    <string name="settings_preview_sample_artist">Cairn 示例曲目</string>
+    <string name="settings_preview_cover_tab">封面</string>
+    <string name="settings_preview_lyric_tab">歌词</string>
+    <string name="settings_preview_lyric_prev">海风吹过灯塔边缘</string>
+    <string name="settings_preview_lyric_active">把今晚的星光留在耳边</string>
+    <string name="settings_preview_lyric_translation">Keep tonight\'s starlight beside your ears</string>
+    <string name="settings_preview_lyric_next">等天色慢慢变浅</string>
+    <string name="settings_preview_lyric_hint_seek">提示：单击歌词行将跳转到对应进度（可点上方歌词试用）</string>
+    <string name="settings_preview_lyric_hint_cover">提示：单击歌词行将返回封面视图</string>
+    <string name="settings_preview_lyric_seek_demo">已模拟跳转至 01:24</string>
+    <string name="settings_preview_lyric_cover_demo">已模拟返回封面视图</string>
+
+    <string name="settings_clear_cache_confirm_title">清理缓存？</string>
+    <string name="settings_clear_cache_confirm_message_full">将清理封面内存缓存、在线临时缓存以及已缓存的音频磁盘文件（%1$s）。</string>
+    <string name="settings_clear_cache_confirm_message_store">将清理当前封面内存缓存。</string>
+    <string name="settings_clear_cache_action">立即清理</string>
+    <string name="settings_action_player_settings">播放页设置</string>
+    <string name="settings_action_lyric_settings">歌词设置</string>
+    <string name="settings_cat_personalize_title">个性化</string>
+    <string name="settings_tab_theme">外观</string>
+    <string name="settings_tab_player">播放页</string>
+    <string name="settings_tab_lyrics">歌词</string>
+    <string name="settings_preview_tap_reset">轻触还原</string>
+    <string name="cd_toggle_preview_zoom">切换预览全屏或局部放大</string>
+    <string name="cd_remove_lyric_folder">移除此目录</string>
+    <string name="cd_theme_hue">色相</string>
+    <string name="cd_theme_saturation">饱和度</string>
+    <string name="cd_theme_value">明度</string>
 </resources>

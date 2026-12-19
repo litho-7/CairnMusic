@@ -91,6 +91,17 @@ object CairnTheme {
     private var coverTransitionsDeferred = false
     private var hasPendingCoverSeed = false
     private var pendingCoverSeed: Int? = null
+    private var pendingNightReveal: PendingNightReveal? = null
+
+    private class PendingNightReveal(
+        val snapshot: Bitmap,
+        val originX: Float,
+        val originY: Float,
+        val oldIsNight: Boolean,
+        val sourceActivityClass: Class<*>,
+        val sourceActivityHash: Int,
+        val createdAtMs: Long
+    )
 
     private val hosts = WeakHashMap<Activity, ViewTreeObserver.OnPreDrawListener>()
     private var resumed: WeakReference<Activity>? = null
@@ -121,9 +132,13 @@ object CairnTheme {
         active = source != Source.BRAND || coverEnabled
 
         app.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
-            override fun onActivityStarted(activity: Activity) = attach(activity)
+            override fun onActivityStarted(activity: Activity) {
+                attach(activity)
+                maybePlayPendingNightReveal(activity)
+            }
             override fun onActivityResumed(activity: Activity) {
                 resumed = WeakReference(activity)
+                maybePlayPendingNightReveal(activity)
             }
             override fun onActivityDestroyed(activity: Activity) {
                 hosts.remove(activity)
@@ -230,7 +245,12 @@ object CairnTheme {
         update(activity, originX, originY, Transition.REVEAL) {
             customSeed = seed or 0xFF000000.toInt()
             source = Source.CUSTOM
-            prefs.edit().putInt(KEY_CUSTOM_SEED, customSeed).putInt(KEY_SOURCE, Source.CUSTOM.code).apply()
+            coverEnabled = false
+            prefs.edit()
+                .putInt(KEY_CUSTOM_SEED, customSeed)
+                .putInt(KEY_SOURCE, Source.CUSTOM.code)
+                .putBoolean(KEY_COVER_ENABLED, false)
+                .apply()
         }
     }
 
@@ -240,6 +260,161 @@ object CairnTheme {
             coverEnabled = enabled
             prefs.edit().putBoolean(KEY_COVER_ENABLED, enabled).apply()
         }
+    }
+
+    /** Atomically updates both theme color source and cover-driven override in a single reveal. */
+    fun setThemeColorMode(
+        activity: Activity?,
+        originX: Float,
+        originY: Float,
+        newSource: Source,
+        newCoverEnabled: Boolean
+    ) {
+        val target = if (newSource == Source.SYSTEM && !isSystemSourceAvailable) Source.BRAND else newSource
+        CairnLogger.i("CairnTheme", "Theme color mode changed to source=$target cover=$newCoverEnabled")
+        update(activity, originX, originY, Transition.REVEAL) {
+            source = target
+            coverEnabled = newCoverEnabled
+            prefs.edit()
+                .putInt(KEY_SOURCE, target.code)
+                .putBoolean(KEY_COVER_ENABLED, newCoverEnabled)
+                .apply()
+        }
+    }
+
+    /**
+     * Switches AppCompat night mode with the same circular reveal overlay used by accent changes.
+     * Captures the current window before Activity recreation and replays it on the recreated host.
+     */
+    fun applyNightModeWithReveal(
+        activity: Activity,
+        originX: Float,
+        originY: Float,
+        nightMode: Int,
+        applyMode: () -> Unit
+    ) {
+        val currentDefault = androidx.appcompat.app.AppCompatDelegate.getDefaultNightMode()
+        val oldIsNight = isNight(activity)
+        val window = activity.window
+        val decor = window?.decorView
+        val shouldCapture = currentDefault != nightMode &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            !activity.isFinishing &&
+            !activity.isDestroyed &&
+            decor != null &&
+            decor.isAttachedToWindow &&
+            decor.width > 0 &&
+            decor.height > 0 &&
+            animationsEnabled(activity)
+
+        CairnLogger.i(
+            "CairnTheme",
+            "applyNightModeWithReveal from=$currentDefault to=$nightMode oldIsNight=$oldIsNight capture=$shouldCapture"
+        )
+
+        if (!shouldCapture) {
+            applyMode()
+            return
+        }
+
+        val targetDecor = decor!!
+        val targetWindow = window!!
+        val sourceHash = System.identityHashCode(activity)
+        val sourceClass = activity.javaClass
+        val bitmap = try {
+            Bitmap.createBitmap(targetDecor.width, targetDecor.height, Bitmap.Config.ARGB_8888)
+        } catch (_: OutOfMemoryError) {
+            applyMode()
+            return
+        }
+
+        val accepted = runCatching {
+            PixelCopy.request(
+                targetWindow,
+                bitmap,
+                { result ->
+                    if (result == PixelCopy.SUCCESS && !activity.isFinishing && !activity.isDestroyed) {
+                        clearPendingNightReveal()
+                        pendingNightReveal = PendingNightReveal(
+                            snapshot = bitmap,
+                            originX = originX,
+                            originY = originY,
+                            oldIsNight = oldIsNight,
+                            sourceActivityClass = sourceClass,
+                            sourceActivityHash = sourceHash,
+                            createdAtMs = android.os.SystemClock.uptimeMillis()
+                        )
+                        // Safety cleanup in case no visual change/recreation occurs (e.g. system matches target).
+                        main.postDelayed({
+                            val pending = pendingNightReveal
+                            if (pending != null && pending.sourceActivityHash == sourceHash) {
+                                CairnLogger.d("CairnTheme", "Night reveal snapshot expired without recreation")
+                                clearPendingNightReveal()
+                            }
+                        }, 2500L)
+                    } else {
+                        CairnLogger.w("CairnTheme", "Night reveal PixelCopy failed result=$result")
+                        if (!bitmap.isRecycled) bitmap.recycle()
+                    }
+                    applyMode()
+                },
+                main
+            )
+        }.isSuccess
+        if (!accepted) {
+            if (!bitmap.isRecycled) bitmap.recycle()
+            applyMode()
+        }
+    }
+
+    private fun clearPendingNightReveal() {
+        val old = pendingNightReveal
+        pendingNightReveal = null
+        if (old != null && !old.snapshot.isRecycled) {
+            old.snapshot.recycle()
+        }
+    }
+
+    private fun maybePlayPendingNightReveal(activity: Activity) {
+        val pending = pendingNightReveal ?: return
+        // Only the recreated instance of the originating Activity may consume the reveal;
+        // otherwise back-stack Activities (e.g. MainActivity / SettingsActivity) steal it off-screen.
+        if (activity.javaClass != pending.sourceActivityClass) return
+        if (System.identityHashCode(activity) == pending.sourceActivityHash) return
+        val ageMs = android.os.SystemClock.uptimeMillis() - pending.createdAtMs
+        if (ageMs > 3000L || pending.snapshot.isRecycled) {
+            clearPendingNightReveal()
+            return
+        }
+        val newIsNight = isNight(activity)
+        if (newIsNight == pending.oldIsNight) {
+            CairnLogger.d("CairnTheme", "Skipping night reveal because polarity unchanged ($newIsNight)")
+            clearPendingNightReveal()
+            return
+        }
+        val decor = activity.window?.decorView as? ViewGroup ?: return
+        pendingNightReveal = null
+        decor.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                if (decor.width <= 0 || decor.height <= 0) return true
+                if (decor.viewTreeObserver.isAlive) {
+                    decor.viewTreeObserver.removeOnPreDrawListener(this)
+                }
+                if (activity.isFinishing || activity.isDestroyed || pending.snapshot.isRecycled) {
+                    if (!pending.snapshot.isRecycled) pending.snapshot.recycle()
+                    return true
+                }
+                CairnLogger.i(
+                    "CairnTheme",
+                    "Playing night reveal on ${activity.javaClass.simpleName} oldIsNight=${pending.oldIsNight} newIsNight=$newIsNight ageMs=$ageMs"
+                )
+                removeOverlays(decor)
+                ThemeOverlay(decor.context, pending.snapshot)
+                    .show(decor, Transition.REVEAL, pending.originX, pending.originY)
+                // Redraw immediately so the first visible frame already carries the snapshot overlay.
+                return false
+            }
+        })
     }
 
     /** Tracks whether PlayerActivity is foregrounded so background MiniPlayer binders don't trigger duplicate transitions. */
@@ -521,7 +696,9 @@ object CairnTheme {
         }
 
         fun show(decor: ViewGroup, transition: Transition, screenX: Float, screenY: Float) {
+            elevation = 1000f * resources.displayMetrics.density
             decor.addView(this, FrameLayout.LayoutParams(snapshot.width, snapshot.height))
+            bringToFront()
             val animator: ValueAnimator
             if (transition == Transition.REVEAL) {
                 val location = IntArray(2)
