@@ -530,7 +530,9 @@ class FullOnlineSourceEngine(
     }
 
     override fun importMetadataServicesJsonBackup(rawJson: String): Boolean {
-        return importMetadataServicesJson(rawJson).isSuccess
+        val imported = CustomMetadataProvider.parseImportJson(rawJson).getOrElse { return false }
+        saveMetadataServices(imported)
+        return true
     }
 
     override fun exportSourceHubBackupJson(): String? {

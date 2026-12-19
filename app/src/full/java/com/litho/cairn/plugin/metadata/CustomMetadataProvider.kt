@@ -7,8 +7,13 @@ import com.litho.cairn.data.model.PluginPlaylist
 import com.litho.cairn.data.model.Track
 import com.litho.cairn.plugin.MiniJson
 import com.litho.cairn.plugin.NetworkUrlValidator
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.net.URI
@@ -50,31 +55,43 @@ class CustomMetadataProvider(
             val platformParam = platform?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
                 ?.let { "&platform=${URLEncoder.encode(it, "UTF-8")}" }.orEmpty()
 
-            val results = ArrayList<List<Track>>(targets.size)
-            var lastError: Throwable? = null
-            for (cfg in targets) {
-                try {
-                    val tracks = if (cfg.hasScript) {
-                        val json = scriptRunner.invoke(
-                            config = cfg,
-                            functionName = "search",
-                            argsJson = listOf(
-                                MiniJson.quote(keyword),
-                                safePage.toString(),
-                                safeLimit.toString()
-                            )
-                        )
-                        parseTrackListResponse(json, fallbackPlatform = cfg.provider)
-                    } else {
-                        val base = validBaseUrl(cfg.baseUrl) ?: continue
-                        val url = "$base/search?q=$encodedQ&page=$safePage&limit=$safeLimit$platformParam"
-                        parseTrackListResponse(executeText(url, cfg.headers), fallbackPlatform = cfg.provider)
+            val outcomes = coroutineScope {
+                targets.map { cfg ->
+                    async {
+                        try {
+                            val tracks = withTimeoutOrNull(SEARCH_CARD_TIMEOUT_MS) {
+                                if (cfg.hasScript) {
+                                    val json = scriptRunner.invoke(
+                                        config = cfg,
+                                        functionName = "search",
+                                        argsJson = listOf(
+                                            MiniJson.quote(keyword),
+                                            safePage.toString(),
+                                            safeLimit.toString()
+                                        )
+                                    )
+                                    parseTrackListResponse(json, fallbackPlatform = cfg.provider)
+                                } else {
+                                    val base = validBaseUrl(cfg.baseUrl) ?: return@withTimeoutOrNull emptyList()
+                                    val url = "$base/search?q=$encodedQ&page=$safePage&limit=$safeLimit$platformParam"
+                                    parseTrackListResponse(executeText(url, cfg.headers), fallbackPlatform = cfg.provider)
+                                }
+                            }
+                            if (tracks != null) {
+                                tracks to null
+                            } else {
+                                null to java.io.IOException("搜索服务「${cfg.name}」超时")
+                            }
+                        } catch (ce: CancellationException) {
+                            throw ce
+                        } catch (t: Throwable) {
+                            null to t
+                        }
                     }
-                    results.add(tracks)
-                } catch (t: Throwable) {
-                    lastError = t
-                }
+                }.awaitAll()
             }
+            val results = outcomes.mapNotNull { it.first }
+            val lastError = outcomes.mapNotNull { it.second }.lastOrNull()
             if (results.isEmpty() && lastError != null) throw lastError
             interleave(results)
         }
@@ -260,6 +277,7 @@ class CustomMetadataProvider(
     companion object {
         private const val USER_AGENT = "CairnMusic/1.0"
         private const val DEFAULT_PLATFORM = "custom"
+        private const val SEARCH_CARD_TIMEOUT_MS = 16_000L
 
         fun normalizeEndpointUrl(rawUrl: String?): String? {
             val trimmed = rawUrl?.trim()?.trimEnd('/') ?: return null
