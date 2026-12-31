@@ -1,5 +1,6 @@
 package com.litho.cairn.data.settings
 
+import com.litho.cairn.data.local.LocalOnlineLink
 import com.litho.cairn.data.model.Track
 import com.litho.cairn.data.model.TrackSourceType
 import com.litho.cairn.flavor.PluginBackupEntry
@@ -7,6 +8,7 @@ import java.io.ByteArrayOutputStream
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -211,5 +213,121 @@ class CairnConfigBackupManagerTest {
         assertEquals("夜晚歌单", restored.playlists[1].name)
         assertEquals(1, restored.tracks.size)
         assertEquals("Night \"Rain\"", restored.tracks.first().title)
+    }
+
+    @Test
+    fun inspectAndFilterBundleSupportSelectiveExportAndImport() {
+        val sampleTrack = Track(
+            id = "plugin:wy:42",
+            sourceType = TrackSourceType.PLUGIN,
+            pluginId = "wy",
+            sourceTrackId = "42",
+            title = "Echo",
+            artist = "Band",
+            album = "LP",
+            durationMs = 180_000L
+        )
+        val link = LocalOnlineLink(
+            localTrackId = "local:99",
+            filePath = "/Music/echo.flac",
+            onlineTrackId = "plugin:wy:42",
+            platform = "wy",
+            sourceTrackId = "42",
+            quality = "super",
+            title = "Echo",
+            artist = "Band",
+            album = "LP",
+            artworkUri = "https://example.com/echo.jpg",
+            linkedAt = 1700000005000L
+        )
+        val fullBundle = ConfigBackupBundle(
+            snapshot = CairnConfigSnapshot(
+                edition = "full",
+                exportedAt = "2027-01-01T02:45:10+0800",
+                nightMode = 2,
+                themeSource = 1,
+                dynamicBackground = true,
+                scanMinDurationSec = 30,
+                scanExcludedFolders = listOf("/sdcard/Recordings"),
+                scanExcludedKeywords = listOf("录音"),
+                onlinePreferredQuality = "super",
+                onlineSourceHubJson = """{"repos":[{"id":"r1","name":"Hub","url":"https://a.test/hub.json"}]}""",
+                onlineMetadataServicesJson = """[{"id":"m1","name":"LrcApi"}]"""
+            ),
+            plugins = listOf(
+                PluginBackupEntry(
+                    id = "demo",
+                    fileName = "demo.js",
+                    scriptBytes = "// js".toByteArray(Charsets.UTF_8),
+                    enabled = true,
+                    priority = 0
+                )
+            ),
+            userData = UserDataBackup(
+                playStats = listOf(
+                    PlayStatsBackupEntry("plugin:wy:42", completeCount = 5, skipCount = 0, lastPlayedAt = 100L)
+                ),
+                playlists = listOf(
+                    PlaylistBackupItem(
+                        name = "我喜欢的音乐",
+                        createdAt = 1L,
+                        isSystemFavorites = true,
+                        entries = listOf(PlaylistTrackBackupEntry("plugin:wy:42", 0, 2L))
+                    )
+                ),
+                tracks = listOf(sampleTrack),
+                localOnlineLinks = listOf(link)
+            )
+        )
+
+        val fullPreviews = CairnConfigBackupManager.inspectBundle(fullBundle, onlineEnabled = true)
+        assertTrue(fullPreviews.all { it.hasData && it.availableInCurrentEdition })
+        val favPreview = fullPreviews.first { it.section == BackupSection.FAVORITES_AND_PLAYLISTS }
+        assertTrue(favPreview.summary.contains("收藏 1 首"))
+        assertTrue(favPreview.summary.contains("1 条挂接"))
+
+        val storePreviews = CairnConfigBackupManager.inspectBundle(fullBundle, onlineEnabled = false)
+        assertFalse(storePreviews.first { it.section == BackupSection.ONLINE_SOURCES }.availableInCurrentEdition)
+        assertFalse(storePreviews.first { it.section == BackupSection.SOURCE_HUB }.availableInCurrentEdition)
+        assertFalse(storePreviews.first { it.section == BackupSection.METADATA_SERVICES }.availableInCurrentEdition)
+        assertTrue(storePreviews.first { it.section == BackupSection.APPEARANCE }.availableInCurrentEdition)
+
+        // Filter to keep only appearance + play stats (excluding playlists, links, scan, player, online).
+        val filtered = CairnConfigBackupManager.filterBundle(
+            fullBundle,
+            setOf(BackupSection.APPEARANCE, BackupSection.PLAY_STATS)
+        )
+        val roundTripped = CairnConfigBackupManager.decodeBackupBytes(
+            CairnConfigBackupManager.encodeZipBundle(filtered)
+        ).getOrThrow()
+
+        assertEquals(2, roundTripped.snapshot.nightMode)
+        assertNull(roundTripped.snapshot.dynamicBackground)
+        assertNull(roundTripped.snapshot.scanMinDurationSec)
+        assertNull(roundTripped.snapshot.onlinePreferredQuality)
+        assertNull(roundTripped.snapshot.onlineSourceHubJson)
+        assertNull(roundTripped.snapshot.onlineMetadataServicesJson)
+        assertTrue(roundTripped.plugins.isEmpty())
+        assertNotNull(roundTripped.userData)
+        assertEquals(1, roundTripped.userData!!.playStats.size)
+        assertTrue(roundTripped.userData!!.playlists.isEmpty())
+        assertTrue(roundTripped.userData!!.tracks.isEmpty())
+        assertTrue(roundTripped.userData!!.localOnlineLinks.isEmpty())
+
+        // Filter to keep playlists + local-online links and verify round-trip of localOnlineLinks.
+        val playlistsOnly = CairnConfigBackupManager.filterBundle(
+            fullBundle,
+            setOf(BackupSection.FAVORITES_AND_PLAYLISTS)
+        )
+        val playlistsDecoded = CairnConfigBackupManager.decodeBackupBytes(
+            CairnConfigBackupManager.encodeZipBundle(playlistsOnly)
+        ).getOrThrow()
+        assertEquals(1, playlistsDecoded.userData!!.localOnlineLinks.size)
+        assertEquals("local:99", playlistsDecoded.userData!!.localOnlineLinks.first().localTrackId)
+        assertEquals("https://example.com/echo.jpg", playlistsDecoded.userData!!.localOnlineLinks.first().artworkUri)
+        assertEquals(1, playlistsDecoded.userData!!.tracks.size)
+        assertTrue(playlistsDecoded.userData!!.playStats.isEmpty())
+
+        assertEquals("2027-01-01 02:45", CairnConfigBackupManager.formatExportedAtDisplay("2027-01-01T02:45:10+0800"))
     }
 }

@@ -22,7 +22,9 @@ import com.litho.cairn.BuildConfig
 import com.litho.cairn.R
 import com.litho.cairn.core.CairnServiceLocator
 import com.litho.cairn.data.local.ScanConfig
+import com.litho.cairn.data.settings.BackupSection
 import com.litho.cairn.data.settings.CairnConfigBackupManager
+import com.litho.cairn.data.settings.ConfigBackupBundle
 import com.litho.cairn.databinding.ActivitySettingsBinding
 import com.litho.cairn.diagnostics.CairnLogger
 import com.litho.cairn.diagnostics.CrashRecordStore
@@ -55,6 +57,10 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var clearCacheHandle: SettingsRowHandle
 
     private var cachedAudioBytes: Long = 0L
+    private var pendingExportBundle: ConfigBackupBundle? = null
+    private var pendingExportSectionCount: Int = 0
+    private var isPreparingBackup: Boolean = false
+    private var isReadingBackup: Boolean = false
 
     private val themeListener = CairnTheme.Listener {
         refreshPersonalizeSummary()
@@ -74,7 +80,11 @@ class SettingsActivity : AppCompatActivity() {
     private val exportConfigLauncher = registerForActivityResult(
         ActivityResultContracts.CreateDocument("application/zip")
     ) { uri: Uri? ->
-        if (uri == null) return@registerForActivityResult
+        if (uri == null) {
+            pendingExportBundle = null
+            pendingExportSectionCount = 0
+            return@registerForActivityResult
+        }
         exportConfigToUri(uri)
     }
 
@@ -113,7 +123,7 @@ class SettingsActivity : AppCompatActivity() {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 launch {
                     locator.repository.localTracks.collect { tracks ->
-                        scanHandle.setSummary("本地共 ${tracks.size} 首歌曲 · 点击重新扫描")
+                        scanHandle.setSummary("${tracks.size} 首本地歌曲")
                     }
                 }
                 launch {
@@ -171,7 +181,7 @@ class SettingsActivity : AppCompatActivity() {
             container = container,
             iconRes = R.drawable.ic_refresh,
             title = getString(R.string.settings_cat_scan_title),
-            summary = "本地共 0 首歌曲",
+            summary = "0 首本地歌曲",
             showChevron = false
         ) {
             if (hasAudioPermission()) {
@@ -192,7 +202,7 @@ class SettingsActivity : AppCompatActivity() {
             container = container,
             iconRes = R.drawable.ic_delete,
             title = getString(R.string.title_trash_bin),
-            summary = "暂无已移入回收站的歌曲",
+            summary = "空",
             showChevron = false
         ) {
             TrackActionsHelper.showTrashDialog(
@@ -213,12 +223,7 @@ class SettingsActivity : AppCompatActivity() {
             summary = getString(R.string.settings_config_export_summary),
             showChevron = false
         ) {
-            val fileName = CairnConfigBackupManager.buildExportFileName()
-            try {
-                exportConfigLauncher.launch(fileName)
-            } catch (err: ActivityNotFoundException) {
-                CairnFeedback.show(this, getString(R.string.settings_config_export_failed, err.message ?: "无可用的文件选择器"))
-            }
+            prepareSelectiveExport()
         }
         SettingsUi.addRow(
             container = container,
@@ -227,6 +232,7 @@ class SettingsActivity : AppCompatActivity() {
             summary = getString(R.string.settings_config_import_summary),
             showChevron = false
         ) {
+            if (isReadingBackup) return@addRow
             try {
                 importConfigLauncher.launch(arrayOf("application/zip", "application/json", "*/*"))
             } catch (err: ActivityNotFoundException) {
@@ -279,9 +285,7 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun refreshTrashSummary(count: Int) {
-        trashHandle.setSummary(
-            if (count <= 0) "暂无已移入回收站的歌曲" else "已存放 $count 首歌曲 · 点击还原或彻底删除"
-        )
+        trashHandle.setSummary(if (count <= 0) "空" else "$count 首")
     }
 
     private fun refreshPersonalizeSummary() {
@@ -297,7 +301,7 @@ class SettingsActivity : AppCompatActivity() {
             CairnTheme.source == CairnTheme.Source.CUSTOM -> getString(R.string.settings_theme_source_custom)
             else -> getString(R.string.settings_theme_source_brand)
         }
-        personalizeHandle.setSummary("外观、播放页与歌词 · $modeLabel · $colorLabel")
+        personalizeHandle.setSummary("$modeLabel · $colorLabel")
         personalizeHandle.setSwatchColor(CairnTheme.accent(this))
     }
 
@@ -309,7 +313,7 @@ class SettingsActivity : AppCompatActivity() {
             OnlineSourceEngine.QUALITY_SUPER -> "无损音质"
             else -> "标准音质"
         }
-        handle.setSummary("已启用 $enabledCount / $totalCount 个音源 · $qualityLabel")
+        handle.setSummary("$enabledCount/$totalCount 个音源 · $qualityLabel")
     }
 
     private fun showClearCacheConfirmDialog() {
@@ -347,7 +351,7 @@ class SettingsActivity : AppCompatActivity() {
 
     private fun refreshCacheSummary() {
         if (!locator.flavorCapabilities.isOnlineEnabled) {
-            clearCacheHandle.setSummary("清理封面内存缓存")
+            clearCacheHandle.setSummary("封面缓存")
             return
         }
         lifecycleScope.launch {
@@ -356,7 +360,7 @@ class SettingsActivity : AppCompatActivity() {
             }
             cachedAudioBytes = bytes
             val sizeText = Formatter.formatShortFileSize(this@SettingsActivity, bytes)
-            clearCacheHandle.setSummary("音频磁盘缓存 $sizeText · 封面与在线缓存")
+            clearCacheHandle.setSummary("磁盘缓存 $sizeText")
         }
     }
 
@@ -367,18 +371,74 @@ class SettingsActivity : AppCompatActivity() {
         }
     }
 
+    private fun prepareSelectiveExport() {
+        if (isPreparingBackup) return
+        isPreparingBackup = true
+        lifecycleScope.launch {
+            val captureResult = try {
+                withContext(Dispatchers.IO) {
+                    runCatching { CairnConfigBackupManager.captureBundle(this@SettingsActivity, locator) }
+                }
+            } finally {
+                isPreparingBackup = false
+            }
+            if (isFinishing || isDestroyed) return@launch
+
+            captureResult.onSuccess { fullBundle ->
+                BackupSelectionDialog.showExport(
+                    context = this@SettingsActivity,
+                    bundle = fullBundle,
+                    onlineEnabled = locator.flavorCapabilities.isOnlineEnabled
+                ) { selectedSections ->
+                    pendingExportBundle = CairnConfigBackupManager.filterBundle(fullBundle, selectedSections)
+                    pendingExportSectionCount = selectedSections.size
+                    val fileName = CairnConfigBackupManager.buildExportFileName()
+                    try {
+                        exportConfigLauncher.launch(fileName)
+                    } catch (err: ActivityNotFoundException) {
+                        pendingExportBundle = null
+                        pendingExportSectionCount = 0
+                        CairnFeedback.show(
+                            this@SettingsActivity,
+                            getString(R.string.settings_config_export_failed, err.message ?: "无可用的文件选择器")
+                        )
+                    }
+                }
+            }.onFailure { err ->
+                CairnFeedback.show(
+                    this@SettingsActivity,
+                    getString(R.string.settings_config_export_failed, err.message ?: "无法读取当前配置"),
+                    longDuration = true
+                )
+            }
+        }
+    }
+
     private fun exportConfigToUri(uri: Uri) {
+        val selectedBundle = pendingExportBundle
+        val selectedCount = pendingExportSectionCount
+        pendingExportBundle = null
+        pendingExportSectionCount = 0
         lifecycleScope.launch {
             val result = withContext(Dispatchers.IO) {
                 runCatching {
-                    val zipBytes = CairnConfigBackupManager.exportToZipBytes(this@SettingsActivity, locator)
+                    val zipBytes = if (selectedBundle != null) {
+                        CairnConfigBackupManager.encodeZipBundle(selectedBundle)
+                    } else {
+                        CairnConfigBackupManager.exportToZipBytes(this@SettingsActivity, locator)
+                    }
                     contentResolver.openOutputStream(uri)?.use { out ->
                         out.write(zipBytes)
                     } ?: error("无法写入所选文件")
                 }
             }
             result.onSuccess {
-                CairnFeedback.show(this@SettingsActivity, getString(R.string.settings_config_export_success))
+                val msg = if (selectedCount > 0) {
+                    "已导出 $selectedCount 项"
+                } else {
+                    getString(R.string.settings_config_export_success)
+                }
+                CairnFeedback.show(this@SettingsActivity, msg)
             }.onFailure { err ->
                 CairnFeedback.show(
                     this@SettingsActivity,
@@ -390,42 +450,52 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun importConfigFromUri(uri: Uri) {
+        if (isReadingBackup) return
+        isReadingBackup = true
         lifecycleScope.launch {
-            val readResult = withContext(Dispatchers.IO) {
-                runCatching {
-                    val bytes = contentResolver.openInputStream(uri)?.use { input ->
-                        val data = input.readBytes()
-                        if (data.size > MAX_CONFIG_BACKUP_BYTES) {
-                            throw IllegalArgumentException("备份文件过大")
-                        }
-                        data
-                    } ?: error("无法读取所选文件")
-                    CairnConfigBackupManager.decodeBackupBytes(bytes).getOrThrow()
+            val readResult = try {
+                withContext(Dispatchers.IO) {
+                    runCatching {
+                        val bytes = contentResolver.openInputStream(uri)?.use { input ->
+                            val data = input.readBytes()
+                            if (data.size > MAX_CONFIG_BACKUP_BYTES) {
+                                throw IllegalArgumentException("备份文件过大")
+                            }
+                            data
+                        } ?: error("无法读取所选文件")
+                        CairnConfigBackupManager.decodeBackupBytes(bytes).getOrThrow()
+                    }
                 }
+            } finally {
+                isReadingBackup = false
             }
+            if (isFinishing || isDestroyed) return@launch
+
             readResult.onSuccess { bundle ->
-                val snapshot = bundle.snapshot
-                val applied = CairnConfigBackupManager.applyBundle(this@SettingsActivity, locator, bundle)
-                refreshAllSummaries()
-                if (snapshot.scanMinDurationSec != null ||
-                    snapshot.scanExcludedFolders != null ||
-                    snapshot.scanExcludedKeywords != null
-                ) {
-                    if (hasAudioPermission()) {
-                        locator.repository.scanLocalLibrary()
-                    }
+                val onlineEnabled = locator.flavorCapabilities.isOnlineEnabled
+                val previews = CairnConfigBackupManager.inspectBundle(bundle, onlineEnabled)
+                val importableCount = previews.count { it.hasData && it.availableInCurrentEdition }
+                if (importableCount == 0) {
+                    val skippedOnlineOnly = previews.any { it.hasData && !it.availableInCurrentEdition }
+                    CairnFeedback.show(
+                        this@SettingsActivity,
+                        if (skippedOnlineOnly) {
+                            "本地版不支持导入在线配置"
+                        } else {
+                            "无可导入项"
+                        },
+                        longDuration = true
+                    )
+                    return@onSuccess
                 }
-                val message = buildString {
-                    if (applied.appliedSections.isEmpty()) {
-                        append("未检测到可应用的配置项")
-                    } else {
-                        append("已导入：").append(applied.appliedSections.joinToString("、"))
-                    }
-                    if (applied.skippedOnlineSection) {
-                        append("（当前版本不支持在线配置，已自动跳过）")
-                    }
+
+                BackupSelectionDialog.showImport(
+                    context = this@SettingsActivity,
+                    bundle = bundle,
+                    onlineEnabled = onlineEnabled
+                ) { selectedSections ->
+                    applySelectedImport(bundle, selectedSections)
                 }
-                CairnFeedback.show(this@SettingsActivity, message, longDuration = true)
             }.onFailure { err ->
                 CairnFeedback.show(
                     this@SettingsActivity,
@@ -436,23 +506,52 @@ class SettingsActivity : AppCompatActivity() {
         }
     }
 
+    private fun applySelectedImport(
+        bundle: ConfigBackupBundle,
+        selectedSections: Set<BackupSection>
+    ) {
+        lifecycleScope.launch {
+            val applied = CairnConfigBackupManager.applyBundle(
+                context = this@SettingsActivity,
+                locator = locator,
+                bundle = bundle,
+                selectedSections = selectedSections
+            )
+            refreshAllSummaries()
+            if (BackupSection.SCAN_RULES in selectedSections && hasAudioPermission()) {
+                locator.repository.scanLocalLibrary()
+            }
+            val message = buildString {
+                if (applied.appliedSections.isEmpty()) {
+                    append("无可导入项")
+                } else {
+                    append("已导入：").append(applied.appliedSections.joinToString("、"))
+                }
+                if (applied.skippedOnlineSection) {
+                    append("（已跳过在线配置）")
+                }
+            }
+            CairnFeedback.show(this@SettingsActivity, message, longDuration = true)
+        }
+    }
+
     private fun refreshScanRulesSummary(config: ScanConfig) {
         val durationPart = if (config.minDurationSec <= 0) {
-            "不限制时长"
+            "不限时长"
         } else {
-            "过滤 <${config.minDurationSec}秒"
+            "<${config.minDurationSec}秒"
         }
         val excludeParts = ArrayList<String>(2)
         if (config.excludedFolders.isNotEmpty()) {
-            excludeParts.add("排除 ${config.excludedFolders.size} 个文件夹")
+            excludeParts.add("${config.excludedFolders.size} 个排除目录")
         }
         if (config.excludedKeywords.isNotEmpty()) {
-            excludeParts.add("排除 ${config.excludedKeywords.size} 个关键词")
+            excludeParts.add("${config.excludedKeywords.size} 个排除词")
         }
         val summary = if (excludeParts.isEmpty()) {
-            "$durationPart · 未设置排除项"
+            durationPart
         } else {
-            "$durationPart · ${excludeParts.joinToString(" / ")}"
+            "$durationPart · ${excludeParts.joinToString(" · ")}"
         }
         scanRulesHandle.setSummary(summary)
     }

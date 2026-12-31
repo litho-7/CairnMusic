@@ -1,5 +1,6 @@
 package com.litho.cairn.data.settings
 
+import com.litho.cairn.data.local.LocalOnlineLink
 import com.litho.cairn.data.model.Track
 import com.litho.cairn.data.model.TrackSourceType
 import java.util.Locale
@@ -28,24 +29,26 @@ data class UserDataBackup(
     val formatVersion: Int = CURRENT_FORMAT_VERSION,
     val playStats: List<PlayStatsBackupEntry> = emptyList(),
     val playlists: List<PlaylistBackupItem> = emptyList(),
-    val tracks: List<Track> = emptyList()
+    val tracks: List<Track> = emptyList(),
+    val localOnlineLinks: List<LocalOnlineLink> = emptyList()
 ) {
     val isEmpty: Boolean
-        get() = playStats.isEmpty() && playlists.isEmpty() && tracks.isEmpty()
+        get() = playStats.isEmpty() && playlists.isEmpty() && tracks.isEmpty() && localOnlineLinks.isEmpty()
 
     companion object {
-        const val CURRENT_FORMAT_VERSION = 1
+        const val CURRENT_FORMAT_VERSION = 2
     }
 }
 
 data class UserDataImportSummary(
     val mergedStatsCount: Int = 0,
     val mergedPlaylistCount: Int = 0,
-    val mergedTrackLinkCount: Int = 0
+    val mergedTrackLinkCount: Int = 0,
+    val mergedOnlineLinkCount: Int = 0
 )
 
 /**
- * Dependency-free JSON codec for Cairn listening stats, favorites, and playlists.
+ * Dependency-free JSON codec for Cairn listening stats, favorites, playlists, and local-online links.
  */
 object UserDataBackupCodec {
 
@@ -97,8 +100,31 @@ object UserDataBackupCodec {
                 "    {${fields.joinToString(", ")}}"
             }
         )
-        append("\n  ]\n")
-        append("}\n")
+        append("\n  ]")
+
+        if (data.localOnlineLinks.isNotEmpty()) {
+            append(",\n  \"localOnlineLinks\": [\n")
+            append(
+                data.localOnlineLinks.joinToString(",\n") { link ->
+                    val fields = listOfNotNull(
+                        "\"localTrackId\": ${quote(link.localTrackId)}",
+                        link.filePath?.let { "\"filePath\": ${quote(it)}" },
+                        "\"onlineTrackId\": ${quote(link.onlineTrackId)}",
+                        "\"platform\": ${quote(link.platform)}",
+                        "\"sourceTrackId\": ${quote(link.sourceTrackId)}",
+                        "\"quality\": ${quote(link.quality)}",
+                        "\"title\": ${quote(link.title)}",
+                        "\"artist\": ${quote(link.artist)}",
+                        "\"album\": ${quote(link.album)}",
+                        link.artworkUri?.let { "\"artworkUri\": ${quote(it)}" },
+                        "\"linkedAt\": ${link.linkedAt}"
+                    )
+                    "    {${fields.joinToString(", ")}}"
+                }
+            )
+            append("\n  ]")
+        }
+        append("\n}\n")
     }
 
     fun decode(jsonText: String): Result<UserDataBackup> = runCatching {
@@ -165,11 +191,31 @@ object UserDataBackupCodec {
             )
         }
 
+        val localOnlineLinks = (root["localOnlineLinks"] as? List<*>).orEmpty().mapNotNull { item ->
+            val m = item as? Map<*, *> ?: return@mapNotNull null
+            val localTrackId = (m["localTrackId"] as? String)?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            val onlineTrackId = (m["onlineTrackId"] as? String)?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            LocalOnlineLink(
+                localTrackId = localTrackId,
+                filePath = m["filePath"] as? String,
+                onlineTrackId = onlineTrackId,
+                platform = (m["platform"] as? String).orEmpty(),
+                sourceTrackId = (m["sourceTrackId"] as? String).orEmpty(),
+                quality = (m["quality"] as? String)?.takeIf { it.isNotBlank() } ?: "standard",
+                title = (m["title"] as? String).orEmpty(),
+                artist = (m["artist"] as? String).orEmpty(),
+                album = (m["album"] as? String).orEmpty(),
+                artworkUri = m["artworkUri"] as? String,
+                linkedAt = (m.longVal("linkedAt") ?: 0L).coerceAtLeast(0L)
+            )
+        }
+
         UserDataBackup(
             formatVersion = formatVersion,
             playStats = stats,
             playlists = playlists,
-            tracks = tracks
+            tracks = tracks,
+            localOnlineLinks = localOnlineLinks
         )
     }
 

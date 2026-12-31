@@ -56,6 +56,30 @@ data class CairnConfigSnapshot(
     }
 }
 
+enum class BackupSection(val isOnlineOnly: Boolean) {
+    APPEARANCE(isOnlineOnly = false),
+    PLAYBACK_AND_LYRICS(isOnlineOnly = false),
+    SCAN_RULES(isOnlineOnly = false),
+    FAVORITES_AND_PLAYLISTS(isOnlineOnly = false),
+    PLAY_STATS(isOnlineOnly = false),
+    ONLINE_SOURCES(isOnlineOnly = true),
+    SOURCE_HUB(isOnlineOnly = true),
+    METADATA_SERVICES(isOnlineOnly = true);
+
+    companion object {
+        fun allFor(onlineEnabled: Boolean): Set<BackupSection> =
+            entries.filter { onlineEnabled || !it.isOnlineOnly }.toSet()
+    }
+}
+
+data class BackupSectionPreview(
+    val section: BackupSection,
+    val title: String,
+    val summary: String,
+    val hasData: Boolean,
+    val availableInCurrentEdition: Boolean
+)
+
 data class ConfigBackupBundle(
     val snapshot: CairnConfigSnapshot,
     val plugins: List<PluginBackupEntry> = emptyList(),
@@ -142,8 +166,295 @@ object CairnConfigBackupManager {
         return encodeSnapshot(captureSnapshot(context, locator))
     }
 
-    suspend fun exportToZipBytes(context: Context, locator: CairnServiceLocator): ByteArray {
-        return encodeZipBundle(captureBundle(context, locator))
+    suspend fun exportToZipBytes(
+        context: Context,
+        locator: CairnServiceLocator,
+        selectedSections: Set<BackupSection> = BackupSection.allFor(locator.flavorCapabilities.isOnlineEnabled)
+    ): ByteArray {
+        val fullBundle = captureBundle(context, locator)
+        val filtered = filterBundle(fullBundle, selectedSections)
+        return encodeZipBundle(filtered)
+    }
+
+    fun inspectBundle(
+        bundle: ConfigBackupBundle,
+        onlineEnabled: Boolean
+    ): List<BackupSectionPreview> {
+        val s = bundle.snapshot
+        val userData = bundle.userData
+        val previews = ArrayList<BackupSectionPreview>(BackupSection.entries.size)
+
+        val hasAppearance = s.nightMode != null ||
+            s.themeSource != null ||
+            s.customSeed != null ||
+            s.coverThemeEnabled != null
+        previews.add(
+            BackupSectionPreview(
+                section = BackupSection.APPEARANCE,
+                title = "外观与主题",
+                summary = if (hasAppearance) describeAppearance(s) else "无",
+                hasData = hasAppearance,
+                availableInCurrentEdition = true
+            )
+        )
+
+        val hasPlayback = s.dynamicBackground != null ||
+            s.waveformDisplayMode != null ||
+            s.showTranslation != null ||
+            s.lyricFontSize != null ||
+            s.lyricAlignment != null ||
+            s.pullToDismissEnabled != null ||
+            s.tapLyricToSeek != null ||
+            s.lyricsCompactControls != null ||
+            s.lyricOffsetMs != null ||
+            s.playMode != null ||
+            s.shuffleFamiliarity != null ||
+            s.shuffleSimilarity != null ||
+            s.statusBarLyricEnabled != null
+        previews.add(
+            BackupSectionPreview(
+                section = BackupSection.PLAYBACK_AND_LYRICS,
+                title = "播放页与歌词",
+                summary = if (hasPlayback) "播放模式、背景与歌词" else "无",
+                hasData = hasPlayback,
+                availableInCurrentEdition = true
+            )
+        )
+
+        val hasScan = s.scanMinDurationSec != null ||
+            s.scanExcludedFolders != null ||
+            s.scanExcludedKeywords != null
+        previews.add(
+            BackupSectionPreview(
+                section = BackupSection.SCAN_RULES,
+                title = "扫描规则",
+                summary = if (hasScan) describeScanRules(s) else "无",
+                hasData = hasScan,
+                availableInCurrentEdition = true
+            )
+        )
+
+        val favTrackCount = userData?.playlists
+            ?.filter { it.isSystemFavorites }
+            ?.sumOf { it.entries.size }
+            ?: 0
+        val customPlaylists = userData?.playlists?.filterNot { it.isSystemFavorites }.orEmpty()
+        val customTrackCount = customPlaylists.sumOf { it.entries.size }
+        val linkCount = userData?.localOnlineLinks?.size ?: 0
+        val hasPlaylistsOrLinks = favTrackCount > 0 || customPlaylists.isNotEmpty() || linkCount > 0
+        val playlistSummary = if (hasPlaylistsOrLinks) {
+            buildList {
+                if (favTrackCount > 0) add("收藏 $favTrackCount 首")
+                if (customPlaylists.isNotEmpty()) add("${customPlaylists.size} 个歌单（$customTrackCount 首）")
+                if (linkCount > 0) add("$linkCount 条挂接")
+            }.joinToString(" · ")
+        } else {
+            "暂无"
+        }
+        previews.add(
+            BackupSectionPreview(
+                section = BackupSection.FAVORITES_AND_PLAYLISTS,
+                title = "收藏与歌单",
+                summary = playlistSummary,
+                hasData = hasPlaylistsOrLinks,
+                availableInCurrentEdition = true
+            )
+        )
+
+        val statCount = userData?.playStats?.size ?: 0
+        previews.add(
+            BackupSectionPreview(
+                section = BackupSection.PLAY_STATS,
+                title = "听歌统计",
+                summary = if (statCount > 0) "$statCount 首记录" else "暂无",
+                hasData = statCount > 0,
+                availableInCurrentEdition = true
+            )
+        )
+
+        val pluginCount = bundle.plugins.size
+        val quality = s.onlinePreferredQuality?.takeIf { it.isNotBlank() }
+        val hasOnlineSources = pluginCount > 0 || quality != null
+        val onlineSourceSummary = if (hasOnlineSources) {
+            buildList {
+                if (pluginCount > 0) add("$pluginCount 个插件")
+                if (quality != null) add(formatQualityName(quality))
+            }.joinToString(" · ")
+        } else {
+            "暂无"
+        }
+        previews.add(
+            BackupSectionPreview(
+                section = BackupSection.ONLINE_SOURCES,
+                title = "在线音源与音质",
+                summary = onlineSourceSummary,
+                hasData = hasOnlineSources,
+                availableInCurrentEdition = onlineEnabled
+            )
+        )
+
+        val hubRaw = s.onlineSourceHubJson?.takeIf { it.isNotBlank() }
+        val hubRepoCount = hubRaw?.let { raw ->
+            runCatching { (parseJsonObject(raw)?.get("repos") as? List<*>)?.size }.getOrNull()
+        }
+        val hasSourceHub = hubRaw != null && (hubRepoCount == null || hubRepoCount > 0)
+        val hubSummary = when {
+            hubRepoCount != null && hubRepoCount > 0 -> "$hubRepoCount 个仓库"
+            hasSourceHub -> "已配置"
+            else -> "暂无"
+        }
+        previews.add(
+            BackupSectionPreview(
+                section = BackupSection.SOURCE_HUB,
+                title = "汇总仓库",
+                summary = hubSummary,
+                hasData = hasSourceHub,
+                availableInCurrentEdition = onlineEnabled
+            )
+        )
+
+        val metaRaw = s.onlineMetadataServicesJson?.takeIf { it.isNotBlank() }
+        val metaCount = metaRaw?.let { raw ->
+            runCatching { SimpleJsonParser(raw).parseRootArray()?.size }.getOrNull()
+        }
+        val hasMeta = metaRaw != null && (metaCount == null || metaCount > 0)
+        val metaSummary = when {
+            metaCount != null && metaCount > 0 -> "$metaCount 个服务"
+            hasMeta -> "已配置"
+            else -> "暂无"
+        }
+        previews.add(
+            BackupSectionPreview(
+                section = BackupSection.METADATA_SERVICES,
+                title = "元数据服务",
+                summary = metaSummary,
+                hasData = hasMeta,
+                availableInCurrentEdition = onlineEnabled
+            )
+        )
+
+        return previews
+    }
+
+    fun filterBundle(
+        bundle: ConfigBackupBundle,
+        selectedSections: Set<BackupSection>
+    ): ConfigBackupBundle {
+        val keepAppearance = BackupSection.APPEARANCE in selectedSections
+        val keepPlayback = BackupSection.PLAYBACK_AND_LYRICS in selectedSections
+        val keepScan = BackupSection.SCAN_RULES in selectedSections
+        val keepPlaylists = BackupSection.FAVORITES_AND_PLAYLISTS in selectedSections
+        val keepStats = BackupSection.PLAY_STATS in selectedSections
+        val keepOnlineSources = BackupSection.ONLINE_SOURCES in selectedSections
+        val keepSourceHub = BackupSection.SOURCE_HUB in selectedSections
+        val keepMetadata = BackupSection.METADATA_SERVICES in selectedSections
+
+        val src = bundle.snapshot
+        val filteredSnapshot = CairnConfigSnapshot(
+            formatVersion = src.formatVersion,
+            edition = src.edition,
+            exportedAt = src.exportedAt,
+            nightMode = if (keepAppearance) src.nightMode else null,
+            themeSource = if (keepAppearance) src.themeSource else null,
+            customSeed = if (keepAppearance) src.customSeed else null,
+            coverThemeEnabled = if (keepAppearance) src.coverThemeEnabled else null,
+            dynamicBackground = if (keepPlayback) src.dynamicBackground else null,
+            waveformDisplayMode = if (keepPlayback) src.waveformDisplayMode else null,
+            showTranslation = if (keepPlayback) src.showTranslation else null,
+            lyricFontSize = if (keepPlayback) src.lyricFontSize else null,
+            lyricAlignment = if (keepPlayback) src.lyricAlignment else null,
+            pullToDismissEnabled = if (keepPlayback) src.pullToDismissEnabled else null,
+            tapLyricToSeek = if (keepPlayback) src.tapLyricToSeek else null,
+            lyricsCompactControls = if (keepPlayback) src.lyricsCompactControls else null,
+            lyricOffsetMs = if (keepPlayback) src.lyricOffsetMs else null,
+            playMode = if (keepPlayback) src.playMode else null,
+            shuffleFamiliarity = if (keepPlayback) src.shuffleFamiliarity else null,
+            shuffleSimilarity = if (keepPlayback) src.shuffleSimilarity else null,
+            statusBarLyricEnabled = if (keepPlayback) src.statusBarLyricEnabled else null,
+            scanMinDurationSec = if (keepScan) src.scanMinDurationSec else null,
+            scanExcludedFolders = if (keepScan) src.scanExcludedFolders else null,
+            scanExcludedKeywords = if (keepScan) src.scanExcludedKeywords else null,
+            onlinePreferredQuality = if (keepOnlineSources) src.onlinePreferredQuality else null,
+            onlineMetadataServicesJson = if (keepMetadata) src.onlineMetadataServicesJson else null,
+            onlineSourceHubJson = if (keepSourceHub) src.onlineSourceHubJson else null
+        )
+
+        val filteredPlugins = if (keepOnlineSources) bundle.plugins else emptyList()
+
+        val filteredUserData = bundle.userData?.let { u ->
+            val playlists = if (keepPlaylists) u.playlists else emptyList()
+            val links = if (keepPlaylists) u.localOnlineLinks else emptyList()
+            val stats = if (keepStats) u.playStats else emptyList()
+            val referencedIds = if (keepPlaylists) {
+                playlists.flatMapTo(HashSet()) { p -> p.entries.map { it.trackId } }
+            } else {
+                emptySet()
+            }
+            val tracks = if (referencedIds.isNotEmpty()) {
+                u.tracks.filter { it.id in referencedIds }
+            } else {
+                emptyList()
+            }
+            UserDataBackup(
+                formatVersion = u.formatVersion,
+                playStats = stats,
+                playlists = playlists,
+                tracks = tracks,
+                localOnlineLinks = links
+            ).takeIf { !it.isEmpty }
+        }
+
+        return ConfigBackupBundle(
+            snapshot = filteredSnapshot,
+            plugins = filteredPlugins,
+            userData = filteredUserData
+        )
+    }
+
+    fun formatExportedAtDisplay(raw: String): String {
+        val trimmed = raw.trim()
+        if (trimmed.length >= 16 && trimmed[10] == 'T') {
+            return "${trimmed.substring(0, 10)} ${trimmed.substring(11, 16)}"
+        }
+        return trimmed
+    }
+
+    private fun describeAppearance(s: CairnConfigSnapshot): String {
+        val parts = ArrayList<String>(2)
+        when (s.nightMode) {
+            AppCompatDelegate.MODE_NIGHT_NO -> parts.add("浅色")
+            AppCompatDelegate.MODE_NIGHT_YES -> parts.add("深色")
+            AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM -> parts.add("跟随系统")
+        }
+        val colorPart = when {
+            s.coverThemeEnabled == true -> "封面取色"
+            s.themeSource == CairnTheme.Source.SYSTEM.code -> "系统色"
+            s.themeSource == CairnTheme.Source.CUSTOM.code -> "自定义色"
+            s.themeSource == CairnTheme.Source.BRAND.code -> "默认色"
+            else -> null
+        }
+        if (colorPart != null) parts.add(colorPart)
+        return if (parts.isEmpty()) "明暗与配色" else parts.joinToString(" · ")
+    }
+
+    private fun describeScanRules(s: CairnConfigSnapshot): String {
+        val parts = ArrayList<String>(3)
+        s.scanMinDurationSec?.let { sec ->
+            parts.add(if (sec <= 0) "不限时长" else "<${sec}秒")
+        }
+        val folderCount = s.scanExcludedFolders?.size ?: 0
+        if (folderCount > 0) parts.add("$folderCount 个排除目录")
+        val keywordCount = s.scanExcludedKeywords?.size ?: 0
+        if (keywordCount > 0) parts.add("$keywordCount 个排除词")
+        return if (parts.isEmpty()) "已配置" else parts.joinToString(" · ")
+    }
+
+    private fun formatQualityName(code: String): String = when (code.lowercase(Locale.ROOT)) {
+        "low", "128k" -> "流畅音质"
+        "standard", "192k" -> "标准音质"
+        "high", "320k" -> "高品音质"
+        "super", "flac", "lossless" -> "无损音质"
+        else -> code
     }
 
     fun encodeZipBundle(bundle: ConfigBackupBundle): ByteArray {
@@ -294,23 +605,30 @@ object CairnConfigBackupManager {
     suspend fun applyBundle(
         context: Context,
         locator: CairnServiceLocator,
-        bundle: ConfigBackupBundle
+        bundle: ConfigBackupBundle,
+        selectedSections: Set<BackupSection> = BackupSection.entries.toSet()
     ): ConfigImportResult {
-        val base = applySnapshot(context, locator, bundle.snapshot)
+        val filtered = filterBundle(bundle, selectedSections)
+        val base = applySnapshot(context, locator, filtered.snapshot)
         val sections = base.appliedSections.toMutableList()
         var skippedOnline = base.skippedOnlineSection
         var importedCount = 0
 
-        bundle.userData?.takeIf { !it.isEmpty }?.let { userData ->
+        filtered.userData?.takeIf { !it.isEmpty }?.let { userData ->
             locator.repository.importUserDataBackup(userData)
-            sections.add("听歌数据与歌单")
+            val hasPlaylists = userData.playlists.any { it.entries.isNotEmpty() || !it.isSystemFavorites } ||
+                userData.localOnlineLinks.isNotEmpty()
+            val hasStats = userData.playStats.isNotEmpty()
+            if (hasPlaylists) sections.add("收藏与歌单")
+            if (hasStats) sections.add("听歌统计")
+            if (!hasPlaylists && !hasStats) sections.add("听歌数据与歌单")
         }
 
-        if (bundle.plugins.isNotEmpty()) {
+        if (filtered.plugins.isNotEmpty()) {
             if (!locator.flavorCapabilities.isOnlineEnabled) {
                 skippedOnline = true
             } else {
-                importedCount = locator.flavorCapabilities.onlineSourceEngine.importInstalledPluginsBackup(bundle.plugins)
+                importedCount = locator.flavorCapabilities.onlineSourceEngine.importInstalledPluginsBackup(filtered.plugins)
                 if (importedCount > 0 && "音源插件" !in sections) {
                     sections.add("音源插件($importedCount)")
                 }
@@ -417,23 +735,26 @@ object CairnConfigBackupManager {
         if (scanApplied) applied.add("曲库扫描规则")
 
         // 4. Online settings (full flavor only)
-        val hasOnlineFields = !snapshot.onlinePreferredQuality.isNullOrBlank() ||
-            !snapshot.onlineMetadataServicesJson.isNullOrBlank() ||
-            !snapshot.onlineSourceHubJson.isNullOrBlank()
+        val hasQuality = !snapshot.onlinePreferredQuality.isNullOrBlank()
+        val hasMetadata = !snapshot.onlineMetadataServicesJson.isNullOrBlank()
+        val hasSourceHub = !snapshot.onlineSourceHubJson.isNullOrBlank()
+        val hasOnlineFields = hasQuality || hasMetadata || hasSourceHub
         var skippedOnline = false
         if (hasOnlineFields) {
             if (locator.flavorCapabilities.isOnlineEnabled) {
                 val engine = locator.flavorCapabilities.onlineSourceEngine
                 snapshot.onlinePreferredQuality?.takeIf { it.isNotBlank() }?.let {
                     engine.setPreferredQuality(it)
-                }
-                snapshot.onlineMetadataServicesJson?.takeIf { it.isNotBlank() }?.let {
-                    engine.importMetadataServicesJsonBackup(it)
+                    applied.add("音质偏好")
                 }
                 snapshot.onlineSourceHubJson?.takeIf { it.isNotBlank() }?.let {
                     engine.importSourceHubBackupJson(it)
+                    applied.add("音源汇总仓库")
                 }
-                applied.add("在线音源设置")
+                snapshot.onlineMetadataServicesJson?.takeIf { it.isNotBlank() }?.let {
+                    engine.importMetadataServicesJsonBackup(it)
+                    applied.add("元数据服务")
+                }
             } else {
                 skippedOnline = true
             }
@@ -447,22 +768,22 @@ object CairnConfigBackupManager {
 
     fun encodeSnapshot(s: CairnConfigSnapshot): String = buildString(1024) {
         append("{\n")
-        append("  \"app\": ").append(quote(CairnConfigSnapshot.APP_SIGNATURE)).append(",\n")
-        append("  \"formatVersion\": ").append(s.formatVersion).append(",\n")
-        append("  \"edition\": ").append(quote(s.edition)).append(",\n")
-        append("  \"exportedAt\": ").append(quote(s.exportedAt)).append(",\n")
+        val blocks = ArrayList<String>(8)
+        blocks.add("  \"app\": ${quote(CairnConfigSnapshot.APP_SIGNATURE)}")
+        blocks.add("  \"formatVersion\": ${s.formatVersion}")
+        blocks.add("  \"edition\": ${quote(s.edition)}")
+        blocks.add("  \"exportedAt\": ${quote(s.exportedAt)}")
 
-        append("  \"appearance\": {\n")
         val appEntries = listOfNotNull(
             s.nightMode?.let { "    \"nightMode\": $it" },
             s.themeSource?.let { "    \"themeSource\": $it" },
             s.customSeed?.let { "    \"customSeed\": $it" },
             s.coverThemeEnabled?.let { "    \"coverThemeEnabled\": $it" }
         )
-        append(appEntries.joinToString(",\n"))
-        append("\n  },\n")
+        if (appEntries.isNotEmpty()) {
+            blocks.add("  \"appearance\": {\n${appEntries.joinToString(",\n")}\n  }")
+        }
 
-        append("  \"player\": {\n")
         val playerEntries = listOfNotNull(
             s.dynamicBackground?.let { "    \"dynamicBackground\": $it" },
             s.waveformDisplayMode?.let { "    \"waveformDisplayMode\": ${quote(it)}" },
@@ -478,10 +799,10 @@ object CairnConfigBackupManager {
             s.shuffleSimilarity?.let { "    \"shuffleSimilarity\": $it" },
             s.statusBarLyricEnabled?.let { "    \"statusBarLyricEnabled\": $it" }
         )
-        append(playerEntries.joinToString(",\n"))
-        append("\n  },\n")
+        if (playerEntries.isNotEmpty()) {
+            blocks.add("  \"player\": {\n${playerEntries.joinToString(",\n")}\n  }")
+        }
 
-        append("  \"libraryScan\": {\n")
         val scanEntries = listOfNotNull(
             s.scanMinDurationSec?.let { "    \"minDurationSec\": $it" },
             s.scanExcludedFolders?.let { list ->
@@ -491,8 +812,9 @@ object CairnConfigBackupManager {
                 "    \"excludedKeywords\": [${list.joinToString(", ") { quote(it) }}]"
             }
         )
-        append(scanEntries.joinToString(",\n"))
-        append("\n  }")
+        if (scanEntries.isNotEmpty()) {
+            blocks.add("  \"libraryScan\": {\n${scanEntries.joinToString(",\n")}\n  }")
+        }
 
         val onlineEntries = listOfNotNull(
             s.onlinePreferredQuality?.let { "    \"preferredQuality\": ${quote(it)}" },
@@ -500,10 +822,10 @@ object CairnConfigBackupManager {
             s.onlineSourceHubJson?.let { "    \"sourceHubJson\": ${quote(it)}" }
         )
         if (onlineEntries.isNotEmpty()) {
-            append(",\n  \"online\": {\n")
-            append(onlineEntries.joinToString(",\n"))
-            append("\n  }")
+            blocks.add("  \"online\": {\n${onlineEntries.joinToString(",\n")}\n  }")
         }
+
+        append(blocks.joinToString(",\n"))
         append("\n}\n")
     }
 

@@ -604,11 +604,14 @@ class CairnDatabaseHelper(context: Context) : SQLiteOpenHelper(
             }
         }
 
+        val localOnlineLinks = runCatching { getLocalOnlineLinks() }.getOrDefault(emptyList())
+
         return UserDataBackup(
             formatVersion = UserDataBackup.CURRENT_FORMAT_VERSION,
             playStats = playStats,
             playlists = playlists,
-            tracks = tracks
+            tracks = tracks,
+            localOnlineLinks = localOnlineLinks
         )
     }
 
@@ -618,6 +621,7 @@ class CairnDatabaseHelper(context: Context) : SQLiteOpenHelper(
         var mergedStats = 0
         var mergedPlaylists = 0
         var mergedLinks = 0
+        var mergedOnlineLinks = 0
 
         db.beginTransaction()
         try {
@@ -702,6 +706,13 @@ class CairnDatabaseHelper(context: Context) : SQLiteOpenHelper(
                 }
             }
 
+            // 5. Restore manual local-to-online track pairings.
+            for (link in backup.localOnlineLinks) {
+                if (link.localTrackId.isBlank() || link.onlineTrackId.isBlank()) continue
+                upsertLocalOnlineLinkLocked(db, link)
+                mergedOnlineLinks++
+            }
+
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()
@@ -710,7 +721,8 @@ class CairnDatabaseHelper(context: Context) : SQLiteOpenHelper(
         return UserDataImportSummary(
             mergedStatsCount = mergedStats,
             mergedPlaylistCount = mergedPlaylists,
-            mergedTrackLinkCount = mergedLinks
+            mergedTrackLinkCount = mergedLinks,
+            mergedOnlineLinkCount = mergedOnlineLinks
         )
     }
 
@@ -1021,38 +1033,42 @@ class CairnDatabaseHelper(context: Context) : SQLiteOpenHelper(
         val db = writableDatabase
         db.beginTransaction()
         try {
-            if (link.onlineTrackId.isNotBlank()) {
-                db.delete(
-                    "local_online_links",
-                    "online_track_id = ? AND local_track_id != ?",
-                    arrayOf(link.onlineTrackId, link.localTrackId)
-                )
-            }
-            if (link.platform.isNotBlank() && link.sourceTrackId.isNotBlank()) {
-                db.delete(
-                    "local_online_links",
-                    "platform = ? AND source_track_id = ? AND local_track_id != ?",
-                    arrayOf(link.platform, link.sourceTrackId, link.localTrackId)
-                )
-            }
-            val cv = ContentValues().apply {
-                put("local_track_id", link.localTrackId)
-                put("file_path", link.filePath)
-                put("online_track_id", link.onlineTrackId)
-                put("platform", link.platform)
-                put("source_track_id", link.sourceTrackId)
-                put("quality", link.quality)
-                put("title", link.title)
-                put("artist", link.artist)
-                put("album", link.album)
-                put("artwork_uri", link.artworkUri)
-                put("linked_at", link.linkedAt)
-            }
-            db.insertWithOnConflict("local_online_links", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+            upsertLocalOnlineLinkLocked(db, link)
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()
         }
+    }
+
+    private fun upsertLocalOnlineLinkLocked(db: SQLiteDatabase, link: LocalOnlineLink) {
+        if (link.onlineTrackId.isNotBlank()) {
+            db.delete(
+                "local_online_links",
+                "online_track_id = ? AND local_track_id != ?",
+                arrayOf(link.onlineTrackId, link.localTrackId)
+            )
+        }
+        if (link.platform.isNotBlank() && link.sourceTrackId.isNotBlank()) {
+            db.delete(
+                "local_online_links",
+                "platform = ? AND source_track_id = ? AND local_track_id != ?",
+                arrayOf(link.platform, link.sourceTrackId, link.localTrackId)
+            )
+        }
+        val cv = ContentValues().apply {
+            put("local_track_id", link.localTrackId)
+            put("file_path", link.filePath)
+            put("online_track_id", link.onlineTrackId)
+            put("platform", link.platform)
+            put("source_track_id", link.sourceTrackId)
+            put("quality", link.quality)
+            put("title", link.title)
+            put("artist", link.artist)
+            put("album", link.album)
+            put("artwork_uri", link.artworkUri)
+            put("linked_at", link.linkedAt)
+        }
+        db.insertWithOnConflict("local_online_links", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
     }
 
     fun deleteLocalOnlineLink(localTrackId: String) {

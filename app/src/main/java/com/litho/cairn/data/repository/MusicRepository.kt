@@ -335,6 +335,9 @@ class MusicRepository(
     suspend fun importUserDataBackup(backup: UserDataBackup): UserDataImportSummary = withContext(Dispatchers.IO) {
         val summary = db.importUserDataBackup(backup)
         refreshPlaylistsLocked()
+        if (backup.localOnlineLinks.isNotEmpty() && rawLocalTracks.isNotEmpty()) {
+            publishLocalTracks(mergeStoredLinks(rawLocalTracks))
+        }
         summary
     }
 
