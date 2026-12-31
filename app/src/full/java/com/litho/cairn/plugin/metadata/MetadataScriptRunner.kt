@@ -10,7 +10,9 @@ import com.litho.cairn.plugin.PluginCryptoBridge
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
@@ -24,6 +26,8 @@ import okhttp3.Response
 import java.io.IOException
 import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.resume
 
 /**
@@ -42,70 +46,83 @@ class MetadataScriptRunner(
         val script = config.script.trim()
         if (script.isEmpty()) return@withContext "null"
 
-        val quickJs = QuickJs.create(Dispatchers.IO)
+        // Pin each QuickJS runtime strictly to a single dedicated OS thread so native JSRuntime
+        // calls, async Promise continuations, and close() can never race across Dispatchers.IO threads.
+        val jsExecutor = Executors.newSingleThreadExecutor { runnable ->
+            Thread(runnable, "cairn-meta-qjs").apply { isDaemon = true }
+        }
+        val jsDispatcher = jsExecutor.asCoroutineDispatcher()
+        val closed = AtomicBoolean(false)
         val resultDeferred = CompletableDeferred<String>()
         val activeCalls = Collections.newSetFromMap(ConcurrentHashMap<Call, Boolean>())
+        var quickJs: QuickJs? = null
         try {
-            quickJs.define("console") {
-                function("log") { args ->
-                    CairnLogger.d(TAG, LogSanitizer.sanitize(args.joinToString(" ") { it?.toString().orEmpty() }))
-                }
-                function("warn") { args ->
-                    CairnLogger.w(TAG, LogSanitizer.sanitize(args.joinToString(" ") { it?.toString().orEmpty() }))
-                }
-                function("error") { args ->
-                    CairnLogger.e(TAG, LogSanitizer.sanitize(args.joinToString(" ") { it?.toString().orEmpty() }))
-                }
-            }
+            val runtime = withContext(jsDispatcher) {
+                QuickJs.create(jsDispatcher).also { qjs ->
+                    quickJs = qjs
+                    qjs.define("console") {
+                        function("log") { args ->
+                            CairnLogger.d(TAG, LogSanitizer.sanitize(args.joinToString(" ") { it?.toString().orEmpty() }))
+                        }
+                        function("warn") { args ->
+                            CairnLogger.w(TAG, LogSanitizer.sanitize(args.joinToString(" ") { it?.toString().orEmpty() }))
+                        }
+                        function("error") { args ->
+                            CairnLogger.e(TAG, LogSanitizer.sanitize(args.joinToString(" ") { it?.toString().orEmpty() }))
+                        }
+                    }
 
-            quickJs.define("__cairnMeta") {
-                function("complete") { args ->
-                    if (!resultDeferred.isCompleted) {
-                        resultDeferred.complete(args.getOrNull(0)?.toString() ?: "null")
+                    qjs.define("__cairnMeta") {
+                        function("complete") { args ->
+                            if (!resultDeferred.isCompleted) {
+                                resultDeferred.complete(args.getOrNull(0)?.toString() ?: "null")
+                            }
+                        }
+                        function("fail") { args ->
+                            if (!resultDeferred.isCompleted) {
+                                val msg = LogSanitizer.sanitize(args.getOrNull(0)?.toString() ?: "Metadata script error")
+                                resultDeferred.completeExceptionally(IllegalStateException(msg))
+                            }
+                        }
+                        asyncFunction("fetch") { args ->
+                            if (closed.get()) return@asyncFunction encodeFetchError("Canceled")
+                            val url = args.getOrNull(0)?.toString().orEmpty()
+                            val optionsJson = args.getOrNull(1)?.toString()
+                            performFetch(url, optionsJson, config.headers, activeCalls, closed)
+                        }
+                        function("hash") { args ->
+                            PluginCryptoBridge.hashHex(
+                                args.getOrNull(0)?.toString().orEmpty(),
+                                args.getOrNull(1)?.toString().orEmpty()
+                            )
+                        }
+                        function("aes") { args ->
+                            PluginCryptoBridge.aesHex(
+                                args.getOrNull(0) as? Boolean ?: (args.getOrNull(0)?.toString() == "true"),
+                                args.getOrNull(1)?.toString().orEmpty(),
+                                args.getOrNull(2)?.toString().orEmpty(),
+                                args.getOrNull(3)?.toString().orEmpty(),
+                                args.getOrNull(4)?.toString(),
+                                args.getOrNull(5)?.toString().orEmpty()
+                            )
+                        }
+                        function("rsaEncryptHex") { args ->
+                            PluginCryptoBridge.rsaEncryptHex(
+                                args.getOrNull(0)?.toString().orEmpty(),
+                                args.getOrNull(1)?.toString().orEmpty(),
+                                args.getOrNull(2)?.toString() ?: "NoPadding"
+                            )
+                        }
+                        function("randomBytesHex") { args ->
+                            PluginCryptoBridge.randomBytesHex((args.getOrNull(0) as? Number)?.toInt() ?: 16)
+                        }
+                        function("zlibInflateHex") { args ->
+                            PluginCryptoBridge.zlibInflateHex(args.getOrNull(0)?.toString().orEmpty())
+                        }
+                        function("zlibDeflateHex") { args ->
+                            PluginCryptoBridge.zlibDeflateHex(args.getOrNull(0)?.toString().orEmpty())
+                        }
                     }
-                }
-                function("fail") { args ->
-                    if (!resultDeferred.isCompleted) {
-                        val msg = LogSanitizer.sanitize(args.getOrNull(0)?.toString() ?: "Metadata script error")
-                        resultDeferred.completeExceptionally(IllegalStateException(msg))
-                    }
-                }
-                asyncFunction("fetch") { args ->
-                    val url = args.getOrNull(0)?.toString().orEmpty()
-                    val optionsJson = args.getOrNull(1)?.toString()
-                    performFetch(url, optionsJson, config.headers, activeCalls)
-                }
-                function("hash") { args ->
-                    PluginCryptoBridge.hashHex(
-                        args.getOrNull(0)?.toString().orEmpty(),
-                        args.getOrNull(1)?.toString().orEmpty()
-                    )
-                }
-                function("aes") { args ->
-                    PluginCryptoBridge.aesHex(
-                        args.getOrNull(0) as? Boolean ?: (args.getOrNull(0)?.toString() == "true"),
-                        args.getOrNull(1)?.toString().orEmpty(),
-                        args.getOrNull(2)?.toString().orEmpty(),
-                        args.getOrNull(3)?.toString().orEmpty(),
-                        args.getOrNull(4)?.toString(),
-                        args.getOrNull(5)?.toString().orEmpty()
-                    )
-                }
-                function("rsaEncryptHex") { args ->
-                    PluginCryptoBridge.rsaEncryptHex(
-                        args.getOrNull(0)?.toString().orEmpty(),
-                        args.getOrNull(1)?.toString().orEmpty(),
-                        args.getOrNull(2)?.toString() ?: "NoPadding"
-                    )
-                }
-                function("randomBytesHex") { args ->
-                    PluginCryptoBridge.randomBytesHex((args.getOrNull(0) as? Number)?.toInt() ?: 16)
-                }
-                function("zlibInflateHex") { args ->
-                    PluginCryptoBridge.zlibInflateHex(args.getOrNull(0)?.toString().orEmpty())
-                }
-                function("zlibDeflateHex") { args ->
-                    PluginCryptoBridge.zlibDeflateHex(args.getOrNull(0)?.toString().orEmpty())
                 }
             }
 
@@ -166,16 +183,23 @@ class MetadataScriptRunner(
 
             try {
                 withTimeout(SCRIPT_TIMEOUT_MS) {
-                    quickJs.evaluate<Any?>(wrapperJs)
+                    withContext(jsDispatcher) {
+                        runtime.evaluate<Any?>(wrapperJs)
+                    }
                     resultDeferred.await()
                 }
             } catch (te: TimeoutCancellationException) {
                 throw IOException("元数据脚本执行超时 (${SCRIPT_TIMEOUT_MS / 1000}s)", te)
             }
         } finally {
+            closed.set(true)
             activeCalls.forEach { call -> runCatching { call.cancel() } }
             activeCalls.clear()
-            runCatching { quickJs.close() }
+            withContext(NonCancellable + jsDispatcher) {
+                runCatching { quickJs?.close() }
+            }
+            runCatching { jsDispatcher.close() }
+            runCatching { jsExecutor.shutdown() }
         }
     }
 
@@ -183,8 +207,10 @@ class MetadataScriptRunner(
         url: String,
         optionsJson: String?,
         defaultHeaders: Map<String, String>,
-        activeCalls: MutableSet<Call>
+        activeCalls: MutableSet<Call>,
+        closed: AtomicBoolean
     ): String = withContext(Dispatchers.IO) {
+        if (closed.get()) return@withContext encodeFetchError("Canceled")
         when (val check = NetworkUrlValidator.validateUrl(url)) {
             is NetworkUrlValidator.ValidationResult.Blocked -> return@withContext encodeFetchError(check.reason)
             is NetworkUrlValidator.ValidationResult.Allowed -> Unit
@@ -226,8 +252,14 @@ class MetadataScriptRunner(
         }
 
         return@withContext try {
+            if (closed.get()) return@withContext encodeFetchError("Canceled")
             val call = httpClient.newCall(reqBuilder.build())
             activeCalls.add(call)
+            if (closed.get()) {
+                activeCalls.remove(call)
+                call.cancel()
+                return@withContext encodeFetchError("Canceled")
+            }
             suspendCancellableCoroutine { cont ->
                 cont.invokeOnCancellation {
                     activeCalls.remove(call)

@@ -12,9 +12,11 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExecutorCoroutineDispatcher
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -39,6 +41,8 @@ import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -168,23 +172,39 @@ class LxRuntimePool(
     private class LxVmSession(
         val pluginId: String,
         val scriptHash: String,
+        val jsExecutor: ExecutorService,
+        val jsDispatcher: ExecutorCoroutineDispatcher,
         val quickJs: QuickJs,
         val mutex: Mutex = Mutex(),
         val pendingCalls: ConcurrentHashMap<Int, CompletableDeferred<String>> = ConcurrentHashMap(),
         val activeHttpCalls: ConcurrentHashMap<Int, ActiveHttpHandle> = ConcurrentHashMap(),
         val activeTimers: ConcurrentHashMap<Int, CompletableDeferred<Unit>> = ConcurrentHashMap(),
         val nextCallId: AtomicInteger = AtomicInteger(1),
+        val closed: AtomicBoolean = AtomicBoolean(false),
         @Volatile var lastUsedAtMs: Long = 0L,
         @Volatile var inited: Boolean = false
     ) {
         fun close() {
+            if (!closed.compareAndSet(false, true)) return
+            inited = false
             activeTimers.values.forEach { it.complete(Unit) }
             activeTimers.clear()
             activeHttpCalls.values.forEach { it.cancel() }
             activeHttpCalls.clear()
             pendingCalls.values.forEach { it.cancel() }
             pendingCalls.clear()
-            runCatching { quickJs.close() }
+            // Always free QuickJS native runtime on its own dedicated single OS thread to avoid
+            // use-after-free SIGSEGV races with in-flight evaluate() or async Promise continuations.
+            runCatching {
+                jsExecutor.execute {
+                    runCatching { quickJs.close() }
+                    runCatching { jsDispatcher.close() }
+                    runCatching { jsExecutor.shutdown() }
+                }
+            }.onFailure {
+                runCatching { jsDispatcher.close() }
+                runCatching { jsExecutor.shutdown() }
+            }
         }
     }
 
@@ -238,8 +258,8 @@ class LxRuntimePool(
         val session = acquireWarmSession(plugin.id, scriptHash, scriptContent)
         try {
             session.mutex.withLock {
-                if (!session.inited) {
-                    throw IllegalStateException("LX 会话尚未初始化")
+                if (session.closed.get() || !session.inited) {
+                    throw IllegalStateException("LX 会话尚未初始化或已关闭")
                 }
                 val callId = session.nextCallId.getAndIncrement()
                 val deferred = CompletableDeferred<String>()
@@ -251,7 +271,10 @@ class LxRuntimePool(
                         "${MiniJson.quote(quality.orEmpty())}, " +
                         "${MiniJson.quote(musicInfoJson)});"
                     withTimeout(REQUEST_TIMEOUT_MS) {
-                        session.quickJs.evaluate<Any?>(invokeJs)
+                        withContext(session.jsDispatcher) {
+                            if (session.closed.get()) throw CancellationException("LX session closed")
+                            session.quickJs.evaluate<Any?>(invokeJs)
+                        }
                         deferred.await()
                     }
                 } finally {
@@ -363,16 +386,30 @@ class LxRuntimePool(
         scriptContent: String,
         header: LxProtocolParser.LxScriptHeader
     ): InitResult {
-        val quickJs = QuickJs.create(Dispatchers.IO)
+        val jsExecutor = Executors.newSingleThreadExecutor { runnable ->
+            Thread(runnable, "cairn-lx-qjs").apply { isDaemon = true }
+        }
+        val jsDispatcher = jsExecutor.asCoroutineDispatcher()
+        val quickJs = try {
+            withContext(jsDispatcher) { QuickJs.create(jsDispatcher) }
+        } catch (t: Throwable) {
+            runCatching { jsDispatcher.close() }
+            runCatching { jsExecutor.shutdown() }
+            throw t
+        }
         val session = LxVmSession(
             pluginId = pluginId,
             scriptHash = scriptHash,
+            jsExecutor = jsExecutor,
+            jsDispatcher = jsDispatcher,
             quickJs = quickJs,
             lastUsedAtMs = clockMs()
         )
         try {
-            installHostBindings(session)
-            quickJs.evaluate<Any?>(LX_BOOTSTRAP_JS)
+            withContext(jsDispatcher) {
+                installHostBindings(session)
+                quickJs.evaluate<Any?>(LX_BOOTSTRAP_JS)
+            }
 
             val scriptInfoJson = MiniJson.encode(
                 linkedMapOf(
@@ -391,7 +428,9 @@ class LxRuntimePool(
                     val bootJs = "globalThis.__lxBootAndAwaitInit($callId, " +
                         "${MiniJson.quote(scriptContent)}, " +
                         "${MiniJson.quote(scriptInfoJson)});"
-                    quickJs.evaluate<Any?>(bootJs)
+                    withContext(jsDispatcher) {
+                        quickJs.evaluate<Any?>(bootJs)
+                    }
                     initDeferred.await()
                 }
             } catch (te: TimeoutCancellationException) {
@@ -437,6 +476,7 @@ class LxRuntimePool(
 
         qjs.define("__lxNative") {
             asyncFunction("delay") { args ->
+                if (session.closed.get()) return@asyncFunction false
                 val timerId = (args.getOrNull(0) as? Number)?.toInt() ?: 0
                 val ms = ((args.getOrNull(1) as? Number)?.toLong() ?: 0L).coerceIn(0L, 30_000L)
                 if (ms <= 0L) return@asyncFunction true
@@ -466,8 +506,9 @@ class LxRuntimePool(
                 session.activeTimers.putIfAbsent(timerId, CompletableDeferred(Unit))?.complete(Unit)
             }
             asyncFunction("httpRequest") { args ->
-                val reqId = (args.getOrNull(0) as? Number)?.toInt() ?: 0
                 val url = args.getOrNull(1)?.toString().orEmpty()
+                if (session.closed.get()) return@asyncFunction encodeHttpError(url, "Canceled")
+                val reqId = (args.getOrNull(0) as? Number)?.toInt() ?: 0
                 val optionsJson = args.getOrNull(2)?.toString()
                 performHttpRequest(session, reqId, url, optionsJson)
             }
