@@ -47,6 +47,7 @@ import com.litho.cairn.ui.common.CairnMotion
 import com.litho.cairn.ui.common.TrackActionsHelper
 import com.litho.cairn.ui.common.enableSeamlessEdgeToEdge
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -166,8 +167,12 @@ class PluginManagerActivity : AppCompatActivity() {
 
         val hubAdapter = HubSourceAdapter(
             isInstalled = { remote ->
+                val remoteUrls = remote.allUrls.toSet()
+                val remoteKeys = remoteUrls.map(SourceHubParser::canonicalUrlKey).toSet()
                 engine.plugins.value.any { installed ->
-                    installed.sourceUrl == remote.url || installed.name.equals(remote.name, ignoreCase = true)
+                    val installedUrl = installed.sourceUrl
+                    (installedUrl != null && (installedUrl in remoteUrls || SourceHubParser.canonicalUrlKey(installedUrl) in remoteKeys)) ||
+                        installed.name.equals(remote.name, ignoreCase = true)
                 }
             },
             onInstall = { remote, markDone ->
@@ -192,28 +197,69 @@ class PluginManagerActivity : AppCompatActivity() {
         sheetBinding.recyclerHubSources.adapter = hubAdapter
 
         var currentRepo: SourceHubRepo? = null
+        var catalogLoadJob: Job? = null
 
-        fun loadRepoCatalog(repo: SourceHubRepo) {
+        fun formatCatalogSummary(catalog: RemoteSourceHubCatalog, cacheNote: String? = null): String {
+            if (catalog.sources.isEmpty()) {
+                return "未在该仓库中解析到可用的 .js 音源链接"
+            }
+            val title = catalog.title?.let { "$it · " }.orEmpty()
+            val dedupSuffix = if (catalog.deduplicatedCount > 0) {
+                "（已合并 ${catalog.deduplicatedCount} 条备用/重复链接）"
+            } else {
+                ""
+            }
+            val cacheSuffix = cacheNote?.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()
+            return "${title}共解析到 ${catalog.sources.size} 个音源$dedupSuffix$cacheSuffix"
+        }
+
+        fun loadRepoCatalog(repo: SourceHubRepo, forceRefresh: Boolean = false) {
             currentRepo = repo
             hubRepo.setSelectedRepoId(repo.id)
-            sheetBinding.hubProgress.visibility = View.VISIBLE
-            sheetBinding.textHubStatus.text = "正在拉取 ${repo.name}…"
-            lifecycleScope.launch {
+            catalogLoadJob?.cancel()
+            catalogLoadJob = lifecycleScope.launch {
+                val cached = hubRepo.getCachedCatalog(repo.url)
+                if (cached != null) {
+                    hubAdapter.submitList(cached.catalog.sources)
+                    val ageText = hubRepo.formatCacheAge(cached.fetchedAtMs)
+                    if (!forceRefresh && hubRepo.isCacheFresh(cached)) {
+                        sheetBinding.hubProgress.visibility = View.GONE
+                        sheetBinding.textHubStatus.text = formatCatalogSummary(
+                            cached.catalog,
+                            cacheNote = "缓存于 $ageText"
+                        )
+                        return@launch
+                    }
+                    sheetBinding.hubProgress.visibility = View.VISIBLE
+                    sheetBinding.textHubStatus.text = if (forceRefresh) {
+                        "正在刷新 ${repo.name}…"
+                    } else {
+                        "已加载缓存（$ageText），正在后台更新…"
+                    }
+                } else {
+                    hubAdapter.submitList(emptyList())
+                    sheetBinding.hubProgress.visibility = View.VISIBLE
+                    sheetBinding.textHubStatus.text = "正在拉取 ${repo.name}…"
+                }
+
                 hubRepo.fetchCatalog(repo.url)
                     .onSuccess { catalog ->
+                        if (currentRepo?.id != repo.id) return@onSuccess
                         sheetBinding.hubProgress.visibility = View.GONE
                         hubAdapter.submitList(catalog.sources)
-                        sheetBinding.textHubStatus.text = if (catalog.sources.isEmpty()) {
-                            "未在该仓库中解析到可用的 .js 音源链接"
-                        } else {
-                            val title = catalog.title?.let { "$it · " }.orEmpty()
-                            "${title}共解析到 ${catalog.sources.size} 个音源"
-                        }
+                        sheetBinding.textHubStatus.text = formatCatalogSummary(catalog)
                     }
                     .onFailure { err ->
+                        if (currentRepo?.id != repo.id) return@onFailure
                         sheetBinding.hubProgress.visibility = View.GONE
-                        hubAdapter.submitList(emptyList())
-                        sheetBinding.textHubStatus.text = "加载失败：${err.message}"
+                        if (cached != null) {
+                            val ageText = hubRepo.formatCacheAge(cached.fetchedAtMs)
+                            sheetBinding.textHubStatus.text =
+                                "刷新失败，已显示缓存（$ageText）：${err.message}"
+                        } else {
+                            hubAdapter.submitList(emptyList())
+                            sheetBinding.textHubStatus.text = "加载失败：${err.message}"
+                        }
                     }
             }
         }
@@ -266,7 +312,7 @@ class PluginManagerActivity : AppCompatActivity() {
             }
         }
         sheetBinding.btnRefreshRepo.setOnClickListener {
-            currentRepo?.let(::loadRepoCatalog)
+            currentRepo?.let { loadRepoCatalog(it, forceRefresh = true) }
         }
         sheetBinding.btnDeleteRepo.setOnClickListener {
             val target = currentRepo ?: return@setOnClickListener
@@ -274,11 +320,17 @@ class PluginManagerActivity : AppCompatActivity() {
                 .setTitle("删除仓库")
                 .setMessage("确认移除汇总仓库「${target.name}」吗？")
                 .setPositiveButton(R.string.action_delete) { _, _ ->
+                    catalogLoadJob?.cancel()
                     hubRepo.deleteRepo(target.id)
                     renderRepos(autoLoadSelected = true)
                 }
                 .setNegativeButton(R.string.action_cancel, null)
                 .show()
+        }
+
+        sheet.setOnDismissListener {
+            catalogLoadJob?.cancel()
+            catalogLoadJob = null
         }
 
         renderRepos(autoLoadSelected = true)
@@ -575,6 +627,9 @@ private class HubSourceAdapter(
                 if (item.platforms.isNotEmpty()) {
                     add(item.platforms.joinToString("/") { MusicPlatform.shortBadge(it) })
                 }
+                if (item.backupUrls.isNotEmpty()) {
+                    add("${item.allUrls.size} 条线路")
+                }
             }
             binding.hubSourceMeta.text = if (metaParts.isNotEmpty()) {
                 metaParts.joinToString(" · ")
@@ -599,7 +654,7 @@ private class HubSourceAdapter(
     companion object {
         private val DIFF = object : DiffUtil.ItemCallback<RemoteLxSource>() {
             override fun areItemsTheSame(oldItem: RemoteLxSource, newItem: RemoteLxSource): Boolean =
-                oldItem.url == newItem.url
+                SourceHubParser.canonicalUrlKey(oldItem.url) == SourceHubParser.canonicalUrlKey(newItem.url)
 
             override fun areContentsTheSame(oldItem: RemoteLxSource, newItem: RemoteLxSource): Boolean =
                 oldItem == newItem

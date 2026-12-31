@@ -2,11 +2,17 @@ package com.litho.cairn.plugin
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 
 class SourceHubParserTest {
+
+    @get:Rule
+    val tempFolder = TemporaryFolder()
 
     @Test
     fun normalizesGithubRepoUrlsAndDetectsDirectJs() {
@@ -77,5 +83,130 @@ class SourceHubParserTest {
         assertEquals("示例源丙", mdCatalog.sources[2].name)
         assertEquals("https://raw.githubusercontent.com/example-org/sample-source-hub/main/gamma/latest.js", mdCatalog.sources[2].url)
         assertNull(SourceHubParser.resolveScriptUrl(baseUrl, "file:///etc/passwd"))
+    }
+
+    @Test
+    fun deduplicatesMirrorsBackupLinksAndTableRowAlternativesWhilePreservingBackups() {
+        val baseUrl = "https://raw.githubusercontent.com/example-org/hub/main/README.md"
+        val markdown = """
+            # LX 音源汇总
+            | 名称 | 线路 |
+            | --- | --- |
+            | 野花音源 | [GitHub](https://raw.githubusercontent.com/example-org/wildflower/main/wildflower.js) / [jsDelivr](https://fastly.jsdelivr.net/gh/example-org/wildflower@main/wildflower.js) / [备用线路](https://cdn.example.net/backup/wf.js) |
+            | 野花音源（备用） | https://ghproxy.com/https://raw.githubusercontent.com/example-org/wildflower/refs/heads/main/wildflower.js |
+            - 星海音源：[主链](https://raw.githubusercontent.com/example-org/star/main/star.js) [镜像](https://raw.gitmirror.com/example-org/star/main/star.js)
+            - 独立音源：https://other.example.org/independent.js
+        """.trimIndent()
+
+        val catalog = SourceHubParser.parseCatalog(markdown, baseUrl)
+        assertEquals(3, catalog.sources.size)
+        assertTrue("Expected duplicates merged", catalog.deduplicatedCount >= 4)
+
+        val wildflower = catalog.sources[0]
+        assertEquals("野花音源", wildflower.name)
+        assertEquals("https://raw.githubusercontent.com/example-org/wildflower/main/wildflower.js", wildflower.url)
+        assertTrue(wildflower.backupUrls.contains("https://fastly.jsdelivr.net/gh/example-org/wildflower@main/wildflower.js"))
+        assertTrue(wildflower.backupUrls.contains("https://cdn.example.net/backup/wf.js"))
+        assertTrue(wildflower.backupUrls.any { it.contains("ghproxy.com") })
+
+        val star = catalog.sources[1]
+        assertEquals("星海音源", star.name)
+        assertEquals(2, star.allUrls.size)
+
+        val independent = catalog.sources[2]
+        assertEquals("独立音源", independent.name)
+        assertEquals(1, independent.allUrls.size)
+    }
+
+    @Test
+    fun deduplicatesJsonBackupEntriesAndMergesMetadata() {
+        val json = """
+            {
+              "title": "聚合源",
+              "sources": [
+                {
+                  "name": "清风音源",
+                  "url": "https://raw.githubusercontent.com/org/qingfeng/main/qf.js",
+                  "version": "2.0.0",
+                  "platforms": ["wy", "tx"]
+                },
+                {
+                  "name": "清风音源（备用线路）",
+                  "url": "https://cdn.jsdelivr.net/gh/org/qingfeng@main/qf.js",
+                  "author": "QFTeam",
+                  "platforms": ["tx", "kw"],
+                  "backupUrls": ["https://mirror.example.org/qf.js"]
+                },
+                {
+                  "name": "落雪自建源",
+                  "url": "https://music.example.org/custom.js"
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val catalog = SourceHubParser.parseCatalog(json, "https://example.com/hub.json")
+        assertEquals(2, catalog.sources.size)
+        assertEquals(1, catalog.deduplicatedCount)
+
+        val qf = catalog.sources[0]
+        assertEquals("清风音源", qf.name)
+        assertEquals("2.0.0", qf.version)
+        assertEquals("QFTeam", qf.author)
+        assertEquals(listOf("wy", "tx", "kw"), qf.platforms)
+        assertEquals(3, qf.allUrls.size)
+    }
+
+    @Test
+    fun persistsAndReadsSourceHubCatalogCacheWithFreshnessAndDeletion() {
+        var nowMs = 1_798_000_000_000L
+        val cacheDir = tempFolder.newFolder("hub_cache")
+        val cache = SourceHubCatalogCache(
+            cacheDir = cacheDir,
+            freshTtlMs = 30L * 60L * 1000L,
+            clockMs = { nowMs }
+        )
+        val repoUrl = "https://github.com/example-org/hub"
+        assertNull(cache.read(repoUrl))
+
+        val original = RemoteSourceHubCatalog(
+            title = "示例汇总仓库",
+            description = "测试描述",
+            sources = listOf(
+                RemoteLxSource(
+                    name = "野花音源",
+                    url = "https://raw.githubusercontent.com/example-org/wf/main/wf.js",
+                    version = "1.5.0",
+                    author = "AuthorA",
+                    platforms = listOf("wy", "tx"),
+                    backupUrls = listOf("https://fastly.jsdelivr.net/gh/example-org/wf@main/wf.js")
+                )
+            ),
+            deduplicatedCount = 2
+        )
+
+        val written = cache.write(repoUrl, original)
+        assertEquals(nowMs, written.fetchedAtMs)
+
+        // Read back with case-insensitive / trimmed URL matching
+        val loaded = cache.read("  HTTPS://GITHUB.COM/example-org/hub  ")
+        assertNotNull(loaded)
+        assertEquals(original, loaded!!.catalog)
+        assertTrue(cache.isFresh(loaded))
+        assertEquals("刚刚", cache.formatAge(loaded.fetchedAtMs))
+
+        // Advance 10 minutes -> still fresh
+        nowMs += 10L * 60L * 1000L
+        assertTrue(cache.isFresh(loaded))
+        assertEquals("10 分钟前", cache.formatAge(loaded.fetchedAtMs))
+
+        // Advance past 30 minutes -> stale, still readable for offline fallback
+        nowMs += 25L * 60L * 1000L
+        assertFalse(cache.isFresh(loaded))
+        assertNotNull(cache.read(repoUrl))
+
+        // Delete removes cache entry cleanly
+        cache.delete(repoUrl)
+        assertNull(cache.read(repoUrl))
     }
 }
