@@ -103,6 +103,75 @@ object CrashDiagnosticsCollector {
         )
     }
 
+    fun collectAbnormalExitSnapshot(
+        context: Context,
+        eventTimestampMs: Long,
+        simpleName: String,
+        exceptionClass: String,
+        message: String,
+        threadName: String,
+        isMainThread: Boolean,
+        stackTraceText: String,
+        hints: List<String>,
+        lastActiveScreenOverride: String? = null
+    ): CrashSnapshot {
+        val ts = eventTimestampMs.takeIf { it > 0L } ?: System.currentTimeMillis()
+        val safeSimple = simpleName.replace(Regex("[^A-Za-z0-9_.-]"), "_").ifEmpty { "AbnormalExit" }
+        val fileTs = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date(ts))
+        val crashId = "${fileTs}_${safeSimple}"
+        val sanitizedMessage = LogSanitizer.sanitize(message)
+        val sanitizedTrace = LogSanitizer.sanitize(stackTraceText)
+        val fingerprint = "exit_${safeSimple.lowercase(Locale.US)}_${ts / 1000L}"
+
+        val analysis = CrashStackAnalyzer.CrashAnalysis(
+            exceptionClass = exceptionClass,
+            simpleName = simpleName,
+            message = sanitizedMessage,
+            rootCauseClass = exceptionClass,
+            rootCauseSimpleName = simpleName,
+            rootCauseMessage = sanitizedMessage,
+            causeChain = listOf(
+                CrashStackAnalyzer.CauseNode(
+                    index = 0,
+                    exceptionClass = exceptionClass,
+                    message = sanitizedMessage,
+                    topFrame = lastActiveScreenOverride
+                )
+            ),
+            appFrames = emptyList(),
+            fingerprint = fingerprint,
+            hints = hints,
+            isThemeRelated = false,
+            fullStackTrace = sanitizedTrace
+        )
+
+        val stateMap = collectAppState(context).toMutableMap()
+        if (!lastActiveScreenOverride.isNullOrBlank()) {
+            stateMap["lastResumedActivity"] = lastActiveScreenOverride
+        }
+
+        return CrashSnapshot(
+            crashId = crashId,
+            timestampMs = ts,
+            timestampIso = formatIsoUtc(ts),
+            localTimeDisplay = formatLocal(ts),
+            analysis = analysis,
+            threadName = threadName,
+            threadId = -1L,
+            threadState = "TERMINATED",
+            isMainThread = isMainThread,
+            appInfo = collectAppInfo(context),
+            deviceInfo = collectDeviceInfo(context),
+            memoryAndStorage = collectMemoryAndStorage(context),
+            appState = stateMap,
+            exitReasons = collectHistoricalExitReasons(context),
+            breadcrumbs = CairnLogger.snapshotBreadcrumbs(),
+            recentLogs = CairnLogger.snapshotRecentLogs(),
+            allThreadsDump = "(Process already terminated prior to startup detection; see stacktrace.txt for system trace.)",
+            logcatTail = collectLogcatTail()
+        )
+    }
+
     fun collectDiagnosticSnapshot(context: Context): DiagnosticSnapshot {
         val now = System.currentTimeMillis()
         return DiagnosticSnapshot(
@@ -397,6 +466,8 @@ object CrashDiagnosticsCollector {
         }
         return fmt.format(Date(timestampMs))
     }
+
+    fun formatLocalTime(timestampMs: Long): String = formatLocal(timestampMs)
 
     private fun formatLocal(timestampMs: Long): String =
         SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS Z", Locale.US).format(Date(timestampMs))

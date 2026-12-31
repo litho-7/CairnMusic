@@ -17,6 +17,7 @@ import androidx.lifecycle.lifecycleScope
 import com.litho.cairn.BuildConfig
 import com.litho.cairn.R
 import com.litho.cairn.databinding.ActivityDiagnosticsBinding
+import com.litho.cairn.diagnostics.AbnormalExitDetector
 import com.litho.cairn.diagnostics.CairnLogger
 import com.litho.cairn.diagnostics.CrashBundleZipper
 import com.litho.cairn.diagnostics.CrashDiagnosticsCollector
@@ -70,6 +71,14 @@ class DiagnosticsActivity : AppCompatActivity() {
 
         buildActionRows()
         refreshSummary()
+        lifecycleScope.launch {
+            val detected = withContext(Dispatchers.IO) {
+                runCatching { AbnormalExitDetector.detectAndArchiveIfNeeded(applicationContext) }.getOrNull()
+            }
+            if (detected != null && !isFinishing && !isDestroyed) {
+                refreshSummary()
+            }
+        }
     }
 
     override fun onResume() {

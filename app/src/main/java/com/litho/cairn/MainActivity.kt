@@ -25,6 +25,8 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.litho.cairn.core.CairnServiceLocator
 import com.litho.cairn.data.repository.MusicRepository
 import com.litho.cairn.databinding.ActivityMainBinding
+import com.litho.cairn.diagnostics.AbnormalExitDetector
+import com.litho.cairn.diagnostics.CrashRecordStore
 import com.litho.cairn.ui.common.CairnFeedback
 import com.litho.cairn.ui.common.CairnMotion
 import com.litho.cairn.ui.common.ChangelogDialog
@@ -32,12 +34,15 @@ import com.litho.cairn.ui.common.MiniPlayerBinder
 import com.litho.cairn.ui.common.SleepTimerDialog
 import com.litho.cairn.ui.common.TrackActionsHelper
 import com.litho.cairn.ui.common.enableSeamlessEdgeToEdge
+import com.litho.cairn.ui.crash.CrashReportActivity
 import com.litho.cairn.ui.home.HomeFragment
 import com.litho.cairn.ui.library.LibraryFragment
 import com.litho.cairn.ui.me.MeFragment
 import com.litho.cairn.ui.search.SearchActivity
 import com.litho.cairn.ui.settings.LibraryScanSettingsActivity
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class MainActivity : AppCompatActivity() {
 
@@ -81,8 +86,47 @@ class MainActivity : AppCompatActivity() {
         observePlayback()
         bootstrapLibrary()
         if (savedInstanceState == null) {
-            binding.root.post { ChangelogDialog.showIfUpgraded(this) }
+            binding.root.post {
+                ChangelogDialog.showIfUpgraded(this)
+                checkAbnormalPreviousExit()
+            }
         }
+    }
+
+    private fun checkAbnormalPreviousExit() {
+        lifecycleScope.launch {
+            val record = withContext(Dispatchers.IO) {
+                runCatching { AbnormalExitDetector.detectAndArchiveIfNeeded(applicationContext) }.getOrNull()
+            } ?: return@launch
+            if (isFinishing || isDestroyed) return@launch
+            AbnormalExitDetector.markPromptShown(applicationContext, record.meta.crashId)
+            showAbnormalExitDialog(record)
+        }
+    }
+
+    private fun showAbnormalExitDialog(record: CrashRecordStore.SavedCrashRecord) {
+        val meta = record.meta
+        val reasonLine = meta.message.ifBlank { meta.simpleName }
+        val timeLine = meta.localTimeDisplay.ifBlank { meta.timestampIso }
+        val body = buildString {
+            append("检测到上次应用异常闪退且未进入崩溃页：\n\n")
+            append("原因：").append(reasonLine).append('\n')
+            if (timeLine.isNotBlank()) {
+                append("时间：").append(timeLine).append('\n')
+            }
+            append("\n已自动保存系统退出信息与上次运行日志，可立即查看或一键导出诊断包。")
+        }
+        CairnAlertDialogBuilder(this)
+            .setTitle("检测到上次异常闪退")
+            .setMessage(body)
+            .setPositiveButton("查看并导出") { _, _ ->
+                val intent = Intent(this, CrashReportActivity::class.java)
+                    .putExtra(CrashReportActivity.EXTRA_CRASH_DIR, record.dir.absolutePath)
+                    .putExtra(CrashReportActivity.EXTRA_VIEW_ONLY, true)
+                CairnMotion.startSlidePage(this, intent)
+            }
+            .setNegativeButton("稍后", null)
+            .show()
     }
 
     private fun applyEdgeToEdgeInsets() {

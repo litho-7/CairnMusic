@@ -86,10 +86,18 @@ object CrashBundleZipper {
             writeTextEntry(zos, "logcat.txt", logcatText)
 
             if (latestCrashDir != null && latestCrashDir.isDirectory) {
+                val addedCrashFiles = HashSet<String>()
                 orderedCrashFiles.forEach { fileName ->
                     val crashFile = File(latestCrashDir, fileName)
                     if (crashFile.isFile) {
                         writeFileEntry(zos, "last_crash/$fileName", crashFile)
+                        addedCrashFiles.add(fileName)
+                    }
+                }
+                latestCrashDir.listFiles()?.sortedBy { it.name }?.forEach { crashFile ->
+                    if (crashFile.isFile && crashFile.name !in addedCrashFiles) {
+                        writeFileEntry(zos, "last_crash/${crashFile.name}", crashFile)
+                        addedCrashFiles.add(crashFile.name)
                     }
                 }
             }

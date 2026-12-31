@@ -3,8 +3,10 @@ package com.litho.cairn.diagnostics
 import android.app.Activity
 import android.app.Application
 import android.os.Bundle
+import android.os.Process
 import android.os.SystemClock
 import android.util.Log
+import com.litho.cairn.BuildConfig
 import java.io.File
 import java.io.FileOutputStream
 import java.io.OutputStreamWriter
@@ -86,6 +88,11 @@ object CairnLogger {
     var processStartElapsedMs: Long = System.currentTimeMillis()
         private set
 
+    private var foregroundSessionFile: File? = null
+    private var previousForegroundSessionFile: File? = null
+    private var startedActivityCount: Int = 0
+    private var foregroundSessionRolledOver: Boolean = false
+
     private val writerLock = Any()
     private var writerExecutor: ExecutorService? = null
 
@@ -106,23 +113,37 @@ object CairnLogger {
             if (initialized) return
             initialized = true
             logDir = File(application.filesDir, "logs")
+            foregroundSessionFile = CrashRecordStore.foregroundSessionFile(application)
+            previousForegroundSessionFile = CrashRecordStore.previousForegroundSessionFile(application)
+            startedActivityCount = 0
+            foregroundSessionRolledOver = false
             maxFileBytes = DEFAULT_MAX_FILE_BYTES
             maxFiles = DEFAULT_MAX_FILES
             mirrorToAndroidLog = true
             processStartElapsedMs = safeElapsedMs()
         }
+        rolloverStaleForegroundSessionAsync()
         application.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
             override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {
                 breadcrumb("LIFECYCLE", "${activity.javaClass.simpleName}.onCreate")
             }
 
             override fun onActivityStarted(activity: Activity) {
-                breadcrumb("LIFECYCLE", "${activity.javaClass.simpleName}.onStart")
+                val name = activity.javaClass.simpleName
+                startedActivityCount++
+                if (startedActivityCount == 1) {
+                    updateForegroundSessionAsync(name)
+                }
+                breadcrumb("LIFECYCLE", "$name.onStart")
             }
 
             override fun onActivityResumed(activity: Activity) {
                 val name = activity.javaClass.simpleName
+                val changed = lastResumedActivity != name
                 lastResumedActivity = name
+                if (changed) {
+                    updateForegroundSessionAsync(name)
+                }
                 breadcrumb("LIFECYCLE", "$name.onResume")
             }
 
@@ -131,6 +152,10 @@ object CairnLogger {
             }
 
             override fun onActivityStopped(activity: Activity) {
+                startedActivityCount = (startedActivityCount - 1).coerceAtLeast(0)
+                if (startedActivityCount == 0 && !activity.isChangingConfigurations) {
+                    clearForegroundSessionAsync()
+                }
                 breadcrumb("LIFECYCLE", "${activity.javaClass.simpleName}.onStop")
             }
 
@@ -204,6 +229,9 @@ object CairnLogger {
             }
             breadcrumbRing.addLast(crumb)
         }
+        val targetDir = logDir ?: return
+        val diskLine = "${formatTimestamp(crumb.timestampMs)} B/$sanitizedCat: $sanitizedMsg"
+        enqueueDiskWrite(targetDir, diskLine)
     }
 
     private fun log(level: Level, tag: String, message: String, throwable: Throwable?) {
@@ -266,6 +294,100 @@ object CairnLogger {
     }
 
     fun getTotalLogBytes(): Long = getLogFiles().sumOf { it.length() }
+
+    /**
+     * Reads the newest tail (up to [maxBytes]) across rotated disk log files in chronological order
+     * so post-mortem abnormal exit records preserve logs written before a silent native/ANR crash.
+     */
+    fun readDiskLogTail(maxBytes: Int = 64 * 1024): String {
+        if (maxBytes <= 0) return ""
+        val files = getLogFiles()
+        if (files.isEmpty()) return ""
+        // getLogFiles() is newest-first (`cairn.log`, `cairn.1.log`, ...); read oldest-to-newest tail.
+        val chunks = ArrayList<String>()
+        var remaining = maxBytes
+        synchronized(diskLock) {
+            for (file in files) {
+                if (remaining <= 0) break
+                val text = runCatching {
+                    val len = file.length()
+                    if (len <= 0L) return@runCatching ""
+                    val bytes = file.readBytes()
+                    if (bytes.size <= remaining) {
+                        String(bytes, StandardCharsets.UTF_8)
+                    } else {
+                        String(bytes, bytes.size - remaining, remaining, StandardCharsets.UTF_8)
+                            .substringAfter('\n', missingDelimiterValue = "")
+                    }
+                }.getOrDefault("")
+                if (text.isNotEmpty()) {
+                    chunks.add(text)
+                    remaining -= text.toByteArray(StandardCharsets.UTF_8).size
+                }
+            }
+        }
+        return chunks.asReversed().joinToString("\n").trim()
+    }
+
+    private fun rolloverStaleForegroundSessionAsync() {
+        val currentFile = foregroundSessionFile ?: return
+        val prevFile = previousForegroundSessionFile ?: return
+        val myPid = runCatching { Process.myPid() }.getOrDefault(-1)
+        runCatching {
+            getOrCreateWriterExecutor().execute {
+                synchronized(diskLock) {
+                    if (foregroundSessionRolledOver) return@execute
+                    foregroundSessionRolledOver = true
+                    if (currentFile.isFile) {
+                        val parsed = AbnormalExitDetector.parseForegroundSession(currentFile)
+                        if (parsed != null && parsed.pid != myPid) {
+                            runCatching {
+                                if (prevFile.exists()) prevFile.delete()
+                                if (!currentFile.renameTo(prevFile)) {
+                                    prevFile.writeText(currentFile.readText(StandardCharsets.UTF_8), StandardCharsets.UTF_8)
+                                    currentFile.delete()
+                                }
+                            }
+                        } else {
+                            runCatching { currentFile.delete() }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun updateForegroundSessionAsync(screenName: String) {
+        val currentFile = foregroundSessionFile ?: return
+        val myPid = runCatching { Process.myPid() }.getOrDefault(-1)
+        val payload = AbnormalExitDetector.encodeForegroundSession(
+            pid = myPid,
+            timestampMs = System.currentTimeMillis(),
+            lastActivity = screenName,
+            appVersion = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})"
+        )
+        runCatching {
+            getOrCreateWriterExecutor().execute {
+                synchronized(diskLock) {
+                    runCatching {
+                        currentFile.parentFile?.mkdirs()
+                        currentFile.writeText(payload, StandardCharsets.UTF_8)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun clearForegroundSessionAsync() {
+        val currentFile = foregroundSessionFile ?: return
+        runCatching {
+            getOrCreateWriterExecutor().execute {
+                synchronized(diskLock) {
+                    runCatching { if (currentFile.isFile) currentFile.delete() }
+                }
+            }
+        }
+    }
 
     fun clearLogs() {
         synchronized(lock) {

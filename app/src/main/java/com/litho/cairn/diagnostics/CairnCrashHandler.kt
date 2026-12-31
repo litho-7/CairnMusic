@@ -52,6 +52,7 @@ object CairnCrashHandler {
 
         try {
             recordLastCrashTimestamp(application)
+            runCatching { CrashRecordStore.foregroundSessionFile(application).delete() }
             CairnLogger.e("CrashHandler", "Uncaught exception on thread ${thread.name}", throwable)
             CairnLogger.flushBlocking(1500L)
 

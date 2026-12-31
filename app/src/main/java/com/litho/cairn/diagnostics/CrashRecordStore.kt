@@ -16,6 +16,8 @@ object CrashRecordStore {
 
     private const val CRASHES_DIR_NAME = "crashes"
     private const val LAST_CRASH_TS_FILE = ".last_crash_ts"
+    private const val FOREGROUND_SESSION_FILE = ".fg_session"
+    private const val PREV_FOREGROUND_SESSION_FILE = ".fg_session.prev"
     private const val META_FILE = "crash_meta.properties"
     private const val MAX_RETAINED_CRASHES = 10
 
@@ -65,7 +67,18 @@ object CrashRecordStore {
     fun lastCrashTimestampFile(context: Context): File =
         File(crashesRootDir(context), LAST_CRASH_TS_FILE)
 
-    fun save(context: Context, snapshot: CrashDiagnosticsCollector.CrashSnapshot): File {
+    fun foregroundSessionFile(context: Context): File =
+        File(crashesRootDir(context), FOREGROUND_SESSION_FILE)
+
+    fun previousForegroundSessionFile(context: Context): File =
+        File(crashesRootDir(context), PREV_FOREGROUND_SESSION_FILE)
+
+    fun save(
+        context: Context,
+        snapshot: CrashDiagnosticsCollector.CrashSnapshot,
+        appLogsOverride: String? = null,
+        extraFiles: Map<String, ByteArray> = emptyMap()
+    ): File {
         val root = crashesRootDir(context)
         val dir = File(root, snapshot.crashId).apply { mkdirs() }
 
@@ -107,7 +120,8 @@ object CrashRecordStore {
             snapshot.exitReasons
         )
         val breadcrumbsText = CrashReportFormatter.formatBreadcrumbsText(snapshot.breadcrumbs)
-        val logsText = CrashReportFormatter.formatLogsText(snapshot.recentLogs)
+        val logsText = appLogsOverride?.takeIf { it.isNotBlank() }
+            ?: CrashReportFormatter.formatLogsText(snapshot.recentLogs)
 
         File(dir, FILE_CRASH_SUMMARY).writeText(summaryMd, StandardCharsets.UTF_8)
         File(dir, FILE_BUNDLE_JSON).writeText(bundleJson, StandardCharsets.UTF_8)
@@ -117,6 +131,12 @@ object CrashRecordStore {
         File(dir, FILE_ENVIRONMENT).writeText(envText, StandardCharsets.UTF_8)
         File(dir, FILE_APP_LOGS).writeText(logsText, StandardCharsets.UTF_8)
         File(dir, FILE_LOGCAT).writeText(snapshot.logcatTail, StandardCharsets.UTF_8)
+        extraFiles.forEach { (name, bytes) ->
+            val safeName = name.replace(Regex("[^A-Za-z0-9_.-]"), "_")
+            if (safeName.isNotEmpty() && bytes.isNotEmpty()) {
+                runCatching { File(dir, safeName).writeBytes(bytes) }
+            }
+        }
 
         pruneOldCrashes(root)
         return dir
