@@ -200,8 +200,7 @@ class CustomMetadataProvider(
         val active = activeConfigs()
         val key = platform?.trim()?.lowercase().orEmpty()
         if (key.isEmpty()) return active
-        val matched = active.filter { it.provider.trim().equals(key, ignoreCase = true) }
-        return matched.ifEmpty { active }
+        return active.filter { it.provider.trim().equals(key, ignoreCase = true) }
     }
 
     private fun prioritizedConfigs(platform: String?): List<MetadataServiceConfig> {

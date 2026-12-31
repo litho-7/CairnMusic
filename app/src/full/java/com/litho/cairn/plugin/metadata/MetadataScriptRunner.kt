@@ -7,16 +7,24 @@ import com.litho.cairn.diagnostics.LogSanitizer
 import com.litho.cairn.plugin.MiniJson
 import com.litho.cairn.plugin.NetworkUrlValidator
 import com.litho.cairn.plugin.PluginCryptoBridge
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
 import java.io.IOException
+import java.util.Collections
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.coroutines.resume
 
 /**
  * Sandboxed QuickJS runner for user-supplied metadata parser scripts.
@@ -36,6 +44,7 @@ class MetadataScriptRunner(
 
         val quickJs = QuickJs.create(Dispatchers.IO)
         val resultDeferred = CompletableDeferred<String>()
+        val activeCalls = Collections.newSetFromMap(ConcurrentHashMap<Call, Boolean>())
         try {
             quickJs.define("console") {
                 function("log") { args ->
@@ -64,7 +73,7 @@ class MetadataScriptRunner(
                 asyncFunction("fetch") { args ->
                     val url = args.getOrNull(0)?.toString().orEmpty()
                     val optionsJson = args.getOrNull(1)?.toString()
-                    performFetch(url, optionsJson, config.headers)
+                    performFetch(url, optionsJson, config.headers, activeCalls)
                 }
                 function("hash") { args ->
                     PluginCryptoBridge.hashHex(
@@ -164,6 +173,8 @@ class MetadataScriptRunner(
                 throw IOException("元数据脚本执行超时 (${SCRIPT_TIMEOUT_MS / 1000}s)", te)
             }
         } finally {
+            activeCalls.forEach { call -> runCatching { call.cancel() } }
+            activeCalls.clear()
             runCatching { quickJs.close() }
         }
     }
@@ -171,7 +182,8 @@ class MetadataScriptRunner(
     private suspend fun performFetch(
         url: String,
         optionsJson: String?,
-        defaultHeaders: Map<String, String>
+        defaultHeaders: Map<String, String>,
+        activeCalls: MutableSet<Call>
     ): String = withContext(Dispatchers.IO) {
         when (val check = NetworkUrlValidator.validateUrl(url)) {
             is NetworkUrlValidator.ValidationResult.Blocked -> return@withContext encodeFetchError(check.reason)
@@ -214,21 +226,51 @@ class MetadataScriptRunner(
         }
 
         return@withContext try {
-            httpClient.newCall(reqBuilder.build()).execute().use { response ->
-                val bodyText = NativeMetadataUtils.readCappedBody(response, MAX_RESPONSE_BYTES)
-                val respHeaders = LinkedHashMap<String, String>()
-                response.headers.names().forEach { name ->
-                    respHeaders[name.lowercase()] = response.headers.values(name).joinToString("; ")
+            val call = httpClient.newCall(reqBuilder.build())
+            activeCalls.add(call)
+            suspendCancellableCoroutine { cont ->
+                cont.invokeOnCancellation {
+                    activeCalls.remove(call)
+                    call.cancel()
                 }
-                MiniJson.encode(
-                    linkedMapOf<String, Any?>(
-                        "ok" to response.isSuccessful,
-                        "status" to response.code,
-                        "headers" to respHeaders,
-                        "body" to bodyText
-                    )
-                )
+                call.enqueue(object : Callback {
+                    override fun onFailure(call: Call, e: IOException) {
+                        activeCalls.remove(call)
+                        if (!cont.isActive) return
+                        if (call.isCanceled()) {
+                            cont.resume(encodeFetchError("Canceled"))
+                        } else {
+                            cont.resume(encodeFetchError(LogSanitizer.sanitize(e.message ?: "Request failed")))
+                        }
+                    }
+
+                    override fun onResponse(call: Call, response: Response) {
+                        activeCalls.remove(call)
+                        val encoded = try {
+                            response.use { resp ->
+                                val bodyText = NativeMetadataUtils.readCappedBody(resp, MAX_RESPONSE_BYTES)
+                                val respHeaders = LinkedHashMap<String, String>()
+                                resp.headers.names().forEach { name ->
+                                    respHeaders[name.lowercase()] = resp.headers.values(name).joinToString("; ")
+                                }
+                                MiniJson.encode(
+                                    linkedMapOf<String, Any?>(
+                                        "ok" to resp.isSuccessful,
+                                        "status" to resp.code,
+                                        "headers" to respHeaders,
+                                        "body" to bodyText
+                                    )
+                                )
+                            }
+                        } catch (t: Throwable) {
+                            encodeFetchError(LogSanitizer.sanitize(t.message ?: "Request failed"))
+                        }
+                        if (cont.isActive) cont.resume(encoded)
+                    }
+                })
             }
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (t: Throwable) {
             encodeFetchError(LogSanitizer.sanitize(t.message ?: "Request failed"))
         }

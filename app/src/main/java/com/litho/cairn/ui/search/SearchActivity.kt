@@ -63,6 +63,7 @@ class SearchActivity : AppCompatActivity() {
     private var enabledPlatforms: Set<String> = emptySet()
     private var isShowingResults = false
     private var isImeAnimating = false
+    private var suppressNextTextChange = false
     private var navBarBottom = 0
 
     override fun onResume() {
@@ -170,6 +171,10 @@ class SearchActivity : AppCompatActivity() {
             override fun afterTextChanged(s: Editable?) {
                 val query = s?.toString()?.trim().orEmpty()
                 CairnMotion.setAlphaVisible(binding.btnClear, visible = query.isNotEmpty(), animate = true)
+                if (suppressNextTextChange) {
+                    suppressNextTextChange = false
+                    return
+                }
                 onQueryChanged(query, immediateOnline = false)
             }
         })
@@ -303,14 +308,12 @@ class SearchActivity : AppCompatActivity() {
             return
         }
 
-        val targetPlatforms = if (selectedPlatform != null) {
-            listOf(selectedPlatform!!)
+        val targetPlatforms: List<String?> = if (selectedPlatform != null) {
+            listOf(selectedPlatform)
         } else {
-            MusicPlatform.BUILTIN_PLATFORMS.filter { it in enabledPlatforms }
-        }
-        if (targetPlatforms.isEmpty()) {
-            CairnMotion.setAlphaVisible(binding.searchProgress, visible = false, animate = true)
-            return
+            // Query all enabled services once instead of fanning out per plugin platform,
+            // which multiplied QuickJS invocations and duplicate HTTP requests.
+            listOf(null)
         }
 
         searchJob = lifecycleScope.launch {
@@ -508,8 +511,10 @@ class SearchActivity : AppCompatActivity() {
                 isCheckable = false
                 CairnThemeControls.applyTagChipStyle(this, this@SearchActivity, highlighted = false)
                 setOnClickListener {
+                    suppressNextTextChange = true
                     binding.editSearch.setText(keyword)
                     binding.editSearch.setSelection(keyword.length)
+                    suppressNextTextChange = false
                     saveHistoryKeyword(keyword)
                     onQueryChanged(keyword, immediateOnline = true)
                     hideKeyboard()
@@ -567,6 +572,7 @@ class SearchActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        searchJob?.cancel()
         if (::miniPlayerBinder.isInitialized) miniPlayerBinder.release()
         if (::binding.isInitialized) {
             androidx.transition.TransitionManager.endTransitions(binding.contentContainer)

@@ -41,6 +41,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -927,7 +928,10 @@ class FullOnlineSourceEngine(
     override fun releaseIdleRuntime() {
         scriptCache.clear()
         runtimePool.releaseAll()
-        httpClient.connectionPool.evictAll()
+        // OkHttp evictAll() closes pooled TLS sockets and may write close_notify, so run off the main thread.
+        engineScope.launch {
+            runCatching { httpClient.connectionPool.evictAll() }
+        }
     }
 
     private fun readScriptCached(plugin: InstalledPlugin): CachedScript? {
