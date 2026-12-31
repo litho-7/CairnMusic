@@ -154,10 +154,64 @@ object LocalOnlineLinkMatcher {
     }
 
     /**
+     * Returns true when a paired [localTrack] represents the same online track as [onlineTrack].
+     * Checks canonical track ID, normalized `(platform, sourceId)` including alternate LX IDs
+     * (`songmid` / `songId` / `hash`), and—only for tracks already paired to that exact platform—
+     * exact trimmed title + normalized artist + compatible duration to handle API ID aliases.
+     */
+    fun matchesOnlineTrack(localTrack: Track, onlineTrack: Track): Boolean {
+        if (!localTrack.isLocal || !onlineTrack.isOnline) return false
+        val marker = localTrack.pairedOnlineMarker() ?: return false
+        return markerMatchesOnlineTrack(marker, localTrack.durationMs, onlineTrack)
+    }
+
+    private fun markerMatchesOnlineTrack(
+        marker: CairnOnlineMarker,
+        localDurationMs: Long,
+        onlineTrack: Track
+    ): Boolean {
+        val markerTrackId = normalizeId(marker.trackId)
+        val onlineId = normalizeId(onlineTrack.id)
+        if (markerTrackId.isNotEmpty() && markerTrackId == onlineId) return true
+
+        val markerPlatform = MusicPlatform.normalizeCode(marker.platform)
+            ?: marker.platform.trim().lowercase(Locale.ROOT).takeIf { it.isNotEmpty() }
+        val onlinePlatform = MusicPlatform.normalizeCode(onlineTrack.platformCode, onlineTrack.extraJson)
+            ?: onlineTrack.platformCode?.trim()?.lowercase(Locale.ROOT)?.takeIf { it.isNotEmpty() }
+
+        if (markerPlatform != null && onlinePlatform != null && markerPlatform == onlinePlatform) {
+            val markerSourceId = normalizeId(marker.sourceId)
+            if (markerSourceId.isNotEmpty()) {
+                val onlineCandidateIds = extractOnlineCandidateSourceIds(onlineTrack)
+                if (markerSourceId in onlineCandidateIds) return true
+            }
+            val markerTitle = normalizeExactTitle(marker.title)
+            val onlineTitle = normalizeExactTitle(onlineTrack.title)
+            val markerArtist = normalizeMatchText(marker.artist)
+            val onlineArtist = normalizeMatchText(onlineTrack.artist)
+            if (markerTitle.isNotEmpty() &&
+                markerTitle == onlineTitle &&
+                markerArtist.isNotEmpty() &&
+                markerArtist == onlineArtist
+            ) {
+                val durationCompatible = localDurationMs <= 0L ||
+                    onlineTrack.durationMs <= 0L ||
+                    abs(localDurationMs - onlineTrack.durationMs) <= 5_000L
+                if (durationCompatible) return true
+            }
+        }
+        return false
+    }
+
+    /**
      * Merges local search matches with online search results.
      * Only explicitly paired local tracks (downloaded by Cairn or manually linked) deduplicate
      * against online entries so unlinked third-party local files never hide online results that
      * the user may want to link to.
+     *
+     * Paired local tracks that matched in [localMatches] stay in their local slot (enriched with
+     * missing online display metadata/cover), while paired local tracks matched only via
+     * [allLocalTracks] merge in-place at the online result's rank instead of jumping to the top.
      */
     fun mergeSearchResults(
         localMatches: List<Track>,
@@ -173,15 +227,28 @@ object LocalOnlineLinkMatcher {
         val allLocals = (localMatches + allLocalTracks).distinctBy { it.id }
         val localByOnlineId = HashMap<String, Track>()
         val localByPlatformSource = HashMap<Pair<String, String>, Track>()
+        val localByPlatformTitleArtist = HashMap<Triple<String, String, String>, MutableList<Track>>()
 
         for (local in allLocals) {
             val marker = local.pairedOnlineMarker() ?: continue
-            if (marker.trackId.isNotBlank()) {
-                localByOnlineId.putIfAbsent(marker.trackId, local)
+            val normTrackId = normalizeId(marker.trackId)
+            if (normTrackId.isNotEmpty()) {
+                localByOnlineId.putIfAbsent(normTrackId, local)
             }
             val platform = MusicPlatform.normalizeCode(marker.platform)
-            if (platform != null && marker.sourceId.isNotBlank()) {
-                localByPlatformSource.putIfAbsent(platform to marker.sourceId, local)
+                ?: marker.platform.trim().lowercase(Locale.ROOT).takeIf { it.isNotEmpty() }
+            if (platform != null) {
+                val normSourceId = normalizeId(marker.sourceId)
+                if (normSourceId.isNotEmpty()) {
+                    localByPlatformSource.putIfAbsent(platform to normSourceId, local)
+                }
+                val exactTitle = normalizeExactTitle(marker.title)
+                val normArtist = normalizeMatchText(marker.artist)
+                if (exactTitle.isNotEmpty() && normArtist.isNotEmpty()) {
+                    localByPlatformTitleArtist
+                        .getOrPut(Triple(platform, exactTitle, normArtist)) { ArrayList(2) }
+                        .add(local)
+                }
             }
         }
 
@@ -194,25 +261,106 @@ object LocalOnlineLinkMatcher {
             }
         }
 
-        val filteredOnline = ArrayList<Track>()
-        val seenOnlineIds = HashSet<String>()
+        val filteredOnline = ArrayList<Track>(onlineTracks.size)
+        val emittedLocalIds = HashSet<String>(uniqueLocal.keys)
+        val seenOnlineKeys = HashSet<String>(onlineTracks.size * 2)
 
         for (online in onlineTracks) {
+            val onlineIdKey = normalizeId(online.id)
             val platform = MusicPlatform.normalizeCode(online.platformCode, online.extraJson)
-            val matchedLocal = localByOnlineId[online.id]
-                ?: if (platform != null && online.sourceTrackId.isNotBlank()) {
-                    localByPlatformSource[platform to online.sourceTrackId]
-                } else null
+                ?: online.platformCode?.trim()?.lowercase(Locale.ROOT)?.takeIf { it.isNotEmpty() }
+            val candidateSourceIds = extractOnlineCandidateSourceIds(online)
+
+            val matchedLocal = localByOnlineId[onlineIdKey]
+                ?: if (platform != null) {
+                    candidateSourceIds.firstNotNullOfOrNull { sid -> localByPlatformSource[platform to sid] }
+                        ?: run {
+                            val exactTitle = normalizeExactTitle(online.title)
+                            val normArtist = normalizeMatchText(online.artist)
+                            if (exactTitle.isNotEmpty() && normArtist.isNotEmpty()) {
+                                localByPlatformTitleArtist[Triple(platform, exactTitle, normArtist)]
+                                    ?.firstOrNull { candidate ->
+                                        candidate.durationMs <= 0L ||
+                                            online.durationMs <= 0L ||
+                                            abs(candidate.durationMs - online.durationMs) <= 5_000L
+                                    }
+                            } else {
+                                null
+                            }
+                        }
+                } else {
+                    null
+                }
 
             if (matchedLocal != null) {
                 downloadedIds.add(matchedLocal.id)
-                uniqueLocal.putIfAbsent(matchedLocal.id, matchedLocal)
-            } else if (seenOnlineIds.add(online.id)) {
-                filteredOnline.add(online)
+                val enriched = enrichPairedLocalForSearch(matchedLocal, online)
+                if (uniqueLocal.containsKey(matchedLocal.id)) {
+                    uniqueLocal[matchedLocal.id] = enriched
+                } else if (emittedLocalIds.add(matchedLocal.id)) {
+                    filteredOnline.add(enriched)
+                }
+            } else {
+                val canonicalOnlineKey = if (platform != null && online.sourceTrackId.isNotBlank()) {
+                    "$platform:${normalizeId(online.sourceTrackId)}"
+                } else {
+                    onlineIdKey
+                }
+                if (seenOnlineKeys.add(canonicalOnlineKey) && seenOnlineKeys.add("id:$onlineIdKey")) {
+                    filteredOnline.add(online)
+                }
             }
         }
         return (uniqueLocal.values.toList() + filteredOnline) to downloadedIds
     }
+
+    private fun enrichPairedLocalForSearch(local: Track, online: Track): Track {
+        val cleanTitle = if (local.title.isBlank() || local.title == "未知歌曲") online.title else local.title
+        val cleanArtist = if (local.artist.isBlank() || local.artist == "未知艺术家") online.artist else local.artist
+        val cleanAlbum = if (local.album.isBlank() || local.album == "未知专辑") online.album else local.album
+        val cleanDuration = if (local.durationMs <= 0L && online.durationMs > 0L) online.durationMs else local.durationMs
+        val cleanArtwork = if (local.artworkUri.isNullOrBlank()) online.artworkUri else local.artworkUri
+        return if (cleanTitle == local.title &&
+            cleanArtist == local.artist &&
+            cleanAlbum == local.album &&
+            cleanDuration == local.durationMs &&
+            cleanArtwork == local.artworkUri
+        ) {
+            local
+        } else {
+            local.copy(
+                title = cleanTitle,
+                artist = cleanArtist,
+                album = cleanAlbum,
+                durationMs = cleanDuration,
+                artworkUri = cleanArtwork
+            )
+        }
+    }
+
+    private fun extractOnlineCandidateSourceIds(online: Track): Set<String> {
+        val ids = LinkedHashSet<String>(4)
+        val primary = normalizeId(online.sourceTrackId)
+        if (primary.isNotEmpty()) ids.add(primary)
+        val parsedId = Track.parsePluginTrackId(online.id)?.second?.let(::normalizeId)
+        if (!parsedId.isNullOrEmpty()) ids.add(parsedId)
+        val extra = online.extraJson
+        if (!extra.isNullOrBlank()) {
+            for (match in EXTRA_ID_FIELD_REGEX.findAll(extra)) {
+                val raw = match.groupValues.getOrNull(1)?.let(::normalizeId).orEmpty()
+                if (raw.isNotEmpty()) ids.add(raw)
+            }
+        }
+        return ids
+    }
+
+    private fun normalizeId(raw: String?): String = raw?.trim()?.lowercase(Locale.ROOT).orEmpty()
+
+    private fun normalizeExactTitle(raw: String?): String =
+        raw?.trim()?.lowercase(Locale.ROOT)?.replace(WHITESPACE_REGEX, " ").orEmpty()
+
+    private val EXTRA_ID_FIELD_REGEX = Regex(""""(?:songmid|songId|hash|copyrightId)"\s*:\s*"([^"]+)"""")
+    private val WHITESPACE_REGEX = Regex("""\s+""")
 
     /**
      * Filters and ranks [localTracks] as candidates to link onto [onlineTrack].

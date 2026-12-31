@@ -103,9 +103,39 @@ data class CairnOnlineMarker(
             if (keyIdx < 0) return null
             val objStart = extraJson.indexOf('{', keyIdx)
             if (objStart < 0) return null
-            val objEnd = extraJson.indexOf('}', objStart)
+            val objEnd = findMatchingBraceEnd(extraJson, objStart)
             if (objEnd <= objStart) return null
             return parseCoreJson(extraJson.substring(objStart, objEnd + 1))
+        }
+
+        private fun findMatchingBraceEnd(json: String, objStart: Int): Int {
+            var depth = 0
+            var inString = false
+            var i = objStart
+            val len = json.length
+            while (i < len) {
+                val ch = json[i]
+                if (inString) {
+                    if (ch == '\\') {
+                        i += 2
+                        continue
+                    }
+                    if (ch == '"') {
+                        inString = false
+                    }
+                } else {
+                    when (ch) {
+                        '"' -> inString = true
+                        '{' -> depth++
+                        '}' -> {
+                            depth--
+                            if (depth == 0) return i
+                        }
+                    }
+                }
+                i++
+            }
+            return -1
         }
 
         private fun parseCoreJson(json: String): CairnOnlineMarker? {

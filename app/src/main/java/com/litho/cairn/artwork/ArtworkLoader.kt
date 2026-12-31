@@ -12,6 +12,7 @@ import android.util.Size
 import android.widget.ImageView
 import androidx.core.net.toUri
 import com.litho.cairn.R
+import com.litho.cairn.data.local.pairedOnlineMarker
 import com.litho.cairn.data.model.Track
 import com.litho.cairn.flavor.RemoteArtworkFetcher
 import java.util.concurrent.ConcurrentHashMap
@@ -41,9 +42,9 @@ class ArtworkLoader(
     private val preloadJobs = ConcurrentHashMap<String, Job>()
 
     fun getCachedBitmap(track: Track?, sizePx: Int = 160): Bitmap? {
-        val key = track?.artworkUri ?: track?.contentUri
-        if (key.isNullOrBlank()) return null
-        val cached = memoryCache.get("$key#$sizePx")
+        val fallbackRemoteUri = track?.pairedOnlineMarker()?.artworkUri?.takeIf { it.isNotBlank() }
+        val cacheKey = buildCacheKey(track?.artworkUri, track?.contentUri, fallbackRemoteUri, sizePx) ?: return null
+        val cached = memoryCache.get(cacheKey)
         return cached?.takeIf { !it.isRecycled }
     }
 
@@ -51,17 +52,16 @@ class ArtworkLoader(
         if (track == null) return
         val artworkUri = track.artworkUri
         val fallbackContentUri = track.contentUri
-        val key = artworkUri ?: fallbackContentUri
-        if (key.isNullOrBlank()) return
+        val fallbackRemoteUri = track.pairedOnlineMarker()?.artworkUri?.takeIf { it.isNotBlank() }
+        val cacheKey = buildCacheKey(artworkUri, fallbackContentUri, fallbackRemoteUri, sizePx) ?: return
 
-        val cacheKey = "$key#$sizePx"
         val existing = memoryCache.get(cacheKey)
         if (existing != null && !existing.isRecycled) return
         if (preloadJobs[cacheKey]?.isActive == true) return
 
         val job = scope.launch {
             try {
-                val bitmap = decodeArtwork(artworkUri, fallbackContentUri, sizePx)
+                val bitmap = decodeArtwork(artworkUri, fallbackContentUri, sizePx, fallbackRemoteUri)
                 if (bitmap != null && !bitmap.isRecycled) {
                     memoryCache.put(cacheKey, bitmap)
                 }
@@ -90,6 +90,7 @@ class ArtworkLoader(
             imageView = imageView,
             artworkUri = track?.artworkUri,
             fallbackContentUri = track?.contentUri,
+            fallbackRemoteUri = track?.pairedOnlineMarker()?.artworkUri?.takeIf { it.isNotBlank() },
             sizePx = sizePx,
             placeholderRes = placeholderRes,
             clearOnPendingLoad = clearOnPendingLoad,
@@ -104,19 +105,19 @@ class ArtworkLoader(
         sizePx: Int = 160,
         placeholderRes: Int = R.drawable.ic_album_placeholder,
         clearOnPendingLoad: Boolean = true,
-        onBitmapLoaded: ((Bitmap?) -> Unit)? = null
+        onBitmapLoaded: ((Bitmap?) -> Unit)? = null,
+        fallbackRemoteUri: String? = null
     ) {
         (imageView.getTag(R.id.tag_artwork_job) as? Job)?.cancel()
 
-        val key = artworkUri ?: fallbackContentUri
-        if (key.isNullOrBlank()) {
+        val cacheKey = buildCacheKey(artworkUri, fallbackContentUri, fallbackRemoteUri, sizePx)
+        if (cacheKey == null) {
             imageView.setTag(R.id.tag_artwork_key, null)
             imageView.setImageResource(placeholderRes)
             onBitmapLoaded?.invoke(null)
             return
         }
 
-        val cacheKey = "$key#$sizePx"
         val cached = memoryCache.get(cacheKey)
         if (cached != null && !cached.isRecycled) {
             imageView.setTag(R.id.tag_artwork_key, cacheKey)
@@ -131,7 +132,8 @@ class ArtworkLoader(
         var previewCached: Bitmap? = null
         for (candidateSize in PREVIEW_SIZES) {
             if (candidateSize == sizePx) continue
-            val candidate = memoryCache.get("$key#$candidateSize")
+            val candidateKey = buildCacheKey(artworkUri, fallbackContentUri, fallbackRemoteUri, candidateSize) ?: continue
+            val candidate = memoryCache.get(candidateKey)
             if (candidate != null && !candidate.isRecycled) {
                 previewCached = candidate
                 break
@@ -146,7 +148,7 @@ class ArtworkLoader(
         }
 
         val job = scope.launch {
-            val bitmap = decodeArtwork(artworkUri, fallbackContentUri, sizePx)
+            val bitmap = decodeArtwork(artworkUri, fallbackContentUri, sizePx, fallbackRemoteUri)
             if (bitmap != null) {
                 memoryCache.put(cacheKey, bitmap)
             }
@@ -178,7 +180,8 @@ class ArtworkLoader(
     private suspend fun decodeArtwork(
         artworkUri: String?,
         fallbackContentUri: String?,
-        targetSizePx: Int
+        targetSizePx: Int,
+        fallbackRemoteUri: String? = null
     ): Bitmap? {
         if (!artworkUri.isNullOrBlank()) {
             if (artworkUri.startsWith("http://") || artworkUri.startsWith("https://")) {
@@ -196,6 +199,11 @@ class ArtworkLoader(
                 }
             }
             decodeEmbeddedArtwork(uri, targetSizePx)?.let { return it }
+        }
+        if (!fallbackRemoteUri.isNullOrBlank() &&
+            (fallbackRemoteUri.startsWith("http://") || fallbackRemoteUri.startsWith("https://"))
+        ) {
+            return runCatching { remoteFetcher?.fetch(fallbackRemoteUri, targetSizePx) }.getOrNull()
         }
         return null
     }
@@ -241,6 +249,23 @@ class ArtworkLoader(
         val compact = bitmap.copy(Bitmap.Config.RGB_565, false) ?: return bitmap
         bitmap.recycle()
         return compact
+    }
+
+    private fun buildCacheKey(
+        artworkUri: String?,
+        fallbackContentUri: String?,
+        fallbackRemoteUri: String?,
+        sizePx: Int
+    ): String? {
+        val primary = artworkUri?.takeIf { it.isNotBlank() }
+            ?: fallbackContentUri?.takeIf { it.isNotBlank() }
+            ?: fallbackRemoteUri?.takeIf { it.isNotBlank() }
+            ?: return null
+        return if (!fallbackRemoteUri.isNullOrBlank() && fallbackRemoteUri != primary) {
+            "$primary|$fallbackRemoteUri#$sizePx"
+        } else {
+            "$primary#$sizePx"
+        }
     }
 
     companion object {

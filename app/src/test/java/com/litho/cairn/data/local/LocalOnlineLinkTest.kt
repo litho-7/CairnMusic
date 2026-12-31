@@ -208,4 +208,107 @@ class LocalOnlineLinkTest {
         assertEquals(1, filteredByFile.size)
         assertEquals("local:2", filteredByFile[0].track.id)
     }
+
+    @Test
+    fun cairnOnlineMarkerParsesFieldsContainingBracesAndEscapedQuotes() {
+        val tricky = onlineTrack(
+            platform = "wy",
+            sourceId = "777",
+            title = "Song {Remix} \"Live\"",
+            artist = "A {ft. B}",
+            album = "Album {Vol. 1}",
+            artworkUri = "https://cdn.example.com/art?spec={size}"
+        )
+        val wrapped = CairnOnlineMarker.fromTrack(tricky, quality = "super", manualLink = true).toExtraJsonWrapper()
+        val parsed = CairnOnlineMarker.parseExtraJson(wrapped)
+        assertNotNull(parsed)
+        assertEquals("wy", parsed!!.platform)
+        assertEquals("777", parsed.sourceId)
+        assertEquals("Song {Remix} \"Live\"", parsed.title)
+        assertEquals("A {ft. B}", parsed.artist)
+        assertEquals("Album {Vol. 1}", parsed.album)
+        assertEquals("https://cdn.example.com/art?spec={size}", parsed.artworkUri)
+        assertTrue(parsed.manualLink)
+    }
+
+    @Test
+    fun mergeSearchResultsMergesAlternateIdsEnrichesMetadataAndPreservesInPlaceRank() {
+        val rawLocal = localTrack(
+            id = "local:55",
+            title = "Track 05",
+            artist = "未知艺术家",
+            album = "未知专辑",
+            durationMs = 269_000L,
+            filePath = "/Music/track_05.flac"
+        )
+        val onlineTx = Track(
+            id = "plugin:qq:0039MnYb0qxYhV",
+            sourceType = TrackSourceType.PLUGIN,
+            pluginId = "qq",
+            sourceTrackId = "0039MnYb0qxYhV",
+            title = "晴天",
+            artist = "周杰伦",
+            album = "叶惠美",
+            durationMs = 269_500L,
+            artworkUri = "https://cdn.example.com/qingtian.jpg",
+            extraJson = "{\"source\":\"tx\",\"songmid\":\"0039MnYb0qxYhV\",\"songId\":\"97773\"}"
+        )
+        val linkedLocal = rawLocal.copy(
+            extraJson = LocalOnlineLink.create(rawLocal, onlineTx).toCairnOnlineMarker().toExtraJsonWrapper()
+        )
+        // Search result returned from another card using numeric songId + normalized tx platform code
+        val onlineTxFromOtherCard = Track(
+            id = "plugin:tx:97773",
+            sourceType = TrackSourceType.PLUGIN,
+            pluginId = "tx",
+            sourceTrackId = "97773",
+            title = "晴天",
+            artist = "周杰伦",
+            album = "叶惠美",
+            durationMs = 269_500L,
+            artworkUri = "https://cdn.example.com/qingtian.jpg",
+            extraJson = "{\"source\":\"tx\",\"songmid\":\"0039mnyb0qxyhv\",\"songId\":\"97773\"}"
+        )
+        val topOnline = onlineTrack(platform = "wy", sourceId = "100", title = "晴天", artist = "周杰伦")
+
+        // When linkedLocal is NOT in localMatches (e.g., platform filter or unrelated local filename),
+        // it merges IN-PLACE at onlineTx's rank (index 1) and enriches missing artist/album/cover!
+        val (merged, downloaded) = LocalOnlineLinkMatcher.mergeSearchResults(
+            localMatches = emptyList(),
+            allLocalTracks = listOf(linkedLocal),
+            onlineTracks = listOf(topOnline, onlineTxFromOtherCard)
+        )
+        assertEquals(2, merged.size)
+        assertEquals(topOnline.id, merged[0].id)
+        assertEquals(linkedLocal.id, merged[1].id)
+        assertEquals("周杰伦", merged[1].artist)
+        assertEquals("叶惠美", merged[1].album)
+        assertEquals("https://cdn.example.com/qingtian.jpg", merged[1].artworkUri)
+        assertEquals(setOf(linkedLocal.id), downloaded)
+
+        // LocalTrackSearch also matches linked online title/artist even when local filename is generic
+        val foundLocally = com.litho.cairn.data.repository.LocalTrackSearch.search(listOf(linkedLocal), "晴天 周杰伦")
+        assertEquals(listOf(linkedLocal), foundLocally)
+    }
+
+    @Test
+    fun mergeSearchResultsDeduplicatesSamePlatformCanonicalOnlineResults() {
+        val onlineWyA = onlineTrack(platform = "wy", sourceId = "186016", title = "晴天")
+        val onlineWyB = Track(
+            id = "plugin:netease:186016",
+            sourceType = TrackSourceType.PLUGIN,
+            pluginId = "netease",
+            sourceTrackId = "186016",
+            title = "晴天",
+            artist = "周杰伦",
+            album = "叶惠美"
+        )
+        val (merged, _) = LocalOnlineLinkMatcher.mergeSearchResults(
+            localMatches = emptyList(),
+            allLocalTracks = emptyList(),
+            onlineTracks = listOf(onlineWyA, onlineWyB)
+        )
+        assertEquals(1, merged.size)
+        assertEquals(onlineWyA.id, merged[0].id)
+    }
 }

@@ -140,17 +140,8 @@ class MusicRepository(
 
     fun findMatchedLocalTrack(onlineTrack: Track): Track? {
         if (!onlineTrack.isOnline) return null
-        val targetId = onlineTrack.id
-        val targetPlatform = MusicPlatform.normalizeCode(onlineTrack.platformCode, onlineTrack.extraJson)
-            ?: onlineTrack.platformCode?.lowercase()?.trim().orEmpty()
-        val targetSourceId = onlineTrack.sourceTrackId.trim()
         return _localTracks.value.firstOrNull { local ->
-            val marker = CairnOnlineMarker.parseExtraJson(local.extraJson) ?: return@firstOrNull false
-            val markerPlatform = MusicPlatform.normalizeCode(marker.platform) ?: marker.platform
-            marker.trackId == targetId ||
-                (markerPlatform.equals(targetPlatform, ignoreCase = true) &&
-                    marker.sourceId == targetSourceId &&
-                    targetSourceId.isNotEmpty())
+            LocalOnlineLinkMatcher.matchesOnlineTrack(local, onlineTrack)
         }
     }
 
@@ -464,9 +455,13 @@ internal object LocalTrackSearch {
         val compact = normalized.replace(" ", "")
 
         return tracks.mapNotNull { track ->
+            val pairedMarker = track.pairedOnlineMarker()
             val title = track.title.lowercase()
             val artist = track.artist.lowercase()
             val album = track.album.lowercase()
+            val linkedTitle = pairedMarker?.title?.lowercase().orEmpty()
+            val linkedArtist = pairedMarker?.artist?.lowercase().orEmpty()
+            val linkedAlbum = pairedMarker?.album?.lowercase().orEmpty()
             val fileName = track.filePath
                 ?.substringAfterLast('/')
                 ?.substringAfterLast('\\')
@@ -482,6 +477,9 @@ internal object LocalTrackSearch {
             var titlePinyin: PinyinField? = null
             var artistPinyin: PinyinField? = null
             var albumPinyin: PinyinField? = null
+            var linkedTitlePinyin: PinyinField? = null
+            var linkedArtistPinyin: PinyinField? = null
+            var linkedAlbumPinyin: PinyinField? = null
             var fileNamePinyin: PinyinField? = null
             var folderNamePinyin: PinyinField? = null
             var pinyinLoaded = false
@@ -492,6 +490,9 @@ internal object LocalTrackSearch {
                 titlePinyin = pinyinMatcher.fieldFor(title)
                 artistPinyin = pinyinMatcher.fieldFor(artist)
                 albumPinyin = pinyinMatcher.fieldFor(album)
+                if (linkedTitle.isNotEmpty()) linkedTitlePinyin = pinyinMatcher.fieldFor(linkedTitle)
+                if (linkedArtist.isNotEmpty()) linkedArtistPinyin = pinyinMatcher.fieldFor(linkedArtist)
+                if (linkedAlbum.isNotEmpty()) linkedAlbumPinyin = pinyinMatcher.fieldFor(linkedAlbum)
                 fileNamePinyin = pinyinMatcher.fieldFor(fileName)
                 folderNamePinyin = pinyinMatcher.fieldFor(folderName)
             }
@@ -500,6 +501,9 @@ internal object LocalTrackSearch {
                 val directHit = title.contains(token) ||
                     artist.contains(token) ||
                     album.contains(token) ||
+                    linkedTitle.contains(token) ||
+                    linkedArtist.contains(token) ||
+                    linkedAlbum.contains(token) ||
                     fileName.contains(token) ||
                     folderName.contains(token)
                 if (directHit) return@all true
@@ -508,6 +512,9 @@ internal object LocalTrackSearch {
                 titlePinyin?.matches(token) == true ||
                     artistPinyin?.matches(token) == true ||
                     albumPinyin?.matches(token) == true ||
+                    linkedTitlePinyin?.matches(token) == true ||
+                    linkedArtistPinyin?.matches(token) == true ||
+                    linkedAlbumPinyin?.matches(token) == true ||
                     fileNamePinyin?.matches(token) == true ||
                     folderNamePinyin?.matches(token) == true
             }
@@ -515,26 +522,26 @@ internal object LocalTrackSearch {
 
             val score = if (allDirectMatched) {
                 when {
-                    title == normalized -> 0
-                    title.startsWith(normalized) -> 10
-                    title.contains(normalized) -> 20
-                    artist == normalized -> 30
-                    artist.startsWith(normalized) -> 40
-                    artist.contains(normalized) -> 50
-                    album.contains(normalized) -> 60
-                    tokens.any { title.contains(it) } -> 70
+                    title == normalized || linkedTitle == normalized -> 0
+                    title.startsWith(normalized) || linkedTitle.startsWith(normalized) -> 10
+                    title.contains(normalized) || linkedTitle.contains(normalized) -> 20
+                    artist == normalized || linkedArtist == normalized -> 30
+                    artist.startsWith(normalized) || linkedArtist.startsWith(normalized) -> 40
+                    artist.contains(normalized) || linkedArtist.contains(normalized) -> 50
+                    album.contains(normalized) || linkedAlbum.contains(normalized) -> 60
+                    tokens.any { title.contains(it) || linkedTitle.contains(it) } -> 70
                     else -> 80
                 }
             } else {
                 when {
-                    titlePinyin?.isExact(compact) == true -> 100
-                    titlePinyin?.isPrefix(compact) == true -> 110
-                    titlePinyin?.matches(compact) == true -> 120
-                    artistPinyin?.isExact(compact) == true -> 130
-                    artistPinyin?.isPrefix(compact) == true -> 140
-                    artistPinyin?.matches(compact) == true -> 150
-                    albumPinyin?.matches(compact) == true -> 160
-                    tokens.any { titlePinyin?.matches(it) == true } -> 170
+                    titlePinyin?.isExact(compact) == true || linkedTitlePinyin?.isExact(compact) == true -> 100
+                    titlePinyin?.isPrefix(compact) == true || linkedTitlePinyin?.isPrefix(compact) == true -> 110
+                    titlePinyin?.matches(compact) == true || linkedTitlePinyin?.matches(compact) == true -> 120
+                    artistPinyin?.isExact(compact) == true || linkedArtistPinyin?.isExact(compact) == true -> 130
+                    artistPinyin?.isPrefix(compact) == true || linkedArtistPinyin?.isPrefix(compact) == true -> 140
+                    artistPinyin?.matches(compact) == true || linkedArtistPinyin?.matches(compact) == true -> 150
+                    albumPinyin?.matches(compact) == true || linkedAlbumPinyin?.matches(compact) == true -> 160
+                    tokens.any { titlePinyin?.matches(it) == true || linkedTitlePinyin?.matches(it) == true } -> 170
                     else -> 180
                 }
             }
