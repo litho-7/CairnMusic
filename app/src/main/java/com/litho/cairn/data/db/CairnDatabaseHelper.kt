@@ -6,6 +6,7 @@ import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import android.database.sqlite.SQLiteStatement
+import com.litho.cairn.data.local.LocalOnlineLink
 import com.litho.cairn.data.model.InstalledPlugin
 import com.litho.cairn.data.model.LxPlatformSupport
 import com.litho.cairn.data.model.Playlist
@@ -155,6 +156,8 @@ class CairnDatabaseHelper(context: Context) : SQLiteOpenHelper(
         )
         db.execSQL("CREATE INDEX idx_track_play_stats_last_played ON track_play_stats(last_played_at)")
 
+        createLocalOnlineLinksTable(db)
+
         // Seed built-in Favorites playlist (id = 1)
         val favValues = ContentValues().apply {
             put("id", Playlist.FAVORITES_ID)
@@ -215,6 +218,9 @@ class CairnDatabaseHelper(context: Context) : SQLiteOpenHelper(
                     """.trimIndent()
                 )
                 db.execSQL("CREATE INDEX IF NOT EXISTS idx_track_play_stats_last_played ON track_play_stats(last_played_at)")
+            }
+            if (oldVersion < 7) {
+                createLocalOnlineLinksTable(db)
             }
         } catch (e: Exception) {
             CairnLogger.e(
@@ -953,6 +959,120 @@ class CairnDatabaseHelper(context: Context) : SQLiteOpenHelper(
         writableDatabase.delete("lyric_cache", null, null)
     }
 
+    private fun createLocalOnlineLinksTable(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS local_online_links (
+                local_track_id TEXT PRIMARY KEY NOT NULL,
+                file_path TEXT,
+                online_track_id TEXT NOT NULL,
+                platform TEXT NOT NULL,
+                source_track_id TEXT NOT NULL,
+                quality TEXT NOT NULL DEFAULT 'standard',
+                title TEXT NOT NULL DEFAULT '',
+                artist TEXT NOT NULL DEFAULT '',
+                album TEXT NOT NULL DEFAULT '',
+                artwork_uri TEXT,
+                linked_at INTEGER NOT NULL
+            )
+            """.trimIndent()
+        )
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS idx_local_online_links_online_id ON local_online_links(online_track_id)"
+        )
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS idx_local_online_links_platform_source ON local_online_links(platform, source_track_id)"
+        )
+    }
+
+    fun getLocalOnlineLinks(): List<LocalOnlineLink> {
+        val result = ArrayList<LocalOnlineLink>()
+        readableDatabase.rawQuery(
+            """
+            SELECT local_track_id, file_path, online_track_id, platform, source_track_id,
+                   quality, title, artist, album, artwork_uri, linked_at
+            FROM local_online_links
+            ORDER BY linked_at DESC
+            """.trimIndent(),
+            null
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                result.add(
+                    LocalOnlineLink(
+                        localTrackId = cursor.getString(0),
+                        filePath = if (cursor.isNull(1)) null else cursor.getString(1),
+                        onlineTrackId = cursor.getString(2),
+                        platform = cursor.getString(3),
+                        sourceTrackId = cursor.getString(4),
+                        quality = cursor.getString(5),
+                        title = cursor.getString(6),
+                        artist = cursor.getString(7),
+                        album = cursor.getString(8),
+                        artworkUri = if (cursor.isNull(9)) null else cursor.getString(9),
+                        linkedAt = cursor.getLong(10)
+                    )
+                )
+            }
+        }
+        return result
+    }
+
+    fun upsertLocalOnlineLink(link: LocalOnlineLink) {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            if (link.onlineTrackId.isNotBlank()) {
+                db.delete(
+                    "local_online_links",
+                    "online_track_id = ? AND local_track_id != ?",
+                    arrayOf(link.onlineTrackId, link.localTrackId)
+                )
+            }
+            if (link.platform.isNotBlank() && link.sourceTrackId.isNotBlank()) {
+                db.delete(
+                    "local_online_links",
+                    "platform = ? AND source_track_id = ? AND local_track_id != ?",
+                    arrayOf(link.platform, link.sourceTrackId, link.localTrackId)
+                )
+            }
+            val cv = ContentValues().apply {
+                put("local_track_id", link.localTrackId)
+                put("file_path", link.filePath)
+                put("online_track_id", link.onlineTrackId)
+                put("platform", link.platform)
+                put("source_track_id", link.sourceTrackId)
+                put("quality", link.quality)
+                put("title", link.title)
+                put("artist", link.artist)
+                put("album", link.album)
+                put("artwork_uri", link.artworkUri)
+                put("linked_at", link.linkedAt)
+            }
+            db.insertWithOnConflict("local_online_links", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    fun deleteLocalOnlineLink(localTrackId: String) {
+        writableDatabase.delete("local_online_links", "local_track_id = ?", arrayOf(localTrackId))
+    }
+
+    fun migrateLocalOnlineLinkId(oldLocalTrackId: String, newLocalTrackId: String) {
+        if (oldLocalTrackId == newLocalTrackId) return
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            db.delete("local_online_links", "local_track_id = ?", arrayOf(newLocalTrackId))
+            val cv = ContentValues().apply { put("local_track_id", newLocalTrackId) }
+            db.update("local_online_links", cv, "local_track_id = ?", arrayOf(oldLocalTrackId))
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
     private fun parsePlatformDetailsJson(raw: String): List<LxPlatformSupport> {
         if (raw.isBlank()) return emptyList()
         val obj = runCatching { JSONObject(raw) }.getOrNull() ?: return emptyList()
@@ -1106,7 +1226,7 @@ class CairnDatabaseHelper(context: Context) : SQLiteOpenHelper(
 
     companion object {
         private const val DB_NAME = "cairn_music.db"
-        private const val DB_VERSION = 6
+        private const val DB_VERSION = 7
         private const val MAX_LYRIC_CACHE_ROWS = 500
         private const val DELETE_CHUNK_SIZE = 500
         private const val UPSERT_TRACK_SQL =

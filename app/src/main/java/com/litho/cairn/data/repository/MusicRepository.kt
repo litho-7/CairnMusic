@@ -4,12 +4,16 @@ import com.litho.cairn.data.db.CairnDatabaseHelper
 import com.litho.cairn.data.local.CairnOnlineMarker
 import com.litho.cairn.data.local.CairnTrackMetadataTag
 import com.litho.cairn.data.local.LocalMediaScanner
+import com.litho.cairn.data.local.LocalOnlineLink
+import com.litho.cairn.data.local.LocalOnlineLinkMatcher
 import com.litho.cairn.data.local.ScanConfig
 import com.litho.cairn.data.local.ScanPreferences
 import com.litho.cairn.data.local.TrashManager
+import com.litho.cairn.data.local.pairedOnlineMarker
 import com.litho.cairn.data.model.AlbumGroup
 import com.litho.cairn.data.model.ArtistGroup
 import com.litho.cairn.data.model.FolderGroup
+import com.litho.cairn.data.model.MusicPlatform
 import com.litho.cairn.data.model.Playlist
 import com.litho.cairn.data.model.Track
 import com.litho.cairn.data.model.TrackPlayStats
@@ -63,9 +67,10 @@ class MusicRepository(
     val isScanning: StateFlow<Boolean> = _isScanning.asStateFlow()
 
     suspend fun loadCachedLibrary() = withContext(Dispatchers.IO) {
-        val tracks = db.getLocalTracks().filterNot { track ->
+        val rawTracks = db.getLocalTracks().filterNot { track ->
             trashManager?.isTrashed(track.id, track.filePath) == true
         }
+        val tracks = mergeStoredLinks(rawTracks)
         publishLocalTracks(tracks)
         refreshPlaylistsLocked()
         CairnLogger.i(TAG, "Loaded cached library tracks=${tracks.size} playlists=${_playlists.value.size}")
@@ -80,17 +85,28 @@ class MusicRepository(
             val scanned = scanner.scan(config).filterNot { track ->
                 trashManager?.isTrashed(track.id, track.filePath) == true
             }
-            db.replaceLocalTracks(scanned)
-            publishLocalTracks(scanned)
+            val enriched = mergeStoredLinks(scanned)
+            db.replaceLocalTracks(enriched)
+            publishLocalTracks(enriched)
             refreshPlaylistsLocked()
-            CairnLogger.i(TAG, "Local media scan completed count=${scanned.size}")
-            scanned.size
+            CairnLogger.i(TAG, "Local media scan completed count=${enriched.size}")
+            enriched.size
         } catch (t: Throwable) {
             CairnLogger.e(TAG, "Local media scan failed", t)
             throw t
         } finally {
             _isScanning.value = false
         }
+    }
+
+    private fun mergeStoredLinks(tracks: List<Track>): List<Track> {
+        val links = runCatching { db.getLocalOnlineLinks() }.getOrDefault(emptyList())
+        if (links.isEmpty()) return tracks
+        val (merged, migrations) = LocalOnlineLinkMatcher.applyLinksToLocalTracks(tracks, links)
+        for ((oldId, newId) in migrations) {
+            runCatching { db.migrateLocalOnlineLinkId(oldId, newId) }
+        }
+        return merged
     }
 
     fun moveTrackToTrash(track: Track) {
@@ -125,15 +141,100 @@ class MusicRepository(
     fun findMatchedLocalTrack(onlineTrack: Track): Track? {
         if (!onlineTrack.isOnline) return null
         val targetId = onlineTrack.id
-        val targetPlatform = onlineTrack.platformCode?.lowercase()?.trim().orEmpty()
+        val targetPlatform = MusicPlatform.normalizeCode(onlineTrack.platformCode, onlineTrack.extraJson)
+            ?: onlineTrack.platformCode?.lowercase()?.trim().orEmpty()
         val targetSourceId = onlineTrack.sourceTrackId.trim()
         return _localTracks.value.firstOrNull { local ->
             val marker = CairnOnlineMarker.parseExtraJson(local.extraJson) ?: return@firstOrNull false
+            val markerPlatform = MusicPlatform.normalizeCode(marker.platform) ?: marker.platform
             marker.trackId == targetId ||
-                (marker.platform.equals(targetPlatform, ignoreCase = true) &&
+                (markerPlatform.equals(targetPlatform, ignoreCase = true) &&
                     marker.sourceId == targetSourceId &&
                     targetSourceId.isNotEmpty())
         }
+    }
+
+    suspend fun linkLocalTrackToOnline(localTrack: Track, onlineTrack: Track): Track = withContext(Dispatchers.IO) {
+        require(localTrack.isLocal) { "只能将本地歌曲挂接到在线歌曲" }
+        require(onlineTrack.isOnline) { "目标必须为在线歌曲" }
+
+        val link = LocalOnlineLink.create(localTrack, onlineTrack)
+        db.upsertLocalOnlineLink(link)
+        db.upsertTrack(onlineTrack)
+
+        val targetPlatform = MusicPlatform.normalizeCode(link.platform) ?: link.platform
+        val updatedLocal = localTrack.copy(extraJson = link.toCairnOnlineMarker().toExtraJsonWrapper())
+        val changedTracks = ArrayList<Track>(2)
+        val refreshed = rawLocalTracks.map { item ->
+            if (item.id == localTrack.id) {
+                changedTracks.add(updatedLocal)
+                updatedLocal
+            } else {
+                val existingMarker = item.pairedOnlineMarker()
+                val existingPlatform = existingMarker?.platform?.let { MusicPlatform.normalizeCode(it) ?: it }
+                val pointedToSameOnline = existingMarker?.manualLink == true && (
+                    existingMarker.trackId == link.onlineTrackId ||
+                        (existingPlatform.equals(targetPlatform, ignoreCase = true) &&
+                            existingMarker.sourceId == link.sourceTrackId &&
+                            link.sourceTrackId.isNotEmpty())
+                    )
+                if (pointedToSameOnline) {
+                    val restored = restoreUnlinkedLocalTrack(item)
+                    changedTracks.add(restored)
+                    restored
+                } else {
+                    item
+                }
+            }
+        }
+        if (changedTracks.none { it.id == updatedLocal.id }) {
+            changedTracks.add(updatedLocal)
+        }
+        db.upsertTracks(changedTracks)
+        if (refreshed.isNotEmpty()) {
+            publishLocalTracks(refreshed)
+        }
+        CairnLogger.i(TAG, "Linked local=${localTrack.id} -> online=${onlineTrack.id} (${link.platform})")
+        updatedLocal
+    }
+
+    suspend fun unlinkLocalTrack(localTrackId: String): Track? = withContext(Dispatchers.IO) {
+        db.deleteLocalOnlineLink(localTrackId)
+        val existing = rawLocalTracks.firstOrNull { it.id == localTrackId }
+            ?: db.getTrackById(localTrackId)
+            ?: return@withContext null
+        val restored = restoreUnlinkedLocalTrack(existing)
+        db.upsertTrack(restored)
+        if (rawLocalTracks.isNotEmpty()) {
+            val refreshed = rawLocalTracks.map { if (it.id == localTrackId) restored else it }
+            publishLocalTracks(refreshed)
+        }
+        CairnLogger.i(TAG, "Unlinked local=$localTrackId")
+        restored
+    }
+
+    private fun restoreUnlinkedLocalTrack(track: Track): Track {
+        val filePath = track.filePath
+        val embeddedExtra = if (!filePath.isNullOrBlank() &&
+            (filePath.contains("/Cairn/", ignoreCase = true) ||
+                filePath.contains("\\Cairn\\", ignoreCase = true))
+        ) {
+            runCatching { CairnTrackMetadataTag.readCairnMarker(File(filePath))?.toExtraJsonWrapper() }.getOrNull()
+        } else {
+            null
+        }
+        return track.copy(extraJson = embeddedExtra)
+    }
+
+    fun isFavoriteTrack(track: Track, favIds: Set<String> = _favoriteIds.value): Boolean {
+        if (track.id in favIds) return true
+        val pairedOnlineId = track.pairedOnlineMarker()?.trackId
+        if (!pairedOnlineId.isNullOrBlank() && pairedOnlineId in favIds) return true
+        if (track.isOnline) {
+            val matchedLocalId = findMatchedLocalTrack(track)?.id
+            if (!matchedLocalId.isNullOrBlank() && matchedLocalId in favIds) return true
+        }
+        return false
     }
 
     suspend fun cacheTrack(track: Track) = withContext(Dispatchers.IO) {
@@ -213,9 +314,17 @@ class MusicRepository(
     }
 
     suspend fun toggleFavorite(track: Track): Boolean = withContext(Dispatchers.IO) {
-        val currentlyFav = _favoriteIds.value.contains(track.id)
+        val currentlyFav = isFavoriteTrack(track)
         if (currentlyFav) {
             db.removeTrackFromPlaylist(Playlist.FAVORITES_ID, track.id)
+            track.pairedOnlineMarker()?.trackId?.takeIf { it.isNotBlank() && it != track.id }?.let { pairedId ->
+                db.removeTrackFromPlaylist(Playlist.FAVORITES_ID, pairedId)
+            }
+            if (track.isOnline) {
+                findMatchedLocalTrack(track)?.id?.takeIf { it != track.id }?.let { localId ->
+                    db.removeTrackFromPlaylist(Playlist.FAVORITES_ID, localId)
+                }
+            }
         } else {
             db.addTrackToPlaylist(Playlist.FAVORITES_ID, track)
         }

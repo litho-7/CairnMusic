@@ -6,6 +6,7 @@ import android.media.MediaFormat
 import android.os.Build
 import com.litho.cairn.data.model.MusicPlatform
 import com.litho.cairn.data.model.Track
+import com.litho.cairn.data.model.TrackSourceType
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
@@ -22,14 +23,16 @@ data class CairnOnlineMarker(
     val quality: String,
     val title: String = "",
     val artist: String = "",
-    val album: String = ""
+    val album: String = "",
+    val manualLink: Boolean = false,
+    val artworkUri: String = ""
 ) {
     fun toCommentString(): String = "$MARKER_PREFIX${toCoreJson()}"
 
     fun toExtraJsonWrapper(): String = "{\"cairnOnline\":${toCoreJson()}}"
 
     private fun toCoreJson(): String {
-        val parts = ArrayList<String>(8)
+        val parts = ArrayList<String>(10)
         parts.add("\"v\":1")
         parts.add("\"source\":\"online\"")
         parts.add("\"platform\":\"${escapeJson(platform)}\"")
@@ -39,13 +42,19 @@ data class CairnOnlineMarker(
         if (title.isNotEmpty()) parts.add("\"title\":\"${escapeJson(title)}\"")
         if (artist.isNotEmpty()) parts.add("\"artist\":\"${escapeJson(artist)}\"")
         if (album.isNotEmpty()) parts.add("\"album\":\"${escapeJson(album)}\"")
+        if (manualLink) parts.add("\"manualLink\":true")
+        if (artworkUri.isNotEmpty()) parts.add("\"artworkUri\":\"${escapeJson(artworkUri)}\"")
         return "{${parts.joinToString(",")}}"
     }
 
     companion object {
         const val MARKER_PREFIX = "CAIRN_META:"
 
-        fun fromTrack(track: Track, quality: String): CairnOnlineMarker {
+        fun fromTrack(
+            track: Track,
+            quality: String,
+            manualLink: Boolean = false
+        ): CairnOnlineMarker {
             val platform = MusicPlatform.normalizeCode(track.platformCode, track.extraJson)
                 ?: track.pluginId.orEmpty()
             return CairnOnlineMarker(
@@ -55,9 +64,30 @@ data class CairnOnlineMarker(
                 quality = quality,
                 title = track.title,
                 artist = track.artist,
-                album = track.album
+                album = track.album,
+                manualLink = manualLink,
+                artworkUri = track.artworkUri.orEmpty()
             )
         }
+
+        fun inferQualityForLocalTrack(localTrack: Track): String {
+            val mime = localTrack.mimeType?.lowercase().orEmpty()
+            val ext = localTrack.filePath?.substringAfterLast('.', "")?.lowercase().orEmpty()
+            val isLossless = mime.contains("flac") ||
+                mime.contains("alac") ||
+                mime.contains("wav") ||
+                mime.contains("ape") ||
+                mime.contains("dsd") ||
+                ext in LOSSLESS_EXTENSIONS
+            return when {
+                isLossless -> "super"
+                localTrack.bitrateKbps >= 256 -> "high"
+                localTrack.bitrateKbps in 1..159 -> "low"
+                else -> "standard"
+            }
+        }
+
+        private val LOSSLESS_EXTENSIONS = setOf("flac", "wav", "alac", "ape", "dsf", "dff", "aiff")
 
         fun parseComment(raw: String?): CairnOnlineMarker? {
             if (raw.isNullOrBlank()) return null
@@ -88,6 +118,8 @@ data class CairnOnlineMarker(
             var title = ""
             var artist = ""
             var album = ""
+            var manualLink = false
+            var artworkUri = ""
 
             var i = 1
             val len = trimmed.length
@@ -124,9 +156,14 @@ data class CairnOnlineMarker(
                         "title" -> title = value
                         "artist" -> artist = value
                         "album" -> album = value
+                        "artworkUri" -> artworkUri = value.trim()
                     }
                 } else {
+                    val valStart = i
                     i = skipJsonValue(trimmed, i)
+                    if (key == "manualLink") {
+                        manualLink = trimmed.substring(valStart, i).trim().equals("true", ignoreCase = true)
+                    }
                 }
             }
 
@@ -138,7 +175,9 @@ data class CairnOnlineMarker(
                 quality = quality ?: "standard",
                 title = title,
                 artist = artist,
-                album = album
+                album = album,
+                manualLink = manualLink,
+                artworkUri = artworkUri
             )
         }
 

@@ -243,11 +243,19 @@ class PlaybackController(
     fun playTracks(
         tracks: List<Track>,
         startIndex: Int = 0,
+        preferLocalMatch: Boolean = true,
         onStarted: (() -> Unit)? = null
     ) {
         if (tracks.isEmpty()) return
-        val safeIndex = startIndex.coerceIn(0, tracks.lastIndex)
-        val target = tracks[safeIndex]
+        val effectiveTracks = if (preferLocalMatch) {
+            tracks.map { track ->
+                if (track.isOnline) resolvePlayableLocalMatch(track) ?: track else track
+            }
+        } else {
+            tracks
+        }
+        val safeIndex = startIndex.coerceIn(0, effectiveTracks.lastIndex)
+        val target = effectiveTracks[safeIndex]
 
         if (target.isOnline && _state.value.resolvingTrack?.id == target.id && resolveJob?.isActive == true) {
             return
@@ -260,14 +268,14 @@ class PlaybackController(
             pendingResolveIndex = -1
             _state.update { it.copy(resolvingTrack = null, resolvingPlayWhenReady = true, lastError = null) }
             scope.launch {
-                repository.cacheTracks(tracks.filter { it.isOnline })
+                repository.cacheTracks(effectiveTracks.filter { it.isOnline })
             }
-            startMediaItems(tracks, safeIndex, autoPlay = true)
+            startMediaItems(effectiveTracks, safeIndex, autoPlay = true)
             onStarted?.invoke()
             return
         }
 
-        pendingResolveTracks = tracks
+        pendingResolveTracks = effectiveTracks
         pendingResolveIndex = safeIndex
         _state.update { prev ->
             val keepLyrics = prev.displayTrack?.id == target.id
@@ -281,7 +289,7 @@ class PlaybackController(
         loadLyricsIfNeeded(target)
         resolveJob = scope.launch {
             try {
-                repository.cacheTracks(tracks.filter { it.isOnline })
+                repository.cacheTracks(effectiveTracks.filter { it.isOnline })
                 val quality = onlineSourceEngine.getPreferredQuality()
                 val isCachedOnDisk = withContext(Dispatchers.IO) {
                     runCatching { audioDiskCache?.isFullyCached(target.id, quality) == true }.getOrDefault(false)
@@ -290,7 +298,7 @@ class PlaybackController(
                     val autoPlay = _state.value.resolvingPlayWhenReady
                     pendingResolveTracks = emptyList()
                     pendingResolveIndex = -1
-                    startMediaItems(tracks, safeIndex, autoPlay = autoPlay)
+                    startMediaItems(effectiveTracks, safeIndex, autoPlay = autoPlay)
                     onStarted?.invoke()
                     return@launch
                 }
@@ -307,7 +315,7 @@ class PlaybackController(
                 val autoPlay = _state.value.resolvingPlayWhenReady
                 pendingResolveTracks = emptyList()
                 pendingResolveIndex = -1
-                startMediaItems(tracks, safeIndex, autoPlay = autoPlay)
+                startMediaItems(effectiveTracks, safeIndex, autoPlay = autoPlay)
                 onStarted?.invoke()
             } catch (te: TimeoutCancellationException) {
                 CairnLogger.w(TAG, "Stream resolve timed out for ${target.id}", te)
@@ -402,12 +410,13 @@ class PlaybackController(
     }
 
     fun playNext(track: Track) {
+        val effectiveTrack = if (track.isOnline) resolvePlayableLocalMatch(track) ?: track else track
         scope.launch {
-            if (track.isOnline) repository.cacheTrack(track)
+            if (effectiveTrack.isOnline) repository.cacheTrack(effectiveTrack)
         }
         withController { controller ->
             val quality = onlineSourceEngine.getPreferredQuality()
-            val item = CairnMediaItemMapper.toMediaItem(track, if (track.isOnline) quality else null)
+            val item = CairnMediaItemMapper.toMediaItem(effectiveTrack, if (effectiveTrack.isOnline) quality else null)
             if (controller.mediaItemCount == 0) {
                 controller.setMediaItem(item)
                 controller.prepare()
@@ -418,6 +427,15 @@ class PlaybackController(
             }
             syncStateFromPlayer(controller)
         }
+    }
+
+    private fun resolvePlayableLocalMatch(onlineTrack: Track): Track? {
+        val local = repository.findMatchedLocalTrack(onlineTrack) ?: return null
+        val path = local.filePath
+        val hasValidFile = !path.isNullOrBlank() && java.io.File(path).isFile
+        val hasUri = !local.contentUri.isNullOrBlank()
+        if (!hasValidFile && !hasUri) return null
+        return local
     }
 
     fun playQueueIndex(index: Int) {
@@ -730,6 +748,114 @@ class PlaybackController(
             if (shouldPlay) controller.play()
             syncStateFromPlayer(controller)
             onFinished?.invoke(true)
+        }
+    }
+
+    fun streamPairedTrackOnline(
+        localTrackId: String,
+        onlineTrack: Track,
+        newQuality: String,
+        onFinished: ((Boolean) -> Unit)? = null
+    ) {
+        onlineSourceEngine.setPreferredQuality(newQuality)
+        val resumePosMs = currentPositionExactMs()
+        val shouldPlay = _state.value.isPlaying || _state.value.playWhenReady
+        scope.launch {
+            repository.cacheTrack(onlineTrack)
+        }
+        _state.update { it.copy(audioFormat = null, isBuffering = true) }
+        withController { controller ->
+            val currentIdx = controller.currentMediaItemIndex.takeIf { it >= 0 } ?: 0
+            val item = CairnMediaItemMapper.toMediaItem(onlineTrack, newQuality)
+            if (controller.mediaItemCount > currentIdx &&
+                controller.getMediaItemAt(currentIdx).mediaId == localTrackId
+            ) {
+                controller.replaceMediaItem(currentIdx, item)
+            } else {
+                controller.setMediaItem(item)
+            }
+            cachedQueueTimeline = null
+            val targetIdx = controller.currentMediaItemIndex.takeIf { it >= 0 } ?: 0
+            controller.seekTo(targetIdx, resumePosMs)
+            controller.playWhenReady = shouldPlay
+            controller.prepare()
+            if (shouldPlay) controller.play() else controller.pause()
+            syncStateFromPlayer(controller)
+            onFinished?.invoke(true)
+        }
+    }
+
+    /**
+     * Replaces matching entries in the active queue (e.g., switching an online track to its
+     * newly linked local file or updating a local track's metadata after unlinking) while
+     * preserving playback position and play/pause intent.
+     */
+    fun replaceTrackInQueue(
+        oldTrackId: String,
+        replacement: Track,
+        preservePosition: Boolean = true
+    ) {
+        val wasResolvingTarget = _state.value.resolvingTrack?.id == oldTrackId
+        if (wasResolvingTarget) {
+            resolveJob?.cancel()
+            val updatedList = pendingResolveTracks.map { if (it.id == oldTrackId) replacement else it }
+            val idx = pendingResolveIndex.takeIf { it in updatedList.indices } ?: 0
+            pendingResolveTracks = emptyList()
+            pendingResolveIndex = -1
+            if (updatedList.isNotEmpty()) {
+                startMediaItems(updatedList, idx, autoPlay = _state.value.resolvingPlayWhenReady)
+            }
+            return
+        }
+
+        val currentTrack = _state.value.currentTrack
+        val resumePosMs = if (preservePosition) currentPositionExactMs() else 0L
+        val shouldPlay = _state.value.isPlaying || _state.value.playWhenReady
+        val isSamePlaybackUri = currentTrack != null &&
+            currentTrack.id == oldTrackId &&
+            currentTrack.toPlaybackUri() == replacement.toPlaybackUri()
+
+        withController { controller ->
+            val quality = onlineSourceEngine.getPreferredQuality()
+            val newItem = CairnMediaItemMapper.toMediaItem(
+                replacement,
+                if (replacement.isOnline) quality else null
+            )
+            val currentIdx = controller.currentMediaItemIndex
+            var replacedCurrent = false
+            var replacedAny = false
+            for (i in 0 until controller.mediaItemCount) {
+                if (controller.getMediaItemAt(i).mediaId == oldTrackId) {
+                    controller.replaceMediaItem(i, newItem)
+                    replacedAny = true
+                    if (i == currentIdx) {
+                        replacedCurrent = true
+                    }
+                }
+            }
+            if (!replacedAny) return@withController
+            cachedQueueTimeline = null
+            if (replacedCurrent) {
+                if (!isSamePlaybackUri || controller.playbackState == Player.STATE_IDLE) {
+                    val targetPos = if (replacement.durationMs > 0L) {
+                        resumePosMs.coerceIn(0L, replacement.durationMs)
+                    } else {
+                        resumePosMs.coerceAtLeast(0L)
+                    }
+                    controller.seekTo(currentIdx, targetPos)
+                    controller.playWhenReady = shouldPlay
+                    controller.prepare()
+                    if (shouldPlay) controller.play() else controller.pause()
+                }
+                _state.update { prev ->
+                    prev.copy(
+                        currentTrack = replacement,
+                        audioFormat = if (isSamePlaybackUri) prev.audioFormat else null
+                    )
+                }
+                loadLyricsIfNeeded(replacement, forceReload = true)
+            }
+            syncStateFromPlayer(controller)
         }
     }
 
