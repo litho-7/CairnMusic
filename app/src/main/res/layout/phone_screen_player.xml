@@ -267,31 +267,31 @@
                         android:id="@+id/phoneLyricBarPrev1"
                         android:layout_width="216dp"
                         android:layout_height="10dp"
-                        android:layout_marginTop="20dp" />
+                        android:layout_marginTop="12dp" />
 
                     <View
                         android:id="@+id/phoneLyricBarActive"
                         android:layout_width="264dp"
                         android:layout_height="16dp"
-                        android:layout_marginTop="24dp" />
+                        android:layout_marginTop="16dp" />
 
                     <View
                         android:id="@+id/phoneLyricBarTrans"
                         android:layout_width="196dp"
                         android:layout_height="9dp"
-                        android:layout_marginTop="8dp" />
+                        android:layout_marginTop="4dp" />
 
                     <View
                         android:id="@+id/phoneLyricBarNext1"
                         android:layout_width="184dp"
                         android:layout_height="10dp"
-                        android:layout_marginTop="24dp" />
+                        android:layout_marginTop="16dp" />
 
                     <View
                         android:id="@+id/phoneLyricBarNext2"
                         android:layout_width="228dp"
                         android:layout_height="10dp"
-                        android:layout_marginTop="20dp" />
+                        android:layout_marginTop="12dp" />
                 </LinearLayout>
 
                 <!-- lyricQuickTools mirroring activity_player.xml -->

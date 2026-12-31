@@ -419,7 +419,7 @@ internal class PlayerLyricsController(
 
     fun updateLyricsPaddingIfNeeded(rv: RecyclerView = binding.lyricsRecyclerView): Boolean {
         if (rv.height <= 0) return false
-        val itemHalfPx = (28 * context.resources.displayMetrics.density).toInt()
+        val itemHalfPx = (ESTIMATED_HALF_ITEM_DP * context.resources.displayMetrics.density).toInt()
         val minPadPx = (48 * context.resources.displayMetrics.density).toInt()
         val anchorY = (rv.height * LYRIC_ANCHOR_RATIO).toInt()
         val topPad = (anchorY - itemHalfPx).coerceAtLeast(minPadPx)
@@ -472,7 +472,7 @@ internal class PlayerLyricsController(
             return
         }
 
-        val estimatedHalfItemH = (28 * context.resources.displayMetrics.density).toInt()
+        val estimatedHalfItemH = (ESTIMATED_HALF_ITEM_DP * context.resources.displayMetrics.density).toInt()
         val approxOffset = (anchorY - rv.paddingTop - estimatedHalfItemH)
         lm.scrollToPositionWithOffset(activeIndex, approxOffset)
         pendingLyricCenterRecheckPos = activeIndex
@@ -639,5 +639,6 @@ internal class PlayerLyricsController(
         private const val MANUAL_SCROLL_RESUME_DELAY_MS = 3500L
         private const val LYRIC_ANCHOR_RATIO = 0.38f
         private const val LYRIC_TRANSITION_LEAD_MS = 240L
+        private const val ESTIMATED_HALF_ITEM_DP = 24
     }
 }

@@ -6,9 +6,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 enum class LyricFontSize(val label: String, val activeSp: Float, val inactiveSp: Float, val translationSp: Float) {
-    SMALL("小", 20f, 14f, 12f),
-    MEDIUM("中", 24f, 16f, 14f),
-    LARGE("大", 28f, 18f, 14f);
+    SMALL("小", 20f, 16f, 12f),
+    MEDIUM("中", 24f, 18f, 14f),
+    LARGE("大", 28f, 22f, 14f);
 
     companion object {
         fun fromName(name: String?): LyricFontSize =
