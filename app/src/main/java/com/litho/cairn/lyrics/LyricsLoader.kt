@@ -35,48 +35,21 @@ class LyricsLoader(
     }
 
     private suspend fun loadLocalLyrics(track: Track): ParsedLyrics {
-        val imported = localLyricStorage?.readImportedLyric(track.id)
-        if (imported != null) {
-            val (ext, bytes) = imported
-            val decoded = decodeSidecarText(ext, bytes)
-            val parsedImported = if (ext in VERBATIM_EXTENSION_SET) {
-                LrcParser.parse(rawLrc = null, rawVerbatim = decoded)
-            } else {
-                LrcParser.parse(rawLrc = decoded)
-            }
-            if (!parsedImported.isEmpty) return parsedImported
-        }
-
         val audioFile = track.filePath?.takeIf { it.isNotBlank() }?.let(::File)
         val parent = audioFile?.parentFile
         val baseName = audioFile?.nameWithoutExtension
             ?: track.title.takeIf { it.isNotBlank() && it != "未知歌曲" }
             ?: ""
 
-        val sidecarMap = LinkedHashMap<String, ByteArray>()
-        if (baseName.isNotEmpty()) {
-            collectDirectSidecars(parent, baseName, sidecarMap)
-            val directKeys = sidecarMap.keys.joinToString(",")
-            if (sidecarMap.isEmpty() && context != null) {
-                collectMediaStoreSidecars(parent?.absolutePath, baseName, sidecarMap)
-            }
-            if (localLyricStorage != null &&
-                VERBATIM_EXTENSIONS.none { sidecarMap.containsKey(it) }
-            ) {
-                val safSidecars = localLyricStorage.findSidecarLyrics(track, baseName, ALL_SIDECAR_EXTENSIONS)
-                for ((ext, bytes) in safSidecars) {
-                    sidecarMap.putIfAbsent(ext, bytes)
-                }
-            }
-            CairnLogger.d(
-                "LyricsLoader",
-                "Local sidecars track=${track.id} base=$baseName direct=[$directKeys] all=${sidecarMap.keys}"
-            )
+        val imported = localLyricStorage?.readImportedLyric(track.id)
+        val sidecarMap = if (baseName.isNotEmpty()) {
+            collectSidecars(track, parent, baseName)
+        } else {
+            LinkedHashMap()
         }
 
         val lrcRaw = sidecarMap["lrc"]?.let { readTextWithCharsetDetection(it) }
-        val explicitTransRaw = (sidecarMap["tlyric"] ?: sidecarMap["trans.lrc"])
-            ?.let { readTextWithCharsetDetection(it) }
+        val explicitTransRaw = findExplicitTransRaw(sidecarMap)
         var lazyBilingualTrans: String? = null
         var bilingualComputed = false
         fun resolveEffectiveTrans(): String? {
@@ -86,6 +59,24 @@ class LyricsLoader(
                 lazyBilingualTrans = LrcParser.extractBilingualTranslations(lrcRaw)
             }
             return lazyBilingualTrans
+        }
+
+        if (imported != null) {
+            val (ext, bytes) = imported
+            val decoded = decodeSidecarText(ext, bytes)
+            val parsedImported = if (ext in VERBATIM_EXTENSION_SET) {
+                LrcParser.parse(
+                    rawLrc = lrcRaw,
+                    rawTranslation = resolveEffectiveTrans(),
+                    rawVerbatim = decoded
+                )
+            } else {
+                LrcParser.parse(
+                    rawLrc = decoded,
+                    rawTranslation = explicitTransRaw
+                )
+            }
+            if (!parsedImported.isEmpty) return parsedImported
         }
 
         for (ext in VERBATIM_EXTENSIONS) {
@@ -163,6 +154,45 @@ class LyricsLoader(
             rawTranslation = result?.tlyric,
             rawVerbatim = result?.verbatim
         )
+    }
+
+    private fun collectSidecars(
+        track: Track,
+        parent: File?,
+        baseName: String
+    ): LinkedHashMap<String, ByteArray> {
+        val sidecarMap = LinkedHashMap<String, ByteArray>()
+        collectDirectSidecars(parent, baseName, sidecarMap)
+        val directKeys = sidecarMap.keys.joinToString(",")
+
+        val hasVerbatimAfterDirect = VERBATIM_EXTENSIONS.any { sidecarMap.containsKey(it) }
+        val hasTransAfterDirect = TRANSLATION_EXTENSIONS.any { sidecarMap.containsKey(it) }
+        if ((!hasVerbatimAfterDirect || !hasTransAfterDirect) && context != null) {
+            collectMediaStoreSidecars(parent?.absolutePath, baseName, sidecarMap)
+        }
+
+        val hasVerbatimNow = VERBATIM_EXTENSIONS.any { sidecarMap.containsKey(it) }
+        val hasTransNow = TRANSLATION_EXTENSIONS.any { sidecarMap.containsKey(it) }
+        if (localLyricStorage != null && (!hasVerbatimNow || !hasTransNow)) {
+            val safSidecars = localLyricStorage.findSidecarLyrics(track, baseName, ALL_SIDECAR_EXTENSIONS)
+            for ((ext, bytes) in safSidecars) {
+                sidecarMap.putIfAbsent(ext, bytes)
+            }
+        }
+        CairnLogger.d(
+            "LyricsLoader",
+            "Local sidecars track=${track.id} base=$baseName direct=[$directKeys] all=${sidecarMap.keys}"
+        )
+        return sidecarMap
+    }
+
+    private fun findExplicitTransRaw(sidecarMap: Map<String, ByteArray>): String? {
+        for (ext in TRANSLATION_EXTENSIONS) {
+            val bytes = sidecarMap[ext] ?: continue
+            val text = readTextWithCharsetDetection(bytes)
+            if (text.isNotBlank()) return text
+        }
+        return null
     }
 
     private fun collectDirectSidecars(
@@ -327,8 +357,12 @@ class LyricsLoader(
         private const val MAX_LRC_BYTES = 512 * 1024 // 512KB safety cap
         private val VERBATIM_EXTENSIONS = arrayOf("yrc", "qrc", "krc", "elrc", "lrcx", "ttml")
         private val VERBATIM_EXTENSION_SET = VERBATIM_EXTENSIONS.toSet()
+        private val TRANSLATION_EXTENSIONS = arrayOf(
+            "tlyric", "tlyric.lrc", "tlrc", "trans.lrc", "tr.lrc", "zh.lrc", "zh-cn.lrc"
+        )
         private val ALL_SIDECAR_EXTENSIONS = linkedSetOf(
-            "yrc", "qrc", "krc", "elrc", "lrcx", "ttml", "lrc", "tlyric", "trans.lrc"
+            "yrc", "qrc", "krc", "elrc", "lrcx", "ttml", "lrc",
+            "tlyric", "tlyric.lrc", "tlrc", "trans.lrc", "tr.lrc", "zh.lrc", "zh-cn.lrc"
         )
     }
 }

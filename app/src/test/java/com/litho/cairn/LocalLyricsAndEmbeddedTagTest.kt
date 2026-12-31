@@ -221,6 +221,36 @@ class LocalLyricsAndEmbeddedTagTest {
         }
     }
 
+    @Test
+    fun lyricsLoaderPairsVerbatimWithExternalTranslationSidecars() = runBlocking {
+        val dir = kotlin.io.path.createTempDirectory("cairn_trans_sidecar_test").toFile()
+        try {
+            val loader = LyricsLoader(StubOnlineSourceEngine())
+            val variants = listOf("tlyric", "tlyric.lrc", "tlrc", "trans.lrc", "tr.lrc", "zh.lrc", "zh-cn.lrc")
+            for ((idx, transExt) in variants.withIndex()) {
+                val base = "Track_$idx"
+                val audio = File(dir, "$base.flac").apply { writeBytes(ByteArray(32)) }
+                File(dir, "$base.yrc").writeText("[1000,2000](1000,500,0)Star (1500,500,0)light")
+                File(dir, "$base.$transExt").writeText("[00:01.00]星光")
+                val track = Track(
+                    id = "local:trans:$idx",
+                    sourceType = TrackSourceType.LOCAL,
+                    sourceTrackId = "trans:$idx",
+                    title = base,
+                    artist = "Artist",
+                    album = "Album",
+                    filePath = audio.absolutePath
+                )
+                val loaded = loader.load(track)
+                assertTrue("Expected verbatim for $transExt", loaded.isVerbatim)
+                assertEquals("Star light", loaded.lines[0].text)
+                assertEquals("Expected translation for $transExt", "星光", loaded.lines[0].translation)
+            }
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
     private fun buildId3Frame(id: String, payload: ByteArray): ByteArray {
         val out = ByteArrayOutputStream()
         out.write(id.toByteArray(StandardCharsets.US_ASCII))

@@ -387,7 +387,7 @@ class LocalLyricStorage(context: Context) {
         private const val IMPORTED_DIR_NAME = "imported_lyrics"
         private const val MAX_LYRIC_BYTES = 512 * 1024
         private val SUPPORTED_LYRIC_EXTENSIONS = setOf(
-            "yrc", "qrc", "krc", "elrc", "lrcx", "ttml", "lrc", "tlyric", "txt"
+            "yrc", "qrc", "krc", "elrc", "lrcx", "ttml", "lrc", "tlyric", "tlrc", "txt"
         )
     }
 }

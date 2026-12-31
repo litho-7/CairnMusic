@@ -660,7 +660,9 @@ class FullOnlineSourceEngine(
                         coverMimeType = coverArt?.second
                     )
                     val safeFileName = sanitizeFileName("${track.title} - ${track.artist}") + ".$ext"
-                    saveToPublicMusicFolder(taggedFile, safeFileName, mime, resolvedQuality, track)
+                    val downloadResult = saveToPublicMusicFolder(taggedFile, safeFileName, mime, resolvedQuality, track)
+                    saveSidecarLyricsForDownload(track, downloadResult, safeFileName)
+                    downloadResult
                 } finally {
                     taggedFile.delete()
                 }
@@ -797,6 +799,116 @@ class FullOnlineSourceEngine(
             streamTechInfoCache[cacheKey] = probed
         }
         probed
+    }
+
+    private suspend fun saveSidecarLyricsForDownload(
+        track: Track,
+        downloadResult: DownloadTrackResult,
+        audioFileName: String
+    ) {
+        val lyrics = runCatching { getLyrics(track) }
+            .onFailure { CairnLogger.w(TAG, "Failed to fetch lyrics for download ${track.id}", it) }
+            .getOrNull() ?: return
+        val baseName = audioFileName.substringBeforeLast('.')
+        if (baseName.isBlank()) return
+
+        val sidecars = LinkedHashMap<String, String>()
+        val verbatim = lyrics.verbatim?.trim()?.takeIf { it.isNotEmpty() }
+        val lrc = lyrics.lrc?.trim()?.takeIf { it.isNotEmpty() }
+        val tlyric = lyrics.tlyric?.trim()?.takeIf { it.isNotEmpty() }
+
+        if (verbatim != null) {
+            val ext = detectVerbatimSidecarExtension(verbatim)
+            sidecars["$baseName.$ext"] = verbatim
+        }
+        if (lrc != null) {
+            sidecars["$baseName.lrc"] = lrc
+        }
+        if (tlyric != null) {
+            sidecars["$baseName.trans.lrc"] = tlyric
+        }
+        if (sidecars.isEmpty()) return
+
+        val parentDir = downloadResult.filePath
+            .takeIf { it.startsWith("/") }
+            ?.let { File(it).parentFile }
+
+        for ((fileName, content) in sidecars) {
+            val bytes = content.toByteArray(Charsets.UTF_8)
+            if (bytes.isEmpty()) continue
+            writeSidecarFile(parentDir, fileName, bytes)
+        }
+    }
+
+    private fun detectVerbatimSidecarExtension(raw: String): String {
+        val trimmed = raw.trimStart()
+        return when {
+            trimmed.contains("<p", ignoreCase = true) && trimmed.contains("<span", ignoreCase = true) -> "ttml"
+            trimmed.contains("LyricContent=", ignoreCase = true) -> "qrc"
+            trimmed.startsWith("krc1") -> "krc"
+            KRC_TAG_DETECT_REGEX.containsMatchIn(trimmed) -> "krc"
+            else -> "yrc"
+        }
+    }
+
+    private fun writeSidecarFile(parentDir: File?, fileName: String, bytes: ByteArray) {
+        if (parentDir != null) {
+            val directWritten = runCatching {
+                if ((parentDir.exists() || parentDir.mkdirs()) && parentDir.canWrite()) {
+                    val dest = File(parentDir, fileName)
+                    if (!dest.exists() || dest.length() == 0L) {
+                        dest.writeBytes(bytes)
+                        MediaScannerConnection.scanFile(
+                            appContext,
+                            arrayOf(dest.absolutePath),
+                            null,
+                            null
+                        )
+                    }
+                    true
+                } else {
+                    false
+                }
+            }.getOrDefault(false)
+            if (directWritten) return
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            runCatching {
+                val resolver = appContext.contentResolver
+                val collection = MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+                val relPath = "${Environment.DIRECTORY_MUSIC}/Cairn/"
+                val exists = resolver.query(
+                    collection,
+                    arrayOf(MediaStore.Files.FileColumns._ID),
+                    "${MediaStore.Files.FileColumns.DISPLAY_NAME} = ? AND ${MediaStore.Files.FileColumns.RELATIVE_PATH} LIKE ?",
+                    arrayOf(fileName, "%Cairn%"),
+                    null
+                )?.use { cursor -> cursor.moveToFirst() } == true
+                if (exists) return@runCatching
+
+                val cv = ContentValues().apply {
+                    put(MediaStore.Files.FileColumns.DISPLAY_NAME, fileName)
+                    put(MediaStore.Files.FileColumns.MIME_TYPE, "application/octet-stream")
+                    put(MediaStore.Files.FileColumns.RELATIVE_PATH, relPath)
+                    put(MediaStore.Files.FileColumns.IS_PENDING, 1)
+                }
+                val uri = resolver.insert(collection, cv) ?: return@runCatching
+                try {
+                    resolver.openOutputStream(uri)?.use { out -> out.write(bytes) }
+                        ?: throw IOException("Unable to open output stream for $fileName")
+                    val done = ContentValues().apply {
+                        put(MediaStore.Files.FileColumns.IS_PENDING, 0)
+                    }
+                    resolver.update(uri, done, null, null)
+                } catch (t: Throwable) {
+                    runCatching { resolver.delete(uri, null, null) }
+                    throw t
+                }
+            }.onFailure {
+                CairnLogger.w(TAG, "Failed to write sidecar lyric $fileName via MediaStore", it)
+            }
+        }
     }
 
     private fun saveToPublicMusicFolder(
@@ -970,6 +1082,7 @@ class FullOnlineSourceEngine(
         private const val TAG = "CairnOnlineEngine"
         private const val HEX_DIGITS = "0123456789abcdef"
         private val SANITIZE_FILE_NAME_REGEX = Regex("""[\\/:*?"<>|\r\n]+""")
+        private val KRC_TAG_DETECT_REGEX = Regex("""<\s*-?\d+\s*,\s*-?\d+\s*,\s*-?\d+\s*>""")
         private const val LYRIC_CACHE_TTL_MS = 7L * 24 * 60 * 60 * 1000L
         private const val MAX_SCRIPT_BYTES = 2 * 1024 * 1024L
         private const val MAX_COVER_BYTES = 4 * 1024 * 1024L
