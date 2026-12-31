@@ -3,6 +3,7 @@ package com.litho.cairn.plugin
 import android.content.Context
 import com.litho.cairn.data.model.InstalledPlugin
 import com.litho.cairn.flavor.OnlineSourceEngine
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -424,10 +425,30 @@ object SourceHubParser {
         }
 
         return if (host.isNotEmpty()) {
-            "url:$host/${pathSegs.joinToString("/").lowercase()}"
+            val significantQuery = extractSignificantQuery(unwrapped)
+            if (significantQuery.isNotEmpty()) {
+                "url:$host/${pathSegs.joinToString("/").lowercase()}?$significantQuery"
+            } else {
+                "url:$host/${pathSegs.joinToString("/").lowercase()}"
+            }
         } else {
             "url:${noQuery.lowercase()}"
         }
+    }
+
+    private fun extractSignificantQuery(url: String): String {
+        val rawQuery = url.substringAfter('?', "").substringBefore('#')
+        if (rawQuery.isBlank()) return ""
+        return rawQuery.split('&')
+            .mapNotNull { pair ->
+                val trimmed = pair.trim()
+                if (trimmed.isEmpty()) return@mapNotNull null
+                val key = trimmed.substringBefore('=').lowercase()
+                if (key in CACHE_BUST_QUERY_PARAMS || key.startsWith("utm_")) return@mapNotNull null
+                trimmed.lowercase()
+            }
+            .sorted()
+            .joinToString("&")
     }
 
     internal fun canonicalNameKey(rawName: String): String? {
@@ -493,11 +514,21 @@ object SourceHubParser {
         return out.distinct()
     }
 
-    private fun unwrapProxyUrl(url: String): String {
+    internal fun unwrapProxyUrl(url: String): String {
         val lower = url.lowercase()
         for (marker in PROXY_INNER_URL_MARKERS) {
             val idx = lower.indexOf(marker)
             if (idx > 0) return url.substring(idx)
+        }
+        val schemeIdx = lower.indexOf("://")
+        val pathStart = if (schemeIdx >= 0) lower.indexOf('/', schemeIdx + 3) else -1
+        if (pathStart > 0) {
+            for (marker in PROXY_SCHEMELESS_HOST_MARKERS) {
+                val idx = lower.indexOf(marker, startIndex = pathStart)
+                if (idx >= pathStart) {
+                    return "https://" + url.substring(idx + 1)
+                }
+            }
         }
         return url
     }
@@ -617,11 +648,19 @@ object SourceHubParser {
         "https://fastly.jsdelivr.net/",
         "https://gcore.jsdelivr.net/"
     )
+    private val PROXY_SCHEMELESS_HOST_MARKERS = listOf(
+        "/raw.githubusercontent.com/",
+        "/github.com/",
+        "/cdn.jsdelivr.net/",
+        "/fastly.jsdelivr.net/",
+        "/gcore.jsdelivr.net/"
+    )
     private val GENERIC_NAME_KEYS = setOf(
         "lx音源", "音源", "音乐源", "自定义音源", "音源列表", "汇总仓库", "使用说明", "更新日志",
         "注意事项", "免责声明", "简介", "目录", "latest", "index", "main", "source", "music",
         "script", "plugin", "js", "直链", "下载", "raw"
     )
+    private val CACHE_BUST_QUERY_PARAMS = setOf("t", "ts", "timestamp", "_", "r", "rand", "random", "v", "ver")
 }
 
 /**
@@ -846,6 +885,40 @@ class SourceHubRepository(
         }
     }
 
+    fun updateRepo(id: String, name: String, rawUrl: String): Result<SourceHubRepo> {
+        val trimmedUrl = rawUrl.trim()
+        return when (val check = NetworkUrlValidator.validateUrl(trimmedUrl)) {
+            is NetworkUrlValidator.ValidationResult.Blocked -> {
+                Result.failure(IllegalArgumentException("仓库地址不合法或被拦截：${check.reason}"))
+            }
+            is NetworkUrlValidator.ValidationResult.Allowed -> {
+                val existing = getRepos().toMutableList()
+                val idx = existing.indexOfFirst { it.id == id }
+                if (idx < 0) {
+                    return Result.failure(IllegalArgumentException("未找到该汇总仓库"))
+                }
+                val duplicateOther = existing.any { it.id != id && it.url.equals(check.url, ignoreCase = true) }
+                if (duplicateOther) {
+                    return Result.failure(IllegalArgumentException("已存在相同地址的汇总仓库"))
+                }
+                val oldRepo = existing[idx]
+                val safeName = name.trim().ifBlank { deriveDefaultName(check.url) }
+                val updated = SourceHubRepo(
+                    id = oldRepo.id,
+                    name = safeName,
+                    url = check.url,
+                    updatedAt = System.currentTimeMillis()
+                )
+                existing[idx] = updated
+                persistRepos(existing)
+                if (!oldRepo.url.equals(check.url, ignoreCase = true)) {
+                    catalogCache.delete(oldRepo.url)
+                }
+                Result.success(updated)
+            }
+        }
+    }
+
     fun deleteRepo(id: String) {
         val all = getRepos()
         val removed = all.firstOrNull { it.id == id }
@@ -886,15 +959,44 @@ class SourceHubRepository(
         }
     }
 
-    suspend fun installRemoteSource(remote: RemoteLxSource): Result<InstalledPlugin> {
-        var lastFailure: Result<InstalledPlugin>? = null
-        for (candidateUrl in remote.allUrls) {
-            val result = engine.installPluginFromUrl(candidateUrl)
-            if (result.isSuccess) return result
-            lastFailure = result
+    suspend fun installRemoteSource(remote: RemoteLxSource): Result<InstalledPlugin> =
+        withContext(Dispatchers.IO) {
+            val urls = remote.allUrls
+            if (urls.isEmpty()) {
+                return@withContext Result.failure(IllegalArgumentException("音源链接为空"))
+            }
+            var downloadedScript: String? = null
+            var winningUrl: String? = null
+            var lastDownloadError: Throwable? = null
+            for (candidateUrl in urls) {
+                try {
+                    val text = downloadText(candidateUrl, expectJs = true)
+                    if (text.isBlank()) {
+                        throw IllegalStateException("音源脚本内容为空")
+                    }
+                    downloadedScript = text
+                    winningUrl = candidateUrl
+                    break
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (t: Throwable) {
+                    lastDownloadError = t
+                }
+            }
+            val scriptText = downloadedScript
+            val resolvedUrl = winningUrl
+            if (scriptText == null || resolvedUrl == null) {
+                return@withContext Result.failure(
+                    lastDownloadError ?: IllegalStateException("所有线路均无法下载音源脚本")
+                )
+            }
+            val fileHint = resolvedUrl.substringAfterLast('/').substringBefore('?').ifBlank { "lx_source.js" }
+            engine.installPluginScript(
+                scriptContent = scriptText,
+                fileNameHint = fileHint,
+                sourceUrl = resolvedUrl
+            )
         }
-        return lastFailure ?: Result.failure(IllegalArgumentException("音源链接为空"))
-    }
 
     private fun downloadText(url: String, expectJs: Boolean): String {
         when (val check = NetworkUrlValidator.validateUrl(url)) {

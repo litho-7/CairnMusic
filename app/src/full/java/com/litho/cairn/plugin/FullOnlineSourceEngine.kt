@@ -109,7 +109,25 @@ class FullOnlineSourceEngine(
             val rawName = header.name.ifBlank {
                 fileNameHint?.substringBeforeLast('.')?.trim().orEmpty()
             }
-            val pluginId = LxProtocolParser.deriveSafePluginId(rawName, fileNameHint)
+            val existing = database.getPlugins()
+            val canonicalIncomingUrl = sourceUrl?.takeIf { it.isNotBlank() }?.let(SourceHubParser::canonicalUrlKey)
+            val previousByUrl = if (canonicalIncomingUrl != null) {
+                existing.firstOrNull { installed ->
+                    val installedUrl = installed.sourceUrl
+                    installedUrl != null && SourceHubParser.canonicalUrlKey(installedUrl) == canonicalIncomingUrl
+                }
+            } else {
+                null
+            }
+            val derivedId = LxProtocolParser.deriveSafePluginId(rawName, fileNameHint, sourceUrl)
+            val idTakenByAnother = previousByUrl == null &&
+                canonicalIncomingUrl != null &&
+                existing.any { it.id == derivedId }
+            val pluginId = when {
+                previousByUrl != null -> previousByUrl.id
+                idTakenByAnother -> "${derivedId.take(48)}_${LxProtocolParser.shortHash(canonicalIncomingUrl!!)}"
+                else -> derivedId
+            }
             val displayName = header.name.ifBlank { pluginId }
             val version = header.version.ifBlank { "1.0.0" }
             val author = header.author.ifBlank { "LX Community" }
@@ -118,8 +136,7 @@ class FullOnlineSourceEngine(
                 "LX 2.0 音源 (${platformCodes.joinToString("/") { MusicPlatform.displayName(it) }})"
             }
 
-            val existing = database.getPlugins()
-            val previous = existing.firstOrNull { it.id == pluginId }
+            val previous = previousByUrl ?: existing.firstOrNull { it.id == pluginId }
             val nextPriority = previous?.priority ?: ((existing.maxOfOrNull { it.priority } ?: -1) + 1)
 
             val scriptFile = File(sourceDir, "$pluginId.js")

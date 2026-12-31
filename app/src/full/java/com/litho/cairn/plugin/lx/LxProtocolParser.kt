@@ -292,19 +292,51 @@ object LxProtocolParser {
         return NativeMetadataUtils.validateArtworkUrl(url)
     }
 
-    fun deriveSafePluginId(rawName: String, fileNameHint: String?): String {
+    private val GENERIC_PLUGIN_FILE_STEMS = setOf(
+        "latest", "index", "main", "source", "lx_source", "lx-source", "lx-music-source", "music", "script", "plugin"
+    )
+
+    fun deriveSafePluginId(
+        rawName: String,
+        fileNameHint: String?,
+        sourceUrl: String? = null
+    ): String {
         val trimmedRaw = rawName.trim()
-        val sanitizedRaw = trimmedRaw.replace(SAFE_ID_REGEX, "_")
-        if (sanitizedRaw.any { it.isLetterOrDigit() }) {
-            return sanitizedRaw.take(64)
+        if (trimmedRaw.isNotEmpty()) {
+            val hasNonAscii = trimmedRaw.any { it.code > 0x7F }
+            val sanitizedRaw = trimmedRaw.replace(SAFE_ID_REGEX, "_").trim('_')
+            if (!hasNonAscii && sanitizedRaw.any { it.isLetterOrDigit() } &&
+                sanitizedRaw.lowercase() !in GENERIC_PLUGIN_FILE_STEMS
+            ) {
+                return sanitizedRaw.take(64)
+            }
+            // Include a deterministic hash when the display name contains non-ASCII characters
+            // (e.g. Chinese names with a shared suffix like "v1") or is a generic stem so distinct
+            // sources never collide and silently overwrite each other in SQLite.
+            val hash = sha256Short(trimmedRaw)
+            val asciiPrefix = sanitizedRaw.filter { it.isLetterOrDigit() || it == '_' || it == '-' }.take(24).trim('_')
+            return if (asciiPrefix.isNotEmpty() && asciiPrefix.lowercase() !in GENERIC_PLUGIN_FILE_STEMS) {
+                "lx_${asciiPrefix}_$hash"
+            } else {
+                "lx_$hash"
+            }
         }
+
         val hintBase = fileNameHint?.substringBeforeLast('.')?.trim().orEmpty()
-        val sanitizedHint = hintBase.replace(SAFE_ID_REGEX, "_")
-        if (sanitizedHint.any { it.isLetterOrDigit() }) {
-            return sanitizedHint.take(64)
+        if (hintBase.isNotEmpty()) {
+            val hasNonAscii = hintBase.any { it.code > 0x7F }
+            val sanitizedHint = hintBase.replace(SAFE_ID_REGEX, "_").trim('_')
+            val isGenericStem = sanitizedHint.lowercase() in GENERIC_PLUGIN_FILE_STEMS
+            if (!hasNonAscii && sanitizedHint.any { it.isLetterOrDigit() } && !isGenericStem) {
+                return sanitizedHint.take(64)
+            }
+            val urlSeed = sourceUrl?.trim().orEmpty()
+            val seed = if (isGenericStem && urlSeed.isNotEmpty()) "$hintBase|$urlSeed" else hintBase
+            return "lx_${sha256Short(seed)}"
         }
-        val seed = trimmedRaw.ifEmpty { hintBase }
-        return if (seed.isNotEmpty()) "lx_${sha256Short(seed)}" else "lx_${System.currentTimeMillis()}"
+
+        val urlSeed = sourceUrl?.trim().orEmpty()
+        return if (urlSeed.isNotEmpty()) "lx_${sha256Short(urlSeed)}" else "lx_${System.currentTimeMillis()}"
     }
 
     fun cleanJsErrorMessage(raw: String?): String {
@@ -345,6 +377,8 @@ object LxProtocolParser {
         }
         return out
     }
+
+    internal fun shortHash(input: String): String = sha256Short(input)
 
     private fun sha256Short(input: String): String {
         val digest = MessageDigest.getInstance("SHA-256").digest(input.toByteArray(Charsets.UTF_8))

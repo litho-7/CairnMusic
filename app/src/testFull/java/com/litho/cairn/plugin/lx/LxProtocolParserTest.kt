@@ -159,6 +159,22 @@ class LxProtocolParserTest {
         val id1 = LxProtocolParser.deriveSafePluginId("音源甲", null)
         val id2 = LxProtocolParser.deriveSafePluginId("音源乙", null)
         assertNotEquals(id1, id2)
+
+        // Chinese names sharing a generic filename or ASCII version suffix must never collide
+        val cnLatest1 = LxProtocolParser.deriveSafePluginId("野花音源", "latest.js")
+        val cnLatest2 = LxProtocolParser.deriveSafePluginId("星海音源", "latest.js")
+        assertNotEquals(cnLatest1, cnLatest2)
+        assertNotEquals("latest", cnLatest1)
+
+        val cnVer1 = LxProtocolParser.deriveSafePluginId("野花音源 v1.0", "wf.js")
+        val cnVer2 = LxProtocolParser.deriveSafePluginId("星海音源 v1.0", "xh.js")
+        assertNotEquals(cnVer1, cnVer2)
+
+        // Generic filename without @name disambiguates by sourceUrl
+        val urlLatest1 = LxProtocolParser.deriveSafePluginId("", "latest.js", "https://a.example.com/1/latest.js")
+        val urlLatest2 = LxProtocolParser.deriveSafePluginId("", "latest.js", "https://b.example.com/2/latest.js")
+        assertNotEquals(urlLatest1, urlLatest2)
+
         assertEquals("密钥无效", LxProtocolParser.cleanJsErrorMessage("Error: 密钥无效\n    at fn (lx.js:10:2)"))
     }
 }

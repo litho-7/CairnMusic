@@ -209,4 +209,38 @@ class SourceHubParserTest {
         cache.delete(repoUrl)
         assertNull(cache.read(repoUrl))
     }
+
+    @Test
+    fun canonicalUrlKeyPreservesDistinctQueryIdsWhileIgnoringCacheBusters() {
+        val k1 = SourceHubParser.canonicalUrlKey("https://cdn.example.com/get.js?id=fish&t=111")
+        val k2 = SourceHubParser.canonicalUrlKey("https://cdn.example.com/get.js?id=fish&t=222")
+        val k3 = SourceHubParser.canonicalUrlKey("https://cdn.example.com/get.js?id=star&t=111")
+        assertEquals(k1, k2)
+        assertFalse(k1 == k3)
+    }
+
+    @Test
+    fun unwrapsSchemelessProxyPathsAndDeduplicatesRawAndProxyMirrors() {
+        val direct = "https://raw.githubusercontent.com/example-org/lx-source/main/fish/latest.js"
+        val schemelessProxy = "https://gh-proxy.org/raw.githubusercontent.com/example-org/lx-source/main/fish/latest.js"
+        val schemedProxy = "https://ghproxy.net/https://raw.githubusercontent.com/example-org/lx-source/main/fish/latest.js"
+
+        assertEquals(direct, SourceHubParser.unwrapProxyUrl(direct))
+        assertEquals(direct, SourceHubParser.unwrapProxyUrl(schemelessProxy))
+        assertEquals(direct, SourceHubParser.unwrapProxyUrl(schemedProxy))
+        assertEquals(SourceHubParser.canonicalUrlKey(direct), SourceHubParser.canonicalUrlKey(schemelessProxy))
+        assertEquals(SourceHubParser.canonicalUrlKey(direct), SourceHubParser.canonicalUrlKey(schemedProxy))
+
+        val markdown = """
+            # 示例源汇总
+            - fish：[直链]($direct) / [加速代理]($schemelessProxy)
+        """.trimIndent()
+        val catalog = SourceHubParser.parseCatalog(
+            markdown,
+            "https://raw.githubusercontent.com/example-org/lx-source/main/README.md"
+        )
+        assertEquals(1, catalog.sources.size)
+        assertEquals(direct, catalog.sources[0].url)
+        assertTrue(catalog.sources[0].backupUrls.contains(schemelessProxy))
+    }
 }

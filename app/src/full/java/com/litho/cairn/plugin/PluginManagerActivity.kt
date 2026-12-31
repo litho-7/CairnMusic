@@ -4,6 +4,9 @@ import com.litho.cairn.theme.CairnAlertDialogBuilder
 import com.litho.cairn.theme.CairnBottomSheetDialog
 import com.litho.cairn.theme.cairnThemed
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -44,6 +47,7 @@ import com.litho.cairn.flavor.OnlineSourceEngine
 import com.litho.cairn.plugin.lx.LxProtocolParser
 import com.litho.cairn.ui.common.CairnFeedback
 import com.litho.cairn.ui.common.CairnMotion
+import com.litho.cairn.ui.common.CairnThemeControls
 import com.litho.cairn.ui.common.TrackActionsHelper
 import com.litho.cairn.ui.common.enableSeamlessEdgeToEdge
 import kotlinx.coroutines.Dispatchers
@@ -169,32 +173,55 @@ class PluginManagerActivity : AppCompatActivity() {
             isInstalled = { remote ->
                 val remoteUrls = remote.allUrls.toSet()
                 val remoteKeys = remoteUrls.map(SourceHubParser::canonicalUrlKey).toSet()
+                val remoteNameKey = SourceHubParser.canonicalNameKey(remote.name)
                 engine.plugins.value.any { installed ->
                     val installedUrl = installed.sourceUrl
                     (installedUrl != null && (installedUrl in remoteUrls || SourceHubParser.canonicalUrlKey(installedUrl) in remoteKeys)) ||
-                        installed.name.equals(remote.name, ignoreCase = true)
+                        (remoteNameKey != null && installed.name.equals(remote.name, ignoreCase = true))
                 }
             },
             onInstall = { remote, markDone ->
                 lifecycleScope.launch {
-                    hubRepo.installRemoteSource(remote)
-                        .onSuccess { plugin ->
-                            CairnFeedback.showOnView(sheetBinding.root, "已导入音源：${plugin.name}")
-                            markDone()
-                        }
-                        .onFailure { err ->
-                            CairnFeedback.showOnView(
-                                sheetBinding.root,
-                                "导入失败：${LxProtocolParser.cleanJsErrorMessage(err.message)}",
-                                longDuration = true
-                            )
-                            markDone()
-                        }
+                    try {
+                        hubRepo.installRemoteSource(remote)
+                            .onSuccess { plugin ->
+                                val msg = if (plugin.name.equals(remote.name, ignoreCase = true)) {
+                                    "已导入音源：${plugin.name}"
+                                } else {
+                                    "已导入音源：${plugin.name}（仓库项：${remote.name}）"
+                                }
+                                if (sheet.isShowing) {
+                                    sheetBinding.textHubStatus.text = msg
+                                    CairnFeedback.showOnView(sheetBinding.root, msg)
+                                } else {
+                                    CairnFeedback.show(this@PluginManagerActivity, msg)
+                                }
+                            }
+                            .onFailure { err ->
+                                val msg = "导入失败：${LxProtocolParser.cleanJsErrorMessage(err.message)}"
+                                if (sheet.isShowing) {
+                                    sheetBinding.textHubStatus.text = msg
+                                    CairnFeedback.showOnView(sheetBinding.root, msg, longDuration = true)
+                                } else {
+                                    CairnFeedback.show(this@PluginManagerActivity, msg, longDuration = true)
+                                }
+                            }
+                    } finally {
+                        markDone()
+                    }
                 }
             }
         )
         sheetBinding.recyclerHubSources.layoutManager = LinearLayoutManager(this)
         sheetBinding.recyclerHubSources.adapter = hubAdapter
+
+        val pluginsSyncJob = lifecycleScope.launch {
+            engine.plugins.collect {
+                if (hubAdapter.itemCount > 0) {
+                    hubAdapter.notifyDataSetChanged()
+                }
+            }
+        }
 
         var currentRepo: SourceHubRepo? = null
         var catalogLoadJob: Job? = null
@@ -292,11 +319,30 @@ class PluginManagerActivity : AppCompatActivity() {
                             com.google.android.material.R.style.Widget_MaterialComponents_Chip_Choice
                         )
                     )
+                    CairnThemeControls.applyChoiceChipStyle(this, this@PluginManagerActivity)
                     text = repo.name
                     isCheckable = true
                     isChecked = repo.id == selectedRepo.id
                     setOnClickListener {
                         loadRepoCatalog(repo)
+                    }
+                    setOnLongClickListener {
+                        showEditRepoDialog(
+                            hubRepo = hubRepo,
+                            repo = repo,
+                            feedbackHostView = sheetBinding.root,
+                            onUpdated = { updated, urlChanged ->
+                                val isSelected = currentRepo?.id == updated.id
+                                if (isSelected) {
+                                    currentRepo = updated
+                                }
+                                renderRepos(autoLoadSelected = false)
+                                if (isSelected && urlChanged) {
+                                    loadRepoCatalog(updated, forceRefresh = true)
+                                }
+                            }
+                        )
+                        true
                     }
                 }
                 sheetBinding.chipGroupRepos.addView(chip)
@@ -331,6 +377,7 @@ class PluginManagerActivity : AppCompatActivity() {
         sheet.setOnDismissListener {
             catalogLoadJob?.cancel()
             catalogLoadJob = null
+            pluginsSyncJob.cancel()
         }
 
         renderRepos(autoLoadSelected = true)
@@ -374,7 +421,7 @@ class PluginManagerActivity : AppCompatActivity() {
             ).apply { topMargin = gap }
         )
 
-        CairnAlertDialogBuilder(this)
+        val dialog = CairnAlertDialogBuilder(this)
             .setTitle("添加音乐源汇总仓库")
             .setView(container)
             .setPositiveButton(R.string.action_confirm) { _, _ ->
@@ -407,7 +454,98 @@ class PluginManagerActivity : AppCompatActivity() {
                     }
             }
             .setNegativeButton(R.string.action_cancel, null)
-            .show()
+            .create()
+        dialog.setOnShowListener {
+            CairnThemeControls.applyTextInputStyle(tilName, inputName, this)
+            CairnThemeControls.applyTextInputStyle(tilUrl, inputUrl, this)
+        }
+        dialog.show()
+    }
+
+    private fun showEditRepoDialog(
+        hubRepo: SourceHubRepository,
+        repo: SourceHubRepo,
+        feedbackHostView: View,
+        onUpdated: (updated: SourceHubRepo, urlChanged: Boolean) -> Unit
+    ) {
+        val density = resources.displayMetrics.density
+        val hPad = (24 * density).toInt()
+        val topPad = (16 * density).toInt()
+        val bottomPad = (8 * density).toInt()
+        val gap = (16 * density).toInt()
+
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(hPad, topPad, hPad, bottomPad)
+        }
+        val (tilName, inputName) = TrackActionsHelper.createOutlinedTextField(
+            context = this,
+            hint = "仓库名称",
+            initialText = repo.name,
+            singleLine = true
+        )
+        val (tilUrl, inputUrl) = TrackActionsHelper.createOutlinedTextField(
+            context = this,
+            hint = "汇总仓库 URL",
+            initialText = repo.url,
+            singleLine = false
+        )
+        inputUrl.inputType = InputType.TYPE_CLASS_TEXT or
+            InputType.TYPE_TEXT_VARIATION_URI or
+            InputType.TYPE_TEXT_FLAG_MULTI_LINE
+        inputUrl.maxLines = 4
+        container.addView(
+            tilName,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        )
+        container.addView(
+            tilUrl,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = gap }
+        )
+
+        val dialog = CairnAlertDialogBuilder(this)
+            .setTitle("编辑汇总仓库")
+            .setView(container)
+            .setPositiveButton("保存") { _, _ ->
+                val newName = inputName.text?.toString().orEmpty()
+                val newUrl = inputUrl.text?.toString()?.trim().orEmpty()
+                if (newUrl.isEmpty()) {
+                    CairnFeedback.showOnView(feedbackHostView, "仓库链接不能为空")
+                    return@setPositiveButton
+                }
+                val urlChanged = !newUrl.equals(repo.url, ignoreCase = true)
+                hubRepo.updateRepo(repo.id, newName, newUrl)
+                    .onSuccess { updated ->
+                        CairnFeedback.showOnView(feedbackHostView, "已更新汇总仓库：${updated.name}")
+                        onUpdated(updated, urlChanged)
+                    }
+                    .onFailure { err ->
+                        CairnFeedback.showOnView(
+                            feedbackHostView,
+                            err.message ?: "保存失败",
+                            longDuration = true
+                        )
+                    }
+            }
+            .setNeutralButton("复制链接") { _, _ ->
+                val urlToCopy = inputUrl.text?.toString()?.trim().orEmpty().ifEmpty { repo.url }
+                val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                cm?.setPrimaryClip(ClipData.newPlainText("source_hub_url", urlToCopy))
+                CairnFeedback.showOnView(feedbackHostView, "已复制仓库链接")
+            }
+            .setNegativeButton(R.string.action_cancel, null)
+            .create()
+        dialog.setOnShowListener {
+            CairnThemeControls.applyTextInputStyle(tilName, inputName, this)
+            CairnThemeControls.applyTextInputStyle(tilUrl, inputUrl, this)
+        }
+        dialog.show()
     }
 
     private fun showImportDirectUrlDialog(engine: OnlineSourceEngine) {
@@ -609,6 +747,17 @@ private class HubSourceAdapter(
     private val onInstall: (RemoteLxSource, () -> Unit) -> Unit
 ) : ListAdapter<RemoteLxSource, HubSourceAdapter.VH>(DIFF) {
 
+    // Track in-flight imports by canonical source key so RecyclerView recycling preserves
+    // the "导入中" state and never mutates a recycled ViewHolder bound to another source.
+    private val installingKeys = HashSet<String>()
+
+    private fun notifyItemChangedByKey(key: String) {
+        val index = currentList.indexOfFirst { SourceHubParser.canonicalUrlKey(it.url) == key }
+        if (index >= 0) {
+            notifyItemChanged(index)
+        }
+    }
+
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
         val binding = ItemHubSourceBinding.inflate(LayoutInflater.from(parent.context), parent, false)
         return VH(binding)
@@ -620,6 +769,7 @@ private class HubSourceAdapter(
 
     inner class VH(private val binding: ItemHubSourceBinding) : RecyclerView.ViewHolder(binding.root) {
         fun bind(item: RemoteLxSource) {
+            val key = SourceHubParser.canonicalUrlKey(item.url)
             binding.hubSourceName.text = item.name
             val metaParts = buildList {
                 item.version?.takeIf { it.isNotBlank() }?.let { add("v$it") }
@@ -637,15 +787,20 @@ private class HubSourceAdapter(
                 item.url
             }
 
+            val isInstalling = key in installingKeys
             val installed = isInstalled(item)
-            binding.btnInstallHubSource.isEnabled = true
-            binding.btnInstallHubSource.text = if (installed) "更新" else "导入"
+            binding.btnInstallHubSource.isEnabled = !isInstalling
+            binding.btnInstallHubSource.text = when {
+                isInstalling -> "导入中"
+                installed -> "更新"
+                else -> "导入"
+            }
             binding.btnInstallHubSource.setOnClickListener {
-                binding.btnInstallHubSource.isEnabled = false
-                binding.btnInstallHubSource.text = "导入中"
+                if (!installingKeys.add(key)) return@setOnClickListener
+                notifyItemChangedByKey(key)
                 onInstall(item) {
-                    binding.btnInstallHubSource.isEnabled = true
-                    binding.btnInstallHubSource.text = if (isInstalled(item)) "更新" else "导入"
+                    installingKeys.remove(key)
+                    notifyItemChangedByKey(key)
                 }
             }
         }
