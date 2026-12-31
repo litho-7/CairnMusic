@@ -105,28 +105,23 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showAbnormalExitDialog(record: CrashRecordStore.SavedCrashRecord) {
-        val meta = record.meta
-        val reasonLine = meta.message.ifBlank { meta.simpleName }
-        val timeLine = meta.localTimeDisplay.ifBlank { meta.timestampIso }
-        val body = buildString {
-            append("检测到上次应用异常闪退且未进入崩溃页：\n\n")
-            append("原因：").append(reasonLine).append('\n')
-            if (timeLine.isNotBlank()) {
-                append("时间：").append(timeLine).append('\n')
-            }
-            append("\n已自动保存系统退出信息与上次运行日志，可立即查看或一键导出诊断包。")
+        val label = when (record.meta.simpleName) {
+            "NativeCrash" -> "原生闪退"
+            "AnrExit" -> "无响应 (ANR)"
+            "SignaledExit" -> "异常信号终止"
+            else -> "异常闪退"
         }
-        CairnAlertDialogBuilder(this)
-            .setTitle("检测到上次异常闪退")
-            .setMessage(body)
-            .setPositiveButton("查看并导出") { _, _ ->
-                val intent = Intent(this, CrashReportActivity::class.java)
-                    .putExtra(CrashReportActivity.EXTRA_CRASH_DIR, record.dir.absolutePath)
-                    .putExtra(CrashReportActivity.EXTRA_VIEW_ONLY, true)
-                CairnMotion.startSlidePage(this, intent)
-            }
-            .setNegativeButton("稍后", null)
-            .show()
+        CairnFeedback.show(
+            context = this,
+            message = "检测到上次$label，已自动保存日志",
+            longDuration = true,
+            actionLabel = "查看"
+        ) {
+            val intent = Intent(this, CrashReportActivity::class.java)
+                .putExtra(CrashReportActivity.EXTRA_CRASH_DIR, record.dir.absolutePath)
+                .putExtra(CrashReportActivity.EXTRA_VIEW_ONLY, true)
+            CairnMotion.startSlidePage(this, intent)
+        }
     }
 
     private fun applyEdgeToEdgeInsets() {

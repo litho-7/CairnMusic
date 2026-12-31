@@ -30,8 +30,6 @@ object AbnormalExitDetector {
     private const val MAX_EXIT_AGE_MS = 7L * 24L * 60L * 60L * 1000L
     private const val MAX_TRACE_BYTES = 512 * 1024
     private const val MAX_PREVIOUS_LOG_BYTES = 96 * 1024
-    private const val IMPORTANCE_VISIBLE = 200
-    private const val SIGKILL = 9
 
     const val FILE_RAW_TOMBSTONE = "tombstone.pb"
     const val FILE_RAW_EXIT_TRACE = "exit_trace.txt"
@@ -104,12 +102,19 @@ object AbnormalExitDetector {
                 prefs.edit().putLong(KEY_LAST_HANDLED_EXIT_TS, archived.meta.timestampMs).apply()
                 return markUnpromptedOrReturn(prefs, archived)
             }
+            // On Android 11+, ActivityManager.getHistoricalProcessExitReasons() is authoritative.
+            // Never fall back to the heuristic foreground-session marker here, otherwise IDE
+            // stops/reinstalls or recents swipes trigger false positives.
+            return null
         }
 
-        // Fallback for API 24-29 (or devices where system exit reasons did not record an abrupt kill)
-        if (staleSession != null &&
+        // Fallback strictly for API 24-29 (non-debug builds only, and ignored after APK reinstall/update)
+        val apkUpdatedAtMs = readPackageLastUpdateTime(appContext)
+        if (!BuildConfig.DEBUG &&
+            staleSession != null &&
             staleSession.pid != Process.myPid() &&
             staleSession.timestampMs > lastHandledExitTs &&
+            staleSession.timestampMs > apkUpdatedAtMs + 2_000L &&
             nowMs - staleSession.timestampMs <= MAX_EXIT_AGE_MS &&
             !isNearAnyTimestamp(staleSession.timestampMs, existingCrashTimestamps, DEDUP_WINDOW_MS)
         ) {
@@ -126,6 +131,11 @@ object AbnormalExitDetector {
 
         return null
     }
+
+    @Suppress("DEPRECATION")
+    private fun readPackageLastUpdateTime(context: Context): Long = runCatching {
+        context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime
+    }.getOrDefault(0L)
 
     fun markPromptShown(context: Context, crashId: String) {
         context.applicationContext
@@ -336,13 +346,13 @@ object AbnormalExitDetector {
         if (isNearAnyTimestamp(candidate.timestampMs, existingCrashTimestamps, DEDUP_WINDOW_MS)) return false
 
         return when (candidate.reason) {
+            // Only capture high-confidence real crashes/ANRs. Ignore SIGKILL/SIGTERM,
+            // LOW_MEMORY, USER_REQUESTED, and PACKAGE_UPDATED so IDE stop/reinstall and
+            // system/recents kills never cause noisy false positives.
             REASON_CRASH_NATIVE,
             REASON_ANR,
-            REASON_CRASH,
-            REASON_INITIALIZATION_FAILURE,
-            REASON_EXCESSIVE_RESOURCE_USAGE -> true
-            REASON_LOW_MEMORY -> candidate.importance <= IMPORTANCE_VISIBLE
-            REASON_SIGNALED -> candidate.status != SIGKILL || candidate.importance <= IMPORTANCE_VISIBLE
+            REASON_CRASH -> true
+            REASON_SIGNALED -> candidate.status in CRASH_SIGNALS
             else -> false
         }
     }

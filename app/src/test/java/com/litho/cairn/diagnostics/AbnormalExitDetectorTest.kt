@@ -59,11 +59,19 @@ class AbnormalExitDetectorTest {
             )
         )
 
-        // Background LMK is ignored, while foreground LMK is captured
+        // LMK, SIGKILL (IDE stop/reinstall), SIGTERM, and user exits must NOT trigger false positives
         val bgLmk = nativeCrash.copy(reason = AbnormalExitDetector.REASON_LOW_MEMORY, importance = 400)
         val fgLmk = bgLmk.copy(importance = 100)
+        val ideSigkill = nativeCrash.copy(reason = AbnormalExitDetector.REASON_SIGNALED, status = 9, importance = 100)
+        val ideSigterm = nativeCrash.copy(reason = AbnormalExitDetector.REASON_SIGNALED, status = 15, importance = 100)
+        val signalSigabrt = nativeCrash.copy(reason = AbnormalExitDetector.REASON_SIGNALED, status = 6, importance = 100)
+        val anrExit = nativeCrash.copy(reason = AbnormalExitDetector.REASON_ANR, status = 0)
         assertFalse(AbnormalExitDetector.shouldCaptureExit(bgLmk, pkg, 0L, emptyList(), now))
-        assertTrue(AbnormalExitDetector.shouldCaptureExit(fgLmk, pkg, 0L, emptyList(), now))
+        assertFalse(AbnormalExitDetector.shouldCaptureExit(fgLmk, pkg, 0L, emptyList(), now))
+        assertFalse(AbnormalExitDetector.shouldCaptureExit(ideSigkill, pkg, 0L, emptyList(), now))
+        assertFalse(AbnormalExitDetector.shouldCaptureExit(ideSigterm, pkg, 0L, emptyList(), now))
+        assertTrue(AbnormalExitDetector.shouldCaptureExit(signalSigabrt, pkg, 0L, emptyList(), now))
+        assertTrue(AbnormalExitDetector.shouldCaptureExit(anrExit, pkg, 0L, emptyList(), now))
 
         // Normal user exit (reason=10) is ignored
         val userRequested = nativeCrash.copy(reason = 10)
