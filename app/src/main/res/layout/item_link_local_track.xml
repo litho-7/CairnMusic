@@ -48,7 +48,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginStart="8dp"
                 android:background="@drawable/bg_badge_online"
-                android:paddingHorizontal="6dp"
+                android:paddingHorizontal="8dp"
                 android:paddingVertical="2dp"
                 android:textAppearance="?attr/textAppearanceOverline"
                 android:textColor="@color/cairn_badge_online_text"

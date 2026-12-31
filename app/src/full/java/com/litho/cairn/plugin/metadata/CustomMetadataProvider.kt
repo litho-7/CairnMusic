@@ -603,6 +603,15 @@ class CustomMetadataProvider(
                 val qualities = item.arr("qualities")?.let { qArr ->
                     (0 until qArr.size).mapNotNull { idx -> qArr.str(idx)?.trim()?.takeIf { it.isNotEmpty() } }
                 }.orEmpty().ifEmpty { listOf("128k", "320k", "flac") }
+                val originCoverType = item.long("originCoverType")?.toInt()
+                val isOriginal: Boolean? = when {
+                    item.bool("isOriginal") != null -> item.bool("isOriginal")
+                    item.bool("original") != null -> item.bool("original")
+                    item.bool("isCover") == true -> false
+                    originCoverType == 1 -> true
+                    originCoverType == 2 -> false
+                    else -> null
+                }
 
                 out.add(
                     NativeMetadataUtils.buildStandardLxTrack(
@@ -618,7 +627,8 @@ class CustomMetadataProvider(
                         strMediaMid = strMediaMid,
                         hash = hash,
                         copyrightId = copyrightId,
-                        qualities = qualities
+                        qualities = qualities,
+                        isOriginal = isOriginal
                     )
                 )
             }

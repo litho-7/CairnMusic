@@ -1,0 +1,140 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="?attr/selectableItemBackground"
+    android:gravity="center_vertical"
+    android:minHeight="72dp"
+    android:orientation="horizontal"
+    android:paddingStart="16dp"
+    android:paddingEnd="4dp">
+
+    <com.google.android.material.imageview.ShapeableImageView
+        android:id="@+id/searchTrackCover"
+        android:layout_width="40dp"
+        android:layout_height="40dp"
+        android:contentDescription="@null"
+        android:scaleType="centerCrop"
+        android:src="@drawable/ic_album_placeholder"
+        app:shapeAppearanceOverlay="@style/ShapeAppearanceOverlay.Cairn.CoverSmall" />
+
+    <LinearLayout
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="16dp"
+        android:layout_marginEnd="8dp"
+        android:layout_weight="1"
+        android:orientation="vertical"
+        android:paddingVertical="12dp">
+
+        <!-- Row 1: Track Title -->
+        <TextView
+            android:id="@+id/searchTrackTitle"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:textAppearance="?attr/textAppearanceSubtitle1"
+            android:textColor="@color/cairn_text_primary" />
+
+        <!-- Row 2: Left MD2 tonal tags (Downloaded Check -> Source Tag -> Original Tag) + Right Artist -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/tagTrackResolving"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="8dp"
+                android:fontFamily="sans-serif-medium"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:paddingHorizontal="8dp"
+                android:paddingVertical="2dp"
+                android:text="解析中…"
+                android:textAppearance="?attr/textAppearanceOverline"
+                android:visibility="gone" />
+
+            <ImageView
+                android:id="@+id/iconDownloadedCheck"
+                android:layout_width="16dp"
+                android:layout_height="16dp"
+                android:layout_marginEnd="4dp"
+                android:contentDescription="@string/cd_download_done"
+                android:src="@drawable/ic_downloaded_check"
+                android:visibility="gone" />
+
+            <TextView
+                android:id="@+id/tagTrackSource"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="4dp"
+                android:fontFamily="sans-serif-medium"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:paddingHorizontal="8dp"
+                android:paddingVertical="2dp"
+                android:textAppearance="?attr/textAppearanceOverline"
+                android:visibility="gone" />
+
+            <TextView
+                android:id="@+id/tagTrackOriginal"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="8dp"
+                android:fontFamily="sans-serif-medium"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:paddingHorizontal="8dp"
+                android:paddingVertical="2dp"
+                android:text="原唱"
+                android:textAppearance="?attr/textAppearanceOverline"
+                android:visibility="gone" />
+
+            <TextView
+                android:id="@+id/searchTrackArtist"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:textAppearance="?attr/textAppearanceCaption"
+                android:textColor="@color/cairn_text_secondary" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <com.google.android.material.progressindicator.CircularProgressIndicator
+        android:id="@+id/searchTrackResolvingProgress"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginEnd="4dp"
+        android:indeterminate="true"
+        android:visibility="gone"
+        app:indicatorColor="@color/cairn_secondary"
+        app:indicatorSize="20dp"
+        app:trackThickness="2dp" />
+
+    <ImageButton
+        android:id="@+id/btnSearchTrackCancelResolve"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
+        android:background="@drawable/ripple_circle_bounded"
+        android:contentDescription="@string/action_cancel_resolve"
+        android:src="@drawable/ic_close"
+        android:visibility="gone"
+        app:tint="@color/cairn_secondary" />
+
+    <ImageButton
+        android:id="@+id/btnSearchTrackMore"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
+        android:background="@drawable/ripple_circle_bounded"
+        android:contentDescription="@string/cd_more_options"
+        android:src="@drawable/ic_more_vert"
+        app:tint="@color/cairn_text_secondary" />
+</LinearLayout>

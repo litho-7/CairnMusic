@@ -60,6 +60,24 @@ class CustomMetadataProviderTest {
     }
 
     @Test
+    fun preservesExplicitOriginalFlagsInTrackExtraJson() {
+        val json = """
+            [
+              { "id": "1", "platform": "wy", "title": "晴天", "artist": "周杰伦", "originCoverType": 1 },
+              { "id": "2", "platform": "wy", "title": "晴天", "artist": "翻唱", "originCoverType": 2 },
+              { "id": "3", "platform": "tx", "title": "稻香", "artist": "周杰伦", "isOriginal": true },
+              { "id": "4", "platform": "tx", "title": "稻香", "artist": "翻唱", "isCover": true }
+            ]
+        """.trimIndent()
+        val tracks = CustomMetadataProvider.parseTrackListResponse(json)
+        assertEquals(4, tracks.size)
+        assertEquals(true, com.litho.cairn.ui.common.TrackTagResolver.parseExplicitOriginalFlag(tracks[0].extraJson))
+        assertEquals(false, com.litho.cairn.ui.common.TrackTagResolver.parseExplicitOriginalFlag(tracks[1].extraJson))
+        assertEquals(true, com.litho.cairn.ui.common.TrackTagResolver.parseExplicitOriginalFlag(tracks[2].extraJson))
+        assertEquals(false, com.litho.cairn.ui.common.TrackTagResolver.parseExplicitOriginalFlag(tracks[3].extraJson))
+    }
+
+    @Test
     fun parsesLyricsChartsAndPlaylists() {
         val lyric = CustomMetadataProvider.parseLyricResponse(
             """{"lrc":"[00:01.00]Sample line","tlyric":"[00:01.00]示例翻译"}"""

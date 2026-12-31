@@ -162,7 +162,8 @@ object NativeMetadataUtils {
         strMediaMid: String = "",
         hash: String = "",
         copyrightId: String = "",
-        qualities: List<String> = listOf("128k", "320k", "flac")
+        qualities: List<String> = listOf("128k", "320k", "flac"),
+        isOriginal: Boolean? = null
     ): Track {
         val safeArtwork = validateArtworkUrl(artworkUrl)
         val cleanTitle = unescapeHtml(title.trim()).ifBlank { "未知歌曲" }
@@ -208,6 +209,9 @@ object NativeMetadataUtils {
             "_types" to typesMap,
             "meta" to metaObj
         )
+        if (isOriginal != null) {
+            musicInfo["isOriginal"] = isOriginal
+        }
 
         return Track(
             id = Track.pluginTrackId(platform, songmid),
