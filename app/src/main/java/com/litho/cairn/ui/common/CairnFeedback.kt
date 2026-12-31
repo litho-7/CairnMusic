@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.view.View
 import android.widget.Toast
+import androidx.core.view.ViewCompat
 import com.google.android.material.snackbar.Snackbar
 import com.litho.cairn.R
 
@@ -58,7 +59,29 @@ object CairnFeedback {
         if (!actionLabel.isNullOrBlank() && onAction != null) {
             snackbar.setAction(actionLabel) { onAction() }
         }
+        // BottomSheetDialog containers sit at 16dp elevation while Snackbar defaults to 6dp,
+        // causing Snackbars attached to BottomSheetDialog's CoordinatorLayout to draw underneath
+        // the sheet. Lift translationZ above the highest ancestor elevation so it stays visible.
+        val maxAncestorZ = findMaxAncestorZ(hostView)
+        val snackbarView = snackbar.view
+        val currentZ = ViewCompat.getZ(snackbarView)
+        val extraLiftPx = 8f * hostView.resources.displayMetrics.density
+        if (maxAncestorZ + extraLiftPx > currentZ) {
+            snackbarView.translationZ = (maxAncestorZ - ViewCompat.getElevation(snackbarView)) + extraLiftPx
+        }
+        snackbarView.bringToFront()
         snackbar.show()
+    }
+
+    private fun findMaxAncestorZ(view: View): Float {
+        var maxZ = ViewCompat.getZ(view)
+        var cursor = view.parent
+        while (cursor is View) {
+            val z = ViewCompat.getZ(cursor)
+            if (z > maxZ) maxZ = z
+            cursor = cursor.parent
+        }
+        return maxZ
     }
 
     private fun resolveDefaultAnchor(activity: Activity): View? {

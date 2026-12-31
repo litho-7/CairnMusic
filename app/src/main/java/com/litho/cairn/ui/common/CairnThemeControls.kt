@@ -61,6 +61,14 @@ object CairnThemeControls {
             arrayOf(CHECKED_STATE, DEFAULT_STATE),
             intArrayOf(onPrimary, textSecondary)
         )
+        // Checked chips fill with solid primary, so their ripple must use onPrimary to stay visible.
+        val rippleColors = ColorStateList(
+            arrayOf(CHECKED_STATE, DEFAULT_STATE),
+            intArrayOf(
+                ColorUtils.setAlphaComponent(onPrimary, 0x38),
+                ColorUtils.setAlphaComponent(primary, 0x28)
+            )
+        )
         chip.setTag(R.id.cairn_theme_skip, true)
         chip.chipBackgroundColor = bgColors
         chip.chipStrokeColor = strokeColors
@@ -69,7 +77,7 @@ object CairnThemeControls {
         chip.chipIconTint = iconColors
         chip.checkedIconTint = ColorStateList.valueOf(onPrimary)
         chip.isCheckedIconVisible = showCheckedIcon
-        chip.rippleColor = ColorStateList.valueOf(ColorUtils.setAlphaComponent(primary, 0x24))
+        chip.rippleColor = rippleColors
     }
 
     /**
