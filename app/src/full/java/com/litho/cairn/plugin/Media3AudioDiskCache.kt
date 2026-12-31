@@ -94,7 +94,9 @@ class Media3AudioDiskCache(
                     if (offset == count) buf else buf.copyOf(offset)
                 }
             } finally {
-                cache.releaseHoleSpan(span)
+                if (!span.isCached) {
+                    cache.releaseHoleSpan(span)
+                }
             }
         }.onFailure {
             CairnLogger.w(TAG, "Failed to read cached prefix for $trackId@$quality", it)

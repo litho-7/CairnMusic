@@ -658,8 +658,8 @@
 
             <FrameLayout
                 android:id="@+id/fabPlayPauseContainer"
-                android:layout_width="76dp"
-                android:layout_height="76dp"
+                android:layout_width="80dp"
+                android:layout_height="80dp"
                 android:layout_marginHorizontal="8dp"
                 android:clipChildren="false"
                 android:clipToPadding="false">
@@ -675,7 +675,9 @@
                     android:indeterminate="true"
                     android:visibility="gone"
                     app:indicatorColor="@color/cairn_secondary"
-                    app:indicatorSize="72dp"
+                    app:indicatorInset="0dp"
+                    app:indicatorSize="74dp"
+                    app:trackColor="@android:color/transparent"
                     app:trackThickness="3dp" />
 
                 <com.google.android.material.floatingactionbutton.FloatingActionButton

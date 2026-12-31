@@ -731,7 +731,13 @@ class PlayerActivity : AppCompatActivity() {
 
         coverCarouselController.syncAdjacentCovers(state)
 
-        binding.fabLoadingIndicator.visibility = if (state.isLoading) View.VISIBLE else View.GONE
+        if (state.isLoading) {
+            if (binding.fabLoadingIndicator.visibility != View.VISIBLE) {
+                binding.fabLoadingIndicator.show()
+            }
+        } else if (binding.fabLoadingIndicator.visibility != View.GONE) {
+            binding.fabLoadingIndicator.visibility = View.GONE
+        }
         binding.fabLoadingIndicator.setIndicatorColor(CairnTheme.color(this, R.color.cairn_secondary))
 
         val isPlayingUi = state.isPlayIntended
@@ -826,6 +832,23 @@ class PlayerActivity : AppCompatActivity() {
             onlineStyle ->
                 "在线 · ${platformName ?: MusicPlatform.displayName(null)}"
             else -> getString(R.string.player_now_playing)
+        }
+
+        val normalArtistText = track?.let {
+            if (it.album.isNotBlank()) "${it.artist} · ${it.album}" else it.artist
+        }.orEmpty()
+        binding.miniHeaderArtist.text = when {
+            state.isResolving -> if (state.resolvingPlayWhenReady) {
+                "正在解析链接… · ${track?.artist.orEmpty()}".trimEnd(' ', '·')
+            } else {
+                "正在解析（加载后暂停）"
+            }
+            state.isBuffering -> if (state.playWhenReady) {
+                "正在缓冲… · ${track?.artist.orEmpty()}".trimEnd(' ', '·')
+            } else {
+                "正在缓冲（加载后暂停）"
+            }
+            else -> normalArtistText
         }
     }
 

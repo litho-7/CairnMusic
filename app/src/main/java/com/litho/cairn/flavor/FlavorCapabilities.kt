@@ -135,6 +135,8 @@ interface FlavorCapabilities {
     val onlineSourceEngine: OnlineSourceEngine
     val remoteArtworkFetcher: RemoteArtworkFetcher?
     val audioDiskCache: AudioDiskCache? get() = null
+    @OptIn(UnstableApi::class)
+    val onlineHttpDataSourceFactory: DataSource.Factory? get() = null
 
     fun openPluginManager(context: Context): Boolean = false
 }

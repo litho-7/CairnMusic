@@ -124,6 +124,10 @@ class PlaybackController(
     private var cachedQueueTimeline: Timeline? = null
     private var cachedQueue: List<Track> = emptyList()
     private val smoothClock = SmoothPositionClock()
+    @Volatile
+    private var silentRecoveryTrackId: String? = null
+    @Volatile
+    private var silentRecoveryUntilMs: Long = 0L
 
     private val _sleepTimerMinutesRemaining = MutableStateFlow(0)
     val sleepTimerMinutesRemaining: StateFlow<Int> = _sleepTimerMinutesRemaining.asStateFlow()
@@ -165,6 +169,21 @@ class PlaybackController(
 
         override fun onPlayerError(error: PlaybackException) {
             CairnLogger.e(TAG, "Controller playback error code=${error.errorCode}", error)
+            val currentId = _state.value.currentTrack?.id
+            val isSilentRecovery = currentId != null &&
+                currentId == silentRecoveryTrackId &&
+                SystemClock.elapsedRealtime() <= silentRecoveryUntilMs
+            if (isSilentRecovery) {
+                silentRecoveryTrackId = null
+                silentRecoveryUntilMs = 0L
+                _state.update {
+                    it.copy(
+                        isPlaying = false,
+                        isBuffering = true
+                    )
+                }
+                return
+            }
             _state.update {
                 it.copy(
                     isPlaying = false,
@@ -891,6 +910,22 @@ class PlaybackController(
         }
     }
 
+    internal fun markSilentRecoveryAttempt(trackId: String) {
+        silentRecoveryTrackId = trackId
+        silentRecoveryUntilMs = SystemClock.elapsedRealtime() + SILENT_RECOVERY_WINDOW_MS
+    }
+
+    internal fun reportPlaybackWarning(message: String) {
+        _state.update {
+            it.copy(
+                isPlaying = false,
+                isBuffering = false,
+                playWhenReady = false,
+                lastError = message
+            )
+        }
+    }
+
     fun clearError() {
         _state.update { it.copy(lastError = null) }
     }
@@ -1119,5 +1154,6 @@ class PlaybackController(
 
     companion object {
         private const val TAG = "CairnPlaybackCtrl"
+        private const val SILENT_RECOVERY_WINDOW_MS = 2_000L
     }
 }

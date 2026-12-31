@@ -12,6 +12,7 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DataSourceException
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
@@ -49,6 +50,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.IOException
+import java.io.InterruptedIOException
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Foreground Media3 playback service optimized for low background memory.
@@ -61,12 +64,16 @@ class CairnPlaybackService : MediaSessionService() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     private var lyricTickerJob: Job? = null
+    private var bufferingWatchdogJob: Job? = null
+    private var playbackHealthJob: Job? = null
     private var currentTrackId: String? = null
     private var currentLyrics: ParsedLyrics = ParsedLyrics()
     private var cachedTickerSourceLyrics: ParsedLyrics? = null
     private var cachedTickerDisplayLyrics: ParsedLyrics = ParsedLyrics()
     private var lastPublishedLine: String? = null
-    private val lastRetryTimestamps = HashMap<String, Long>()
+    private val recoveryTracker = OnlineRecoveryTracker()
+    private val invalidationThrottler = StreamInvalidationThrottler()
+    private val resolvedBaseUrls = ConcurrentHashMap<String, String>()
 
     @OptIn(UnstableApi::class)
     override fun onCreate() {
@@ -74,14 +81,16 @@ class CairnPlaybackService : MediaSessionService() {
         CairnLogger.i(TAG, "CairnPlaybackService created")
         val locator = CairnServiceLocator.get(this)
 
-        val httpDataSourceFactory = DefaultHttpDataSource.Factory()
+        val fallbackHttpDataSourceFactory = DefaultHttpDataSource.Factory()
             .setAllowCrossProtocolRedirects(true)
-            .setConnectTimeoutMs(15_000)
-            .setReadTimeoutMs(15_000)
+            .setConnectTimeoutMs(8_000)
+            .setReadTimeoutMs(10_000)
             .setUserAgent("Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 CairnMusic/1.0")
-        val localDataSourceFactory = DefaultDataSource.Factory(this, httpDataSourceFactory)
+        val onlineHttpUpstreamFactory = locator.flavorCapabilities.onlineHttpDataSourceFactory
+            ?: fallbackHttpDataSourceFactory
+        val localDataSourceFactory = DefaultDataSource.Factory(this, fallbackHttpDataSourceFactory)
         val resolvingFactory = ResolvingDataSource.Factory(
-            httpDataSourceFactory,
+            onlineHttpUpstreamFactory,
             object : ResolvingDataSource.Resolver {
                 override fun resolveDataSpec(dataSpec: DataSpec): DataSpec {
                     val uri = dataSpec.uri
@@ -96,6 +105,7 @@ class CairnPlaybackService : MediaSessionService() {
                     val trackId = Track.pluginTrackId(pluginId, sourceTrackId)
 
                     val keyQuality = dataSpec.key?.substringAfterLast('@', "")?.takeIf { it.isNotBlank() }
+                    val effectiveQuality = keyQuality ?: locator.flavorCapabilities.onlineSourceEngine.getPreferredQuality()
                     val resolved = try {
                         runBlocking {
                             val track = locator.repository.getTrackById(trackId)
@@ -109,9 +119,8 @@ class CairnPlaybackService : MediaSessionService() {
                                     artist = "",
                                     album = ""
                                 )
-                            val quality = keyQuality ?: locator.flavorCapabilities.onlineSourceEngine.getPreferredQuality()
                             withTimeoutOrNull(30_000L) {
-                                locator.flavorCapabilities.onlineSourceEngine.resolveStream(track, quality)
+                                locator.flavorCapabilities.onlineSourceEngine.resolveStream(track, effectiveQuality)
                             }
                         }
                     } catch (io: IOException) {
@@ -124,6 +133,19 @@ class CairnPlaybackService : MediaSessionService() {
                         "未获取到「${MusicPlatform.displayName(MusicPlatform.normalizeCode(pluginId))}」的可播放链接"
                     )
 
+                    val streamKey = "$trackId@$effectiveQuality"
+                    val baseSig = OnlinePlaybackRecoveryPolicy.baseUrlSignature(resolved.url)
+                    if (baseSig.isNotEmpty()) {
+                        val previousSig = resolvedBaseUrls.put(streamKey, baseSig)
+                        if (dataSpec.position > 0L && previousSig != null && previousSig != baseSig) {
+                            CairnLogger.w(
+                                TAG,
+                                "Upstream stream file changed mid-playback for $streamKey; resetting partial cache"
+                            )
+                            throw DataSourceException(PlaybackException.ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE)
+                        }
+                    }
+
                     return dataSpec.buildUpon()
                         .setUri(resolved.url.toUri())
                         .setHttpRequestHeaders(resolved.headers)
@@ -132,11 +154,26 @@ class CairnPlaybackService : MediaSessionService() {
             }
         )
 
+        val invalidatingUpstreamFactory = InvalidatingOnlineDataSource.Factory(
+            delegateFactory = resolvingFactory,
+            qualityProvider = { locator.flavorCapabilities.onlineSourceEngine.getPreferredQuality() },
+            onUpstreamIoFailure = { trackId, quality, error ->
+                val throttleKey = "$trackId@$quality"
+                if (invalidationThrottler.shouldInvalidate(throttleKey, System.currentTimeMillis())) {
+                    CairnLogger.w(
+                        TAG,
+                        "Invalidating cached stream URL after upstream IO failure for $throttleKey: ${error.message}"
+                    )
+                    locator.flavorCapabilities.onlineSourceEngine.invalidateStreamCache(trackId, quality)
+                }
+            }
+        )
+
         val onlineDataSourceFactory = locator.flavorCapabilities.audioDiskCache
-            ?.wrapOnlineDataSourceFactory(resolvingFactory) {
+            ?.wrapOnlineDataSourceFactory(invalidatingUpstreamFactory) {
                 locator.flavorCapabilities.onlineSourceEngine.getPreferredQuality()
             }
-            ?: resolvingFactory
+            ?: invalidatingUpstreamFactory
 
         val mediaDataSourceFactory = SchemeRoutingDataSource.Factory(
             localFactory = localDataSourceFactory,
@@ -180,8 +217,11 @@ class CairnPlaybackService : MediaSessionService() {
             .setPrioritizeTimeOverSizeThresholds(false)
             .build()
 
+        val mediaSourceFactory = DefaultMediaSourceFactory(mediaDataSourceFactory)
+            .setLoadErrorHandlingPolicy(CairnLoadErrorHandlingPolicy())
+
         val player = ExoPlayer.Builder(this, renderersFactory)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(mediaDataSourceFactory))
+            .setMediaSourceFactory(mediaSourceFactory)
             .setLoadControl(loadControl)
             .setAudioAttributes(audioAttributes, true)
             .setHandleAudioBecomingNoisy(true)
@@ -205,8 +245,13 @@ class CairnPlaybackService : MediaSessionService() {
 
         player.addListener(object : Player.Listener {
             override fun onMediaItemTransition(mediaItem: androidx.media3.common.MediaItem?, reason: Int) {
+                cancelBufferingWatchdog()
+                cancelPlaybackHealthCheck()
                 val previousId = currentTrackId
                 val newId = mediaItem?.mediaId
+                if (newId != null && newId != previousId) {
+                    recoveryTracker.reset(newId)
+                }
                 if (previousId != null &&
                     (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO ||
                         reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT)
@@ -221,18 +266,33 @@ class CairnPlaybackService : MediaSessionService() {
                     }
                 }
                 loadLyricsForCurrentItem(player)
+                syncBufferingWatchdog(player)
+            }
+
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                syncBufferingWatchdog(player)
+            }
+
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                syncBufferingWatchdog(player)
             }
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 if (isPlaying) {
+                    cancelBufferingWatchdog()
+                    schedulePlaybackHealthCheck(player)
                     startStatusBarLyricTicker(player)
                 } else {
+                    cancelPlaybackHealthCheck()
                     stopStatusBarLyricTicker(clearNotification = true)
                     locator.waveformBus.clear()
+                    syncBufferingWatchdog(player)
                 }
             }
 
             override fun onPlayerError(error: PlaybackException) {
+                cancelBufferingWatchdog()
+                cancelPlaybackHealthCheck()
                 CairnLogger.e(
                     TAG,
                     "ExoPlayer error code=${error.errorCode} track=${player.currentMediaItem?.mediaId}",
@@ -241,22 +301,26 @@ class CairnPlaybackService : MediaSessionService() {
                 val mediaItem = player.currentMediaItem ?: return
                 val track = CairnMediaItemMapper.fromMediaItem(mediaItem)
                 if (!track.isOnline) return
-                if (!isRetryableStreamExpiration(error)) return
+                if (!OnlinePlaybackRecoveryPolicy.isRecoverableOnlineError(error)) return
 
-                val now = System.currentTimeMillis()
-                val lastRetry = lastRetryTimestamps[track.id] ?: 0L
-                if (now - lastRetry < RETRY_COOLDOWN_MS) return
-                lastRetryTimestamps[track.id] = now
+                val attempt = recoveryTracker.tryConsumeAttempt(track.id, System.currentTimeMillis())
+                if (attempt <= 0) return
 
                 val resumePos = player.currentPosition.coerceAtLeast(0L)
                 val shouldPlay = player.playWhenReady
-                val keyQuality = mediaItem.localConfiguration?.customCacheKey
-                    ?.substringAfterLast('@', "")
-                    ?.takeIf { it.isNotBlank() }
-                    ?: locator.flavorCapabilities.onlineSourceEngine.getPreferredQuality()
-                CairnLogger.i(TAG, "Retrying expired online stream for ${track.id} ($keyQuality) at ${resumePos}ms")
+                val keyQuality = resolveItemQuality(mediaItem, locator)
+                val evictDisk = OnlinePlaybackRecoveryPolicy.shouldEvictDiskCache(error, attempt)
+                CairnLogger.i(
+                    TAG,
+                    "Auto-recovering online stream for ${track.id} ($keyQuality) attempt=$attempt evictDisk=$evictDisk at ${resumePos}ms"
+                )
+                locator.playbackController.markSilentRecoveryAttempt(track.id)
                 locator.flavorCapabilities.onlineSourceEngine.invalidateStreamCache(track.id, keyQuality)
-                locator.flavorCapabilities.audioDiskCache?.remove(track.id, keyQuality)
+                invalidationThrottler.clear("${track.id}@$keyQuality")
+                if (evictDisk) {
+                    resolvedBaseUrls.remove("${track.id}@$keyQuality")
+                    locator.flavorCapabilities.audioDiskCache?.remove(track.id, keyQuality)
+                }
                 player.seekTo(player.currentMediaItemIndex, resumePos)
                 player.prepare()
                 if (shouldPlay) {
@@ -319,6 +383,8 @@ class CairnPlaybackService : MediaSessionService() {
 
     override fun onDestroy() {
         CairnLogger.i(TAG, "CairnPlaybackService destroyed")
+        cancelBufferingWatchdog()
+        cancelPlaybackHealthCheck()
         stopStatusBarLyricTicker(clearNotification = true)
         serviceScope.cancel()
         mediaSession?.run {
@@ -405,30 +471,205 @@ class CairnPlaybackService : MediaSessionService() {
     }
 
     @OptIn(UnstableApi::class)
-    private fun isRetryableStreamExpiration(error: PlaybackException): Boolean {
-        var cursor: Throwable? = error
-        while (cursor != null) {
-            if (cursor is PluginExecutionException) return false
-            if (cursor is HttpDataSource.InvalidResponseCodeException) {
-                return cursor.responseCode in EXPIRED_HTTP_CODES
-            }
-            cursor = cursor.cause
+    private fun resolveItemQuality(mediaItem: MediaItem, locator: CairnServiceLocator): String {
+        return mediaItem.localConfiguration?.customCacheKey
+            ?.substringAfterLast('@', "")
+            ?.takeIf { it.isNotBlank() }
+            ?: locator.flavorCapabilities.onlineSourceEngine.getPreferredQuality()
+    }
+
+    private fun syncBufferingWatchdog(player: Player) {
+        val mediaItem = player.currentMediaItem
+        val track = mediaItem?.let(CairnMediaItemMapper::fromMediaItem)
+        val shouldWatch = track != null &&
+            track.isOnline &&
+            player.playWhenReady &&
+            player.playbackState == Player.STATE_BUFFERING
+        if (!shouldWatch) {
+            cancelBufferingWatchdog()
+            return
         }
-        return error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS ||
-            error.errorCode == PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND ||
-            error.errorCode == PlaybackException.ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE ||
-            error.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED
+        if (bufferingWatchdogJob?.isActive == true) return
+
+        val watchedTrackId = track.id
+        val startPosMs = player.currentPosition.coerceAtLeast(0L)
+        val startBufferedMs = player.bufferedPosition.coerceAtLeast(0L)
+        val locator = CairnServiceLocator.get(this)
+
+        bufferingWatchdogJob = serviceScope.launch {
+            delay(BUFFERING_STALL_TIMEOUT_MS)
+            if (!isActive) return@launch
+            val activeItem = player.currentMediaItem ?: return@launch
+            if (activeItem.mediaId != watchedTrackId) return@launch
+            if (!player.playWhenReady || player.playbackState != Player.STATE_BUFFERING) return@launch
+
+            val currentPosMs = player.currentPosition.coerceAtLeast(0L)
+            val currentBufferedMs = player.bufferedPosition.coerceAtLeast(0L)
+            val positionAdvanced = currentPosMs > startPosMs + 500L
+            val bufferProgressed = currentBufferedMs >= startBufferedMs + BUFFER_PROGRESS_THRESHOLD_MS
+            if (positionAdvanced || bufferProgressed) {
+                // Stream is still actively filling; keep watching while buffering continues.
+                bufferingWatchdogJob = null
+                syncBufferingWatchdog(player)
+                return@launch
+            }
+
+            val attempt = recoveryTracker.tryConsumeAttempt(watchedTrackId, System.currentTimeMillis())
+            val keyQuality = resolveItemQuality(activeItem, locator)
+            if (attempt > 0) {
+                val evictDisk = attempt >= 2 || currentBufferedMs <= currentPosMs + 1_500L
+                CairnLogger.w(
+                    TAG,
+                    "Buffering stall detected for $watchedTrackId ($keyQuality) at ${currentPosMs}ms; recovering attempt=$attempt evictDisk=$evictDisk"
+                )
+                locator.flavorCapabilities.onlineSourceEngine.invalidateStreamCache(watchedTrackId, keyQuality)
+                invalidationThrottler.clear("$watchedTrackId@$keyQuality")
+                if (evictDisk) {
+                    resolvedBaseUrls.remove("$watchedTrackId@$keyQuality")
+                    locator.flavorCapabilities.audioDiskCache?.remove(watchedTrackId, keyQuality)
+                }
+                val idx = player.currentMediaItemIndex
+                if (idx >= 0) {
+                    player.seekTo(idx, currentPosMs)
+                    player.prepare()
+                    player.play()
+                }
+                bufferingWatchdogJob = null
+                syncBufferingWatchdog(player)
+            } else {
+                CairnLogger.e(
+                    TAG,
+                    "Buffering stall recovery exhausted for $watchedTrackId ($keyQuality) at ${currentPosMs}ms"
+                )
+                player.pause()
+                locator.playbackController.reportPlaybackWarning(
+                    "网络缓冲超时，请点击播放重试或切换音源/音质"
+                )
+            }
+        }
+    }
+
+    private fun cancelBufferingWatchdog() {
+        bufferingWatchdogJob?.cancel()
+        bufferingWatchdogJob = null
+    }
+
+    private fun schedulePlaybackHealthCheck(player: Player) {
+        cancelPlaybackHealthCheck()
+        val trackId = player.currentMediaItem?.mediaId ?: return
+        val startPosMs = player.currentPosition.coerceAtLeast(0L)
+        playbackHealthJob = serviceScope.launch {
+            delay(HEALTHY_PLAYBACK_RESET_MS)
+            if (!isActive) return@launch
+            if (player.isPlaying &&
+                player.currentMediaItem?.mediaId == trackId &&
+                player.currentPosition >= startPosMs + 1_500L
+            ) {
+                recoveryTracker.markPlaybackHealthy(trackId)
+            }
+        }
+    }
+
+    private fun cancelPlaybackHealthCheck() {
+        playbackHealthJob?.cancel()
+        playbackHealthJob = null
     }
 
     companion object {
         private const val TAG = "CairnPlaybackService"
-        private const val RETRY_COOLDOWN_MS = 15_000L
-        private const val AUDIO_MIN_BUFFER_MS = 15_000
-        private const val AUDIO_MAX_BUFFER_MS = 25_000
+        private const val BUFFERING_STALL_TIMEOUT_MS = 12_000L
+        private const val BUFFER_PROGRESS_THRESHOLD_MS = 2_000L
+        private const val HEALTHY_PLAYBACK_RESET_MS = 4_000L
+        private const val AUDIO_MIN_BUFFER_MS = 30_000
+        private const val AUDIO_MAX_BUFFER_MS = 90_000
         private const val AUDIO_BUFFER_FOR_PLAYBACK_MS = 1_500
-        private const val AUDIO_BUFFER_FOR_REBUFFER_MS = 3_000
-        private const val AUDIO_TARGET_BUFFER_BYTES = 4 * 1024 * 1024
-        private val EXPIRED_HTTP_CODES = setOf(401, 403, 404, 410)
+        private const val AUDIO_BUFFER_FOR_REBUFFER_MS = 2_500
+        private const val AUDIO_TARGET_BUFFER_BYTES = 8 * 1024 * 1024
+    }
+
+    /**
+     * Wraps the online resolving upstream so any mid-stream IO/HTTP failure invalidates
+     * the cached signed stream URL immediately before ExoPlayer's next inline retry.
+     */
+    @OptIn(UnstableApi::class)
+    private class InvalidatingOnlineDataSource(
+        private val delegate: DataSource,
+        private val qualityProvider: () -> String,
+        private val onUpstreamIoFailure: (trackId: String, quality: String, error: IOException) -> Unit
+    ) : DataSource {
+
+        private var activeTrackId: String? = null
+        private var activeQuality: String? = null
+
+        override fun addTransferListener(transferListener: TransferListener) {
+            delegate.addTransferListener(transferListener)
+        }
+
+        override fun open(dataSpec: DataSpec): Long {
+            val (trackId, quality) = extractTrackAndQuality(dataSpec)
+            activeTrackId = trackId
+            activeQuality = quality
+            return try {
+                delegate.open(dataSpec)
+            } catch (io: IOException) {
+                notifyFailureIfNeeded(io)
+                throw io
+            }
+        }
+
+        override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+            return try {
+                delegate.read(buffer, offset, length)
+            } catch (io: IOException) {
+                notifyFailureIfNeeded(io)
+                throw io
+            }
+        }
+
+        override fun getUri(): Uri? = delegate.uri
+
+        override fun getResponseHeaders(): Map<String, List<String>> = delegate.responseHeaders
+
+        override fun close() {
+            try {
+                delegate.close()
+            } finally {
+                activeTrackId = null
+                activeQuality = null
+            }
+        }
+
+        private fun notifyFailureIfNeeded(io: IOException) {
+            if (io is PluginExecutionException) return
+            if (io is InterruptedIOException && io !is java.net.SocketTimeoutException) return
+            val trackId = activeTrackId ?: return
+            val quality = activeQuality ?: return
+            onUpstreamIoFailure(trackId, quality, io)
+        }
+
+        private fun extractTrackAndQuality(dataSpec: DataSpec): Pair<String?, String?> {
+            val uri = dataSpec.uri
+            val trackId = if (uri.scheme == Track.PLUGIN_URI_SCHEME) {
+                Track.parsePluginUri(uri.toString())?.let { Track.pluginTrackId(it.first, it.second) }
+            } else {
+                dataSpec.key?.substringBeforeLast('@')?.takeIf { it.startsWith("plugin:") }
+            }
+            val quality = dataSpec.key?.substringAfterLast('@', "")?.takeIf { it.isNotBlank() }
+                ?: qualityProvider()
+            return trackId to quality
+        }
+
+        class Factory(
+            private val delegateFactory: DataSource.Factory,
+            private val qualityProvider: () -> String,
+            private val onUpstreamIoFailure: (trackId: String, quality: String, error: IOException) -> Unit
+        ) : DataSource.Factory {
+            override fun createDataSource(): DataSource = InvalidatingOnlineDataSource(
+                delegate = delegateFactory.createDataSource(),
+                qualityProvider = qualityProvider,
+                onUpstreamIoFailure = onUpstreamIoFailure
+            )
+        }
     }
 
     /**
