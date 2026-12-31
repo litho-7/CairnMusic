@@ -22,6 +22,10 @@ import androidx.media3.common.Player
 import com.google.android.material.slider.Slider
 import com.litho.cairn.R
 import com.litho.cairn.core.CairnServiceLocator
+import com.litho.cairn.data.local.isPairedOnlineLocal
+import com.litho.cairn.data.local.pairedOnlineMarker
+import com.litho.cairn.data.local.resolvedOnlinePlatformCode
+import com.litho.cairn.data.local.usesOnlinePlaybackStyle
 import com.litho.cairn.data.model.MusicPlatform
 import com.litho.cairn.data.model.Track
 import com.litho.cairn.databinding.ActivityPlayerBinding
@@ -130,7 +134,7 @@ class PlayerActivity : AppCompatActivity() {
         updatePlayModeButton(currentState)
         updateQualityIndicator(displayTrack)
         audioBadgeController.onThemeChanged(currentState)
-        updateFavoriteButton(displayTrack?.id, locator.repository.favoriteIds.value)
+        updateFavoriteButton(displayTrack, locator.repository.favoriteIds.value)
         binding.fabLoadingIndicator.setIndicatorColor(CairnTheme.color(this, R.color.cairn_secondary))
         val lyricsTintRes = if (showingLyrics) R.color.cairn_secondary else R.color.cairn_text_secondary
         binding.btnToggleLyrics.imageTintList = CairnTheme.colorStateList(this, lyricsTintRes)
@@ -517,10 +521,23 @@ class PlayerActivity : AppCompatActivity() {
 
         binding.btnTimerOrDownload.setOnClickListener {
             val track = locator.playbackController.state.value.displayTrack
-            if (track != null && track.isOnline && locator.flavorCapabilities.isOnlineEnabled) {
+            if (track != null && track.usesOnlinePlaybackStyle(locator.flavorCapabilities.isOnlineEnabled)) {
                 menusController.handleDownloadTrack(track)
             } else {
                 SleepTimerDialog.show(this, locator.playbackController)
+            }
+        }
+        binding.btnTimerOrDownload.setOnLongClickListener {
+            val track = locator.playbackController.state.value.displayTrack
+            if (track != null &&
+                track.isOnline &&
+                locator.flavorCapabilities.isOnlineEnabled &&
+                locator.repository.findMatchedLocalTrack(track) == null
+            ) {
+                menusController.showLinkLocalTrackForOnline(track)
+                true
+            } else {
+                false
             }
         }
 
@@ -568,15 +585,20 @@ class PlayerActivity : AppCompatActivity() {
                 }
                 launch {
                     locator.repository.favoriteIds.collect { favIds ->
-                        updateFavoriteButton(locator.playbackController.state.value.displayTrack?.id, favIds)
+                        updateFavoriteButton(locator.playbackController.state.value.displayTrack, favIds)
                     }
                 }
                 launch {
                     locator.repository.localTracks.collect {
+                        val currentState = locator.playbackController.state.value
+                        val display = currentState.displayTrack
+                        updateOnlineStyleChrome(display, currentState)
+                        updateQualityIndicator(display)
                         updateTimerOrDownloadButton(
-                            locator.playbackController.state.value.displayTrack,
+                            display,
                             locator.playbackController.sleepTimerMinutesRemaining.value
                         )
+                        updateFavoriteButton(display, locator.repository.favoriteIds.value)
                     }
                 }
                 launch {
@@ -641,8 +663,9 @@ class PlayerActivity : AppCompatActivity() {
             coverCarouselController.finishImmediately()
         }
 
-        if (trackId != lastRenderedTrackId) {
-            lastRenderedTrackId = trackId
+        val trackRenderKey = if (track != null) "${track.id}|${track.extraJson.orEmpty()}" else null
+        if (trackRenderKey != lastRenderedTrackId) {
+            lastRenderedTrackId = trackRenderKey
             val titleText = track?.title ?: getString(R.string.not_playing)
             val artistText = track?.let {
                 if (it.album.isNotBlank()) "${it.artist} · ${it.album}" else it.artist
@@ -652,28 +675,13 @@ class PlayerActivity : AppCompatActivity() {
             binding.playerArtist.text = artistText
             binding.miniHeaderTitle.text = titleText
             binding.miniHeaderArtist.text = artistText
-            binding.playerOnlineBadge.visibility = if (track?.isOnline == true) View.VISIBLE else View.GONE
 
             updateQualityIndicator(track)
             updateTimerOrDownloadButton(track, locator.playbackController.sleepTimerMinutesRemaining.value)
-            updateFavoriteButton(trackId, locator.repository.favoriteIds.value)
+            updateFavoriteButton(track, locator.repository.favoriteIds.value)
             audioBadgeController.loadTrackTechnicalInfo(track)
         }
-        binding.textSourceLabel.text = when {
-            state.isResolving -> if (state.resolvingPlayWhenReady) {
-                "正在解析链接…"
-            } else {
-                "正在解析（加载后暂停）"
-            }
-            state.isBuffering -> if (state.playWhenReady) {
-                "正在缓冲…"
-            } else {
-                "正在缓冲（加载后暂停）"
-            }
-            track?.isOnline == true ->
-                "在线 · ${MusicPlatform.displayName(MusicPlatform.normalizeCode(track.platformCode, track.extraJson))}"
-            else -> getString(R.string.player_now_playing)
-        }
+        updateOnlineStyleChrome(track, state)
         audioBadgeController.updateCoverAudioBadge(state)
 
         if (trackId != lastLoadedTrackId) {
@@ -791,9 +799,46 @@ class PlayerActivity : AppCompatActivity() {
         return pending
     }
 
+    private fun updateOnlineStyleChrome(track: Track?, state: PlaybackUiState) {
+        val onlineEnabled = locator.flavorCapabilities.isOnlineEnabled
+        val onlineStyle = track?.usesOnlinePlaybackStyle(onlineEnabled) == true
+        val isDownloadedOrLinked = track != null && onlineStyle && (
+            track.isPairedOnlineLocal() ||
+                (track.isOnline && locator.repository.findMatchedLocalTrack(track) != null)
+            )
+        binding.playerOnlineBadge.visibility = if (onlineStyle) View.VISIBLE else View.GONE
+        binding.playerOnlineBadge.text = getString(R.string.badge_online)
+
+        val platformName = track?.resolvedOnlinePlatformCode()?.let(MusicPlatform::displayName)
+        binding.textSourceLabel.text = when {
+            state.isResolving -> if (state.resolvingPlayWhenReady) {
+                "正在解析链接…"
+            } else {
+                "正在解析（加载后暂停）"
+            }
+            state.isBuffering -> if (state.playWhenReady) {
+                "正在缓冲…"
+            } else {
+                "正在缓冲（加载后暂停）"
+            }
+            onlineStyle && isDownloadedOrLinked ->
+                if (!platformName.isNullOrBlank()) "在线 · $platformName · 已下载" else "在线 · 已下载"
+            onlineStyle ->
+                "在线 · ${platformName ?: MusicPlatform.displayName(null)}"
+            else -> getString(R.string.player_now_playing)
+        }
+    }
+
     private fun updateQualityIndicator(track: Track?) {
-        if (track != null && track.isOnline && locator.flavorCapabilities.isOnlineEnabled) {
-            val quality = locator.flavorCapabilities.onlineSourceEngine.getPreferredQuality()
+        val onlineEnabled = locator.flavorCapabilities.isOnlineEnabled
+        if (track != null && track.usesOnlinePlaybackStyle(onlineEnabled)) {
+            val quality = if (track.isOnline) {
+                locator.flavorCapabilities.onlineSourceEngine.getPreferredQuality()
+            } else {
+                track.pairedOnlineMarker()?.quality
+                    ?.takeIf { it.isNotBlank() }
+                    ?: locator.flavorCapabilities.onlineSourceEngine.getPreferredQuality()
+            }
             binding.textQualitySwitch.text = "${TrackInfoDialog.qualityDisplayName(quality)} ▾"
             binding.textQualitySwitch.visibility = View.VISIBLE
         } else {
@@ -802,8 +847,9 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun updateTimerOrDownloadButton(track: Track?, sleepMinutes: Int) {
-        if (track != null && track.isOnline && locator.flavorCapabilities.isOnlineEnabled) {
-            val matched = locator.repository.findMatchedLocalTrack(track) != null
+        val onlineEnabled = locator.flavorCapabilities.isOnlineEnabled
+        if (track != null && track.usesOnlinePlaybackStyle(onlineEnabled)) {
+            val matched = track.isPairedOnlineLocal() || locator.repository.findMatchedLocalTrack(track) != null
             binding.btnTimerOrDownload.setImageResource(
                 if (matched) R.drawable.ic_download_done else R.drawable.ic_download
             )
@@ -874,8 +920,8 @@ class PlayerActivity : AppCompatActivity() {
         }
     }
 
-    private fun updateFavoriteButton(trackId: String?, favIds: Set<String>) {
-        val isFav = trackId != null && favIds.contains(trackId)
+    private fun updateFavoriteButton(track: Track?, favIds: Set<String>) {
+        val isFav = track != null && locator.repository.isFavoriteTrack(track, favIds)
         binding.btnFavorite.setImageResource(if (isFav) R.drawable.ic_favorite else R.drawable.ic_favorite_border)
         binding.btnFavorite.imageTintList = CairnTheme.colorStateList(
             this,

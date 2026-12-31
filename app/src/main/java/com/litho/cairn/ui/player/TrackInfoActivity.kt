@@ -20,6 +20,12 @@ import com.litho.cairn.core.CairnServiceLocator
 import com.litho.cairn.data.local.AudioTechnicalInfo
 import com.litho.cairn.data.local.CairnOnlineMarker
 import com.litho.cairn.data.local.CairnTrackMetadataTag
+import com.litho.cairn.data.local.isManuallyLinkedLocal
+import com.litho.cairn.data.local.isPairedOnlineLocal
+import com.litho.cairn.data.local.pairedOnlineMarker
+import com.litho.cairn.data.local.resolvedOnlinePlatformCode
+import com.litho.cairn.data.local.toOnlineTrackIdentity
+import com.litho.cairn.data.local.usesOnlinePlaybackStyle
 import com.litho.cairn.data.model.MusicPlatform
 import com.litho.cairn.data.model.Track
 import com.litho.cairn.data.model.TrackPlayStats
@@ -30,6 +36,7 @@ import com.litho.cairn.theme.CairnAlertDialogBuilder
 import com.litho.cairn.theme.CairnTheme
 import com.litho.cairn.ui.common.CairnFeedback
 import com.litho.cairn.ui.common.CairnMotion
+import com.litho.cairn.ui.common.TrackActionsHelper
 import com.litho.cairn.ui.common.enableSeamlessEdgeToEdge
 import com.litho.cairn.ui.common.formatDurationMs
 import kotlinx.coroutines.Dispatchers
@@ -99,6 +106,10 @@ class TrackInfoActivity : AppCompatActivity() {
 
     private fun resolveTrack(): Track? {
         val trackId = intent.getStringExtra(EXTRA_TRACK_ID)
+        val display = locator.playbackController.state.value.displayTrack
+        if (display != null && (trackId == null || display.id == trackId)) {
+            return display
+        }
         val current = locator.playbackController.state.value.currentTrack
         if (current != null && (trackId == null || current.id == trackId)) {
             return current
@@ -126,17 +137,24 @@ class TrackInfoActivity : AppCompatActivity() {
         )
     }
 
+    private fun formatSourceLabel(track: Track): String {
+        val onlineEnabled = locator.flavorCapabilities.isOnlineEnabled
+        val onlineStyle = track.usesOnlinePlaybackStyle(onlineEnabled)
+        if (!onlineStyle) return "本地曲库"
+        val platformName = MusicPlatform.displayName(track.resolvedOnlinePlatformCode())
+        val marker = track.pairedOnlineMarker()
+        return when {
+            marker != null && marker.manualLink -> "在线 · $platformName（已挂接本地）"
+            marker != null -> "在线 · $platformName（已下载）"
+            locator.repository.findMatchedLocalTrack(track) != null -> "在线 · $platformName（已下载）"
+            else -> "在线 · $platformName"
+        }
+    }
+
     private fun bindHeader(track: Track) {
         binding.infoHeaderTitle.text = track.title.ifBlank { getString(R.string.not_playing) }
         binding.infoHeaderArtist.text = track.artist.ifBlank { "未知歌手" }
-        val sourceLabel = if (track.isOnline) {
-            val platformName = MusicPlatform.displayName(
-                MusicPlatform.normalizeCode(track.platformCode, track.extraJson)
-            )
-            "在线 · $platformName"
-        } else {
-            "本地曲库"
-        }
+        val sourceLabel = formatSourceLabel(track)
         val durationLabel = if (track.durationMs > 0L) formatDurationMs(track.durationMs) else ""
         binding.infoHeaderMeta.text = listOf(sourceLabel, durationLabel)
             .filter { it.isNotBlank() }
@@ -229,14 +247,7 @@ class TrackInfoActivity : AppCompatActivity() {
         if (track.durationMs > 0L) {
             addInfoRow(binding.containerBasicRows, "时长", formatDurationMs(track.durationMs))
         }
-        val sourceText = if (track.isOnline) {
-            val platformName = MusicPlatform.displayName(
-                MusicPlatform.normalizeCode(track.platformCode, track.extraJson)
-            )
-            "在线 · $platformName"
-        } else {
-            "本地曲库"
-        }
+        val sourceText = formatSourceLabel(track)
         addInfoRow(binding.containerBasicRows, "来源", sourceText)
     }
 
@@ -287,10 +298,11 @@ class TrackInfoActivity : AppCompatActivity() {
             val marker = CairnOnlineMarker.parseExtraJson(track.extraJson) ?: techInfo.marker
             if (marker != null) {
                 val pName = MusicPlatform.displayName(marker.platform)
+                val pairingKind = if (marker.manualLink) "手动挂接" else "在线下载"
                 addInfoRow(
                     binding.containerFileRows,
                     "在线配对",
-                    "$pName · ID ${marker.sourceId}（${TrackInfoDialog.qualityDisplayName(marker.quality)}）"
+                    "$pName · ID ${marker.sourceId}（$pairingKind · ${TrackInfoDialog.qualityDisplayName(marker.quality)}）"
                 )
                 if (locator.flavorCapabilities.isOnlineEnabled) {
                     val allQualities = listOf(
@@ -309,6 +321,92 @@ class TrackInfoActivity : AppCompatActivity() {
                             showUpgradeQualityDialog(track, marker, allQualities.subList(curIdx.coerceAtLeast(-1) + 1, allQualities.size))
                         }
                     }
+                    if (marker.manualLink) {
+                        val onlineProxy = track.toOnlineTrackIdentity()
+                        if (onlineProxy != null) {
+                            addActionRow(
+                                binding.containerFileRows,
+                                "更换挂接",
+                                "重新选择对应的本地音频文件"
+                            ) {
+                                TrackActionsHelper.showLinkLocalTrackSheet(
+                                    context = this,
+                                    scope = lifecycleScope,
+                                    onlineTrack = onlineProxy,
+                                    onLinked = { updated ->
+                                        locator.playbackController.replaceTrackInQueue(track.id, updated)
+                                        displayedTrack = updated
+                                        bindHeader(updated)
+                                        loadDetails(updated)
+                                    }
+                                )
+                            }
+                        }
+                        addActionRow(
+                            binding.containerFileRows,
+                            "解除挂接",
+                            "恢复为纯本地曲目样式"
+                        ) {
+                            lifecycleScope.launch {
+                                val restored = locator.repository.unlinkLocalTrack(track.id)
+                                if (restored != null) {
+                                    locator.playbackController.replaceTrackInQueue(track.id, restored)
+                                    if (!isDestroyed && !isFinishing) {
+                                        displayedTrack = restored
+                                        bindHeader(restored)
+                                        loadDetails(restored)
+                                        CairnFeedback.show(this@TrackInfoActivity, "已解除在线挂接")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        } else if (track.isOnline && locator.flavorCapabilities.isOnlineEnabled) {
+            val matchedLocal = locator.repository.findMatchedLocalTrack(track)
+            if (matchedLocal != null) {
+                if (!matchedLocal.filePath.isNullOrBlank()) {
+                    addInfoRow(binding.containerFileRows, "已配对本地文件", matchedLocal.filePath)
+                }
+                if (matchedLocal.isManuallyLinkedLocal()) {
+                    addActionRow(
+                        binding.containerFileRows,
+                        "解除挂接",
+                        "解除与本地文件「${matchedLocal.title}」的挂接"
+                    ) {
+                        lifecycleScope.launch {
+                            val restored = locator.repository.unlinkLocalTrack(matchedLocal.id)
+                            if (restored != null) {
+                                locator.playbackController.replaceTrackInQueue(matchedLocal.id, restored)
+                            }
+                            if (!isDestroyed && !isFinishing) {
+                                bindHeader(track)
+                                loadDetails(track)
+                                CairnFeedback.show(this@TrackInfoActivity, "已解除在线挂接")
+                            }
+                        }
+                    }
+                }
+            } else {
+                addActionRow(
+                    binding.containerFileRows,
+                    "挂接本地歌曲",
+                    "选择已有本地音源关联到此在线歌曲"
+                ) {
+                    TrackActionsHelper.showLinkLocalTrackSheet(
+                        context = this,
+                        scope = lifecycleScope,
+                        onlineTrack = track,
+                        onLinked = { updatedLocal ->
+                            locator.playbackController.replaceTrackInQueue(track.id, updatedLocal)
+                            if (!isDestroyed && !isFinishing) {
+                                displayedTrack = updatedLocal
+                                bindHeader(updatedLocal)
+                                loadDetails(updatedLocal)
+                            }
+                        }
+                    )
                 }
             }
         }

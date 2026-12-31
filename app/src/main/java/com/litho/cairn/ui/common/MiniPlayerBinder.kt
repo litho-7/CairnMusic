@@ -6,6 +6,9 @@ import androidx.core.content.ContextCompat
 import com.litho.cairn.R
 import com.litho.cairn.theme.CairnTheme
 import com.litho.cairn.core.CairnServiceLocator
+import com.litho.cairn.data.local.isPairedOnlineLocal
+import com.litho.cairn.data.local.resolvedOnlinePlatformCode
+import com.litho.cairn.data.local.usesOnlinePlaybackStyle
 import com.litho.cairn.data.model.MusicPlatform
 import com.litho.cairn.databinding.ViewMiniPlayerBinding
 import com.litho.cairn.player.PlaybackUiState
@@ -136,10 +139,20 @@ class MiniPlayerBinder(
             setProgressIndeterminate(true)
         } else {
             binding.miniResolvingProgress.visibility = View.GONE
-            binding.miniSubtitle.text = if (track.isOnline) {
-                "${track.artist} · ${MusicPlatform.displayName(MusicPlatform.normalizeCode(track.platformCode, track.extraJson))}"
+            val onlineEnabled = locator.flavorCapabilities.isOnlineEnabled
+            val onlineStyle = track.usesOnlinePlaybackStyle(onlineEnabled)
+            val platformName = if (onlineStyle) {
+                MusicPlatform.displayName(track.resolvedOnlinePlatformCode())
             } else {
-                "${track.artist} · ${track.album}"
+                null
+            }
+            binding.miniSubtitle.text = when {
+                onlineStyle && track.isPairedOnlineLocal() ->
+                    "${track.artist} · $platformName · 已下载"
+                onlineStyle ->
+                    "${track.artist} · $platformName"
+                else ->
+                    "${track.artist} · ${track.album}"
             }
             binding.miniSubtitle.setTextColor(CairnTheme.color(context, R.color.cairn_text_secondary))
             binding.btnMiniPlayPause.setImageResource(

@@ -8,6 +8,11 @@ import android.provider.Settings
 import com.litho.cairn.R
 import com.litho.cairn.core.CairnServiceLocator
 import com.litho.cairn.data.local.CairnOnlineMarker
+import com.litho.cairn.data.local.isManuallyLinkedLocal
+import com.litho.cairn.data.local.isPairedOnlineLocal
+import com.litho.cairn.data.local.pairedOnlineMarker
+import com.litho.cairn.data.local.toOnlineTrackIdentity
+import com.litho.cairn.data.local.usesOnlinePlaybackStyle
 import com.litho.cairn.data.model.Track
 import com.litho.cairn.data.model.TrackSourceType
 import com.litho.cairn.databinding.ActivityPlayerBinding
@@ -44,12 +49,65 @@ internal class PlayerMenusController(
             CairnFeedback.show(context, "正在下载中，请稍候…")
             return
         }
-        val matchedLocal = locator.repository.findMatchedLocalTrack(track)
+        val onlineIdentity = track.toOnlineTrackIdentity() ?: return
+        val matchedLocal = if (track.isPairedOnlineLocal()) {
+            track
+        } else {
+            locator.repository.findMatchedLocalTrack(onlineIdentity)
+        }
         if (matchedLocal != null) {
-            showUpgradeDownloadQualityDialog(track, matchedLocal)
+            if (matchedLocal.isManuallyLinkedLocal()) {
+                showLinkedTrackDownloadActionsDialog(onlineIdentity, matchedLocal)
+            } else {
+                showUpgradeDownloadQualityDialog(onlineIdentity, matchedLocal)
+            }
             return
         }
-        startTrackDownload(track, locator.flavorCapabilities.onlineSourceEngine.getPreferredQuality())
+        startTrackDownload(onlineIdentity, locator.flavorCapabilities.onlineSourceEngine.getPreferredQuality())
+    }
+
+    fun showLinkLocalTrackForOnline(onlineTrack: Track) {
+        TrackActionsHelper.showLinkLocalTrackSheet(
+            context = context,
+            scope = scope,
+            onlineTrack = onlineTrack,
+            onLinked = { updatedLocal ->
+                val current = locator.playbackController.state.value.displayTrack
+                if (current != null && (current.id == onlineTrack.id || current.id == updatedLocal.id)) {
+                    locator.playbackController.replaceTrackInQueue(current.id, updatedLocal)
+                }
+            }
+        )
+    }
+
+    private fun unlinkLocalTrackInPlayer(localTrack: Track) {
+        scope.launch {
+            val restored = locator.repository.unlinkLocalTrack(localTrack.id)
+            if (restored != null) {
+                locator.playbackController.replaceTrackInQueue(localTrack.id, restored)
+            }
+            CairnFeedback.show(context, "已解除「${localTrack.title}」的在线挂接")
+        }
+    }
+
+    private fun showLinkedTrackDownloadActionsDialog(onlineTrack: Track, linkedLocal: Track) {
+        val currentQuality = linkedLocal.pairedOnlineMarker()?.quality.orEmpty().ifBlank { "standard" }
+        val options = arrayOf(
+            "提升 / 重新下载音质（当前本地：${TrackInfoDialog.qualityDisplayName(currentQuality)}）",
+            "更换挂接的本地歌曲",
+            "解除在线挂接"
+        )
+        CairnAlertDialogBuilder(context)
+            .setTitle("已挂接本地歌曲")
+            .setItems(options) { _, which ->
+                when (which) {
+                    0 -> showUpgradeDownloadQualityDialog(onlineTrack, linkedLocal)
+                    1 -> showLinkLocalTrackForOnline(onlineTrack)
+                    2 -> unlinkLocalTrackInPlayer(linkedLocal)
+                }
+            }
+            .setNegativeButton(R.string.action_cancel, null)
+            .show()
     }
 
     private fun showUpgradeDownloadQualityDialog(onlineTrack: Track, matchedLocal: Track) {
@@ -112,6 +170,30 @@ internal class PlayerMenusController(
     }
 
     fun showQualitySwitchDialog() {
+        val track = locator.playbackController.state.value.displayTrack
+        if (track != null && track.isPairedOnlineLocal() && locator.flavorCapabilities.isOnlineEnabled) {
+            val onlineIdentity = track.toOnlineTrackIdentity()
+            if (onlineIdentity != null) {
+                val localQuality = track.pairedOnlineMarker()?.quality.orEmpty().ifBlank { "standard" }
+                val options = arrayOf(
+                    "提升 / 重新下载音质（当前本地：${TrackInfoDialog.qualityDisplayName(localQuality)}）",
+                    "切换为在线流试听其他音质"
+                )
+                CairnAlertDialogBuilder(context)
+                    .setTitle("当前播放本地已下载文件")
+                    .setItems(options) { _, which ->
+                        if (which == 0) {
+                            showUpgradeDownloadQualityDialog(onlineIdentity, track)
+                        } else {
+                            showStreamOnlineQualityPicker(track.id, onlineIdentity)
+                        }
+                    }
+                    .setNegativeButton(R.string.action_cancel, null)
+                    .show()
+                return
+            }
+        }
+
         val qualities = listOf(
             OnlineSourceEngine.QUALITY_LOW,
             OnlineSourceEngine.QUALITY_STANDARD,
@@ -141,12 +223,42 @@ internal class PlayerMenusController(
             .show()
     }
 
+    private fun showStreamOnlineQualityPicker(localTrackId: String, onlineIdentity: Track) {
+        val qualities = listOf(
+            OnlineSourceEngine.QUALITY_LOW,
+            OnlineSourceEngine.QUALITY_STANDARD,
+            OnlineSourceEngine.QUALITY_HIGH,
+            OnlineSourceEngine.QUALITY_SUPER
+        )
+        val labels = qualities.map { TrackInfoDialog.qualityDisplayName(it) }.toTypedArray()
+        val current = locator.flavorCapabilities.onlineSourceEngine.getPreferredQuality()
+        val checkedIndex = qualities.indexOf(current).takeIf { it >= 0 } ?: 1
+
+        CairnAlertDialogBuilder(context)
+            .setTitle("选择在线试听音质")
+            .setSingleChoiceItems(labels, checkedIndex) { dialog, which ->
+                val chosen = qualities[which]
+                dialog.dismiss()
+                locator.playbackController.streamPairedTrackOnline(localTrackId, onlineIdentity, chosen) {
+                    audioBadgeController.clearForQualitySwitch()
+                    val currentState = locator.playbackController.state.value
+                    onUpdateQualityIndicator(currentState.currentTrack)
+                    audioBadgeController.updateCoverAudioBadge(currentState)
+                    CairnFeedback.show(context, "已切换为在线${TrackInfoDialog.qualityDisplayName(chosen)}试听")
+                }
+            }
+            .setNegativeButton(R.string.action_cancel, null)
+            .show()
+    }
+
     fun showMainMoreMenu() {
         val track = locator.playbackController.state.value.displayTrack
         val sleepMinutes = locator.playbackController.sleepTimerMinutesRemaining.value
-        val isOnlineTrack = track?.isOnline == true && locator.flavorCapabilities.isOnlineEnabled
-        val localMarker = if (track != null && track.isLocal && locator.flavorCapabilities.isOnlineEnabled) {
-            CairnOnlineMarker.parseExtraJson(track.extraJson)
+        val onlineEnabled = locator.flavorCapabilities.isOnlineEnabled
+        val isOnlineStyle = track?.usesOnlinePlaybackStyle(onlineEnabled) == true
+        val localMarker = if (track != null && onlineEnabled) track.pairedOnlineMarker() else null
+        val matchedLocalForOnline = if (track != null && track.isOnline && onlineEnabled) {
+            locator.repository.findMatchedLocalTrack(track)
         } else {
             null
         }
@@ -155,23 +267,36 @@ internal class PlayerMenusController(
         menu.addItem(R.string.action_add_to_playlist, enabled = track != null) {
             track?.let { TrackActionsHelper.showAddToPlaylistDialog(context, scope, it) }
         }
-        if (localMarker != null && track != null) {
-            val onlineProxy = Track(
-                id = Track.pluginTrackId(localMarker.platform, localMarker.sourceId),
-                sourceType = TrackSourceType.PLUGIN,
-                pluginId = localMarker.platform,
-                sourceTrackId = localMarker.sourceId,
-                title = track.title,
-                artist = track.artist,
-                album = track.album,
-                durationMs = track.durationMs,
-                artworkUri = track.artworkUri
-            )
-            menu.addItem("提升下载音质") {
-                showUpgradeDownloadQualityDialog(onlineProxy, track)
+        if (track != null && onlineEnabled) {
+            if (track.isOnline && matchedLocalForOnline == null) {
+                menu.addItem("挂接本地歌曲") {
+                    showLinkLocalTrackForOnline(track)
+                }
+            } else if (track.isOnline && matchedLocalForOnline != null && matchedLocalForOnline.isManuallyLinkedLocal()) {
+                menu.addItem("更换挂接本地歌曲") {
+                    showLinkLocalTrackForOnline(track)
+                }
+                menu.addItem("解除在线挂接") {
+                    unlinkLocalTrackInPlayer(matchedLocalForOnline)
+                }
+            } else if (localMarker != null) {
+                val onlineProxy = track.toOnlineTrackIdentity()
+                if (onlineProxy != null) {
+                    menu.addItem("提升下载音质") {
+                        showUpgradeDownloadQualityDialog(onlineProxy, track)
+                    }
+                    if (localMarker.manualLink) {
+                        menu.addItem("更换挂接本地歌曲") {
+                            showLinkLocalTrackForOnline(onlineProxy)
+                        }
+                        menu.addItem("解除在线挂接") {
+                            unlinkLocalTrackInPlayer(track)
+                        }
+                    }
+                }
             }
         }
-        if (isOnlineTrack) {
+        if (isOnlineStyle) {
             menu.addItem(
                 if (sleepMinutes > 0) "定时关闭（剩余 ${sleepMinutes} 分钟）" else context.getString(R.string.action_timer)
             ) {
