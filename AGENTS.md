@@ -63,3 +63,8 @@ This document outlines the architecture, conventions, and verification commands 
 ## 6. Keep Documentation & README Up to Date
 - Whenever a change alters user-facing features, navigation/screens, build requirements, product flavor defaults/package IDs/permissions, supported lyric formats, metadata service APIs, or JS script `ctx` capabilities, update [README.md](README.md) in the same task so it stays accurate and free of outdated claims.
 - Keep README claims grounded in actual implemented behavior; avoid unmeasured performance numbers or obsolete checklists.
+
+## 7. Update In-App Changelog After User Confirmation
+- After a code/feature/fix task is completed **and the user confirms they are satisfied**, add a concise, user-facing entry to the latest version in [app/src/main/assets/changelog.json](app/src/main/assets/changelog.json) under the matching section (`added` / `improved` / `fixed` / `other`).
+- Do **not** add entries during intermediate iterations, pure Q&A, or unconfirmed drafts; avoid duplicating existing items or pasting raw internal commit jargon.
+- Keep `highlights` concise (up to 4 key points) for upgrade previews, and never change the top entry's `versionName` / `versionCode` independently of [version.properties](version.properties) (enforced by `:app:verifyVersionConfig`).

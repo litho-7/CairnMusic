@@ -46,7 +46,8 @@ class AboutActivity : AppCompatActivity() {
         binding.dividerAboutTop.setBackgroundColor(CairnTheme.color(this, R.color.cairn_divider))
 
         val edition = if (BuildConfig.IS_FULL) "Full" else "Store"
-        binding.textAboutVersion.text = "版本 ${BuildConfig.VERSION_NAME} ($edition)"
+        val channelLabel = if (BuildConfig.VERSION_CHANNEL == "stable") "" else " · ${BuildConfig.VERSION_CHANNEL}"
+        binding.textAboutVersion.text = "版本 ${BuildConfig.VERSION_NAME} ($edition$channelLabel)"
 
         buildInfoRows(edition)
     }
@@ -54,17 +55,27 @@ class AboutActivity : AppCompatActivity() {
     private fun buildInfoRows(edition: String) {
         val container = binding.aboutListContainer
         SettingsUi.addHeader(container, "版本信息")
-        val versionText = "${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE} · $edition)"
+        val versionText = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE} · $edition · ${BuildConfig.VERSION_CHANNEL})"
         val versionRow = SettingsUi.addRow(
             container = container,
             iconRes = R.drawable.ic_info_outline,
             title = "应用版本",
-            summary = versionText,
+            summary = "$versionText\nCommit ${BuildConfig.GIT_COMMIT}",
             showChevron = false
         ) {}
         versionRow.root.setOnLongClickListener {
-            copyText("version", versionText)
+            copyText("version", "$versionText · ${BuildConfig.GIT_COMMIT}")
             true
+        }
+
+        SettingsUi.addRow(
+            container = container,
+            iconRes = R.drawable.ic_history,
+            title = getString(R.string.changelog_title),
+            summary = getString(R.string.changelog_entry_summary),
+            showChevron = true
+        ) {
+            CairnMotion.startSlidePage(this, ChangelogActivity.createIntent(this))
         }
 
         SettingsUi.addDivider(container)

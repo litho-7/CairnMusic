@@ -263,4 +263,13 @@
     <string name="cd_theme_hue">色相</string>
     <string name="cd_theme_saturation">饱和度</string>
     <string name="cd_theme_value">明度</string>
+
+    <string name="changelog_title">更新日志</string>
+    <string name="changelog_entry_summary">查看各版本新增功能与优化记录</string>
+    <string name="changelog_version_format">v%1$s</string>
+    <string name="changelog_current_badge">当前版本</string>
+    <string name="changelog_empty">暂无更新日志</string>
+    <string name="changelog_dialog_title">已更新至 v%1$s</string>
+    <string name="changelog_dialog_view_full">查看完整日志</string>
+    <string name="changelog_dialog_dismiss">知道了</string>
 </resources>

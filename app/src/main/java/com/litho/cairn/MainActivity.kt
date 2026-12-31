@@ -27,6 +27,7 @@ import com.litho.cairn.data.repository.MusicRepository
 import com.litho.cairn.databinding.ActivityMainBinding
 import com.litho.cairn.ui.common.CairnFeedback
 import com.litho.cairn.ui.common.CairnMotion
+import com.litho.cairn.ui.common.ChangelogDialog
 import com.litho.cairn.ui.common.MiniPlayerBinder
 import com.litho.cairn.ui.common.SleepTimerDialog
 import com.litho.cairn.ui.common.TrackActionsHelper
@@ -79,6 +80,9 @@ class MainActivity : AppCompatActivity() {
         setupMiniPlayer()
         observePlayback()
         bootstrapLibrary()
+        if (savedInstanceState == null) {
+            binding.root.post { ChangelogDialog.showIfUpgraded(this) }
+        }
     }
 
     private fun applyEdgeToEdgeInsets() {

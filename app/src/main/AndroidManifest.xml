@@ -71,6 +71,10 @@
             android:exported="false" />
 
         <activity
+            android:name=".ui.settings.ChangelogActivity"
+            android:exported="false" />
+
+        <activity
             android:name=".ui.crash.CrashReportActivity"
             android:exported="false"
             android:excludeFromRecents="true"

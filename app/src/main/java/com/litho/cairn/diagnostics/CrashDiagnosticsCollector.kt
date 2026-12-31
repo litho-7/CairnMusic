@@ -123,7 +123,9 @@ object CrashDiagnosticsCollector {
     private fun collectAppInfo(context: Context): Map<String, String> = linkedMapOf<String, String>().apply {
         put("applicationId", BuildConfig.APPLICATION_ID)
         put("versionName", BuildConfig.VERSION_NAME)
+        put("baseVersionName", BuildConfig.BASE_VERSION_NAME)
         put("versionCode", BuildConfig.VERSION_CODE.toString())
+        put("versionChannel", BuildConfig.VERSION_CHANNEL)
         put("flavor", BuildConfig.FLAVOR)
         put("buildType", BuildConfig.BUILD_TYPE)
         put("debug", BuildConfig.DEBUG.toString())
