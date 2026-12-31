@@ -36,6 +36,7 @@ import com.litho.cairn.theme.CairnTheme
 import com.litho.cairn.ui.common.CairnFeedback
 import com.litho.cairn.ui.common.CairnMotion
 import com.litho.cairn.ui.common.CairnThemeControls
+import com.litho.cairn.ui.common.TrackActionsHelper
 import com.litho.cairn.ui.common.enableSeamlessEdgeToEdge
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -92,12 +93,16 @@ class LibraryScanSettingsActivity : AppCompatActivity() {
 
         binding.toolbar.setNavigationOnClickListener { finish() }
         binding.toolbar.setOnMenuItemClickListener { item ->
-            when (item.itemId) {
-                R.id.action_reset_scan_rules -> {
-                    confirmResetRules()
-                    true
-                }
-                else -> false
+            if (item.itemId == R.id.action_scan_more) {
+                val anchor = binding.toolbar.findViewById<View>(R.id.action_scan_more) ?: binding.toolbar
+                TrackActionsHelper.createOverflowMenu(this, anchor)
+                    .addItem(R.string.settings_scan_reset_rules, iconRes = R.drawable.ic_refresh, destructive = true) {
+                        confirmResetRules()
+                    }
+                    .show()
+                true
+            } else {
+                false
             }
         }
 

@@ -270,18 +270,22 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showSortDialog() {
-        val orders = MusicRepository.SortOrder.entries.toTypedArray()
-        val labels = arrayOf("按歌名 (A-Z)", "按添加时间 (最新)", "按艺术家 (A-Z)", "按时长 (最长)")
-        val checked = orders.indexOf(locator.repository.sortOrder.value).coerceAtLeast(0)
-
-        CairnAlertDialogBuilder(this)
-            .setTitle("曲库排序")
-            .setSingleChoiceItems(labels, checked) { dialog, which ->
-                locator.repository.setSortOrder(orders[which])
-                dialog.dismiss()
+        val anchor = binding.toolbar.findViewById<View>(R.id.action_sort) ?: binding.toolbar
+        val currentOrder = locator.repository.sortOrder.value
+        val items = listOf(
+            MusicRepository.SortOrder.TITLE_ASC to "按歌名 (A-Z)",
+            MusicRepository.SortOrder.DATE_ADDED_DESC to "按添加时间 (最新)",
+            MusicRepository.SortOrder.ARTIST_ASC to "按艺术家 (A-Z)",
+            MusicRepository.SortOrder.DURATION_DESC to "按时长 (最长)"
+        )
+        TrackActionsHelper.createDropdownMenu(this, anchor).apply {
+            for ((order, label) in items) {
+                addItem(title = label, checked = order == currentOrder) {
+                    locator.repository.setSortOrder(order)
+                }
             }
-            .setNegativeButton(R.string.action_cancel, null)
-            .show()
+            show()
+        }
     }
 
     /**

@@ -24,6 +24,7 @@ import com.litho.cairn.diagnostics.CrashRecordStore
 import com.litho.cairn.theme.CairnTheme
 import com.litho.cairn.ui.common.CairnFeedback
 import com.litho.cairn.ui.common.CairnMotion
+import com.litho.cairn.ui.common.TrackActionsHelper
 import com.litho.cairn.ui.common.enableSeamlessEdgeToEdge
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -89,34 +90,37 @@ class CrashReportActivity : AppCompatActivity() {
             binding.toolbar.navigationIcon = ContextCompat.getDrawable(this, R.drawable.ic_arrow_back)
             binding.toolbar.setNavigationContentDescription(R.string.cd_back)
             binding.toolbar.setNavigationOnClickListener { finish() }
-            binding.toolbar.menu.findItem(R.id.action_restart_app)?.isVisible = false
-            binding.toolbar.menu.findItem(R.id.action_exit_app)?.isVisible = false
         } else {
             binding.toolbar.setTitle(R.string.crash_page_title)
             binding.toolbar.navigationIcon = null
         }
 
         binding.toolbar.setOnMenuItemClickListener { item ->
-            when (item.itemId) {
-                R.id.action_copy_summary -> {
-                    val text = currentRecord?.summary.orEmpty()
-                    if (text.isNotEmpty()) {
-                        copyToClipboard("Cairn Crash Summary", text)
-                        CairnFeedback.showOnView(binding.rootCrash, getString(R.string.crash_copied_summary))
+            if (item.itemId == R.id.action_crash_more) {
+                val anchor = binding.toolbar.findViewById<View>(R.id.action_crash_more) ?: binding.toolbar
+                TrackActionsHelper.createOverflowMenu(this, anchor).apply {
+                    addItem(R.string.crash_action_copy_summary, iconRes = R.drawable.ic_copy) {
+                        val text = currentRecord?.summary.orEmpty()
+                        if (text.isNotEmpty()) {
+                            copyToClipboard("Cairn Crash Summary", text)
+                            CairnFeedback.showOnView(binding.rootCrash, getString(R.string.crash_copied_summary))
+                        }
                     }
-                    true
+                    if (!isViewOnly) {
+                        addItem(R.string.crash_action_restart, iconRes = R.drawable.ic_refresh) {
+                            restartMainApp()
+                        }
+                        addDivider()
+                        addItem(R.string.crash_action_exit, iconRes = R.drawable.ic_close, destructive = true) {
+                            finishAffinity()
+                            exitProcess(0)
+                        }
+                    }
+                    show()
                 }
-                R.id.action_restart_app -> {
-                    restartMainApp()
-                    true
-                }
-                R.id.action_exit_app -> {
-                    finishAffinity()
-                    exitProcess(0)
-                    @Suppress("UNREACHABLE_CODE")
-                    true
-                }
-                else -> false
+                true
+            } else {
+                false
             }
         }
     }

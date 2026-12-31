@@ -207,7 +207,7 @@ class MeFragment : Fragment() {
 
     private fun showPlaylistMenu(anchor: View, playlist: Playlist, locator: CairnServiceLocator) {
         TrackActionsHelper.createOverflowMenu(requireContext(), anchor)
-            .addItem("重命名") {
+            .addItem("重命名", iconRes = R.drawable.ic_edit) {
                 val (container, input) = TrackActionsHelper.createOutlinedInputView(
                     context = requireContext(),
                     hint = "输入歌单名称",
@@ -227,7 +227,8 @@ class MeFragment : Fragment() {
                     .setNegativeButton(R.string.action_cancel, null)
                     .show()
             }
-            .addItem(R.string.action_delete) {
+            .addDivider()
+            .addItem(R.string.action_delete, iconRes = R.drawable.ic_delete, destructive = true) {
                 CairnAlertDialogBuilder(requireContext())
                     .setTitle("删除歌单")
                     .setMessage("确定删除「${playlist.name}」吗？")

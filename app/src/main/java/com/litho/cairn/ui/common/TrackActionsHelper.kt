@@ -119,6 +119,19 @@ object TrackActionsHelper {
         return CairnOverflowMenu(context, anchor)
     }
 
+    fun createDropdownMenu(
+        context: Context,
+        anchor: View,
+        dropDownGravity: Int = android.view.Gravity.END
+    ): CairnOverflowMenu {
+        return CairnOverflowMenu(
+            context = context,
+            anchor = anchor,
+            anchorMode = CairnMenuLayoutMath.AnchorMode.BELOW_OR_ABOVE,
+            dropDownGravity = dropDownGravity
+        )
+    }
+
     fun showTrackOverflowMenu(
         context: Context,
         anchor: View,
@@ -144,11 +157,14 @@ object TrackActionsHelper {
         }
 
         createOverflowMenu(context, anchor).apply {
-            addItem(R.string.action_play_next) {
+            addItem(R.string.action_play_next, iconRes = R.drawable.ic_queue_music) {
                 locator.playbackController.playNext(track)
                 showScopedFeedback(context, feedbackHostView, "已加入下一首播放")
             }
-            addItem(if (isFav) "取消喜欢" else "加入我喜欢") {
+            addItem(
+                title = if (isFav) "取消喜欢" else "加入我喜欢",
+                iconRes = if (isFav) R.drawable.ic_favorite else R.drawable.ic_favorite_border
+            ) {
                 scope.launch {
                     val nowFav = locator.repository.toggleFavorite(track)
                     showScopedFeedback(
@@ -164,12 +180,12 @@ object TrackActionsHelper {
                     )
                 }
             }
-            addItem(R.string.action_add_to_playlist) {
+            addItem(R.string.action_add_to_playlist, iconRes = R.drawable.ic_add_box) {
                 showAddToPlaylistDialog(context, scope, track, feedbackHostView)
             }
             if (onlineEnabled) {
                 if (track.isOnline && matchedLocalForOnline == null) {
-                    addItem("挂接本地歌曲") {
+                    addItem("挂接本地歌曲", iconRes = R.drawable.ic_link) {
                         showLinkLocalTrackSheet(
                             context = context,
                             scope = scope,
@@ -182,7 +198,7 @@ object TrackActionsHelper {
                         )
                     }
                 } else if (track.isOnline && matchedLocalForOnline != null && matchedLocalForOnline.isManuallyLinkedLocal()) {
-                    addItem("更换挂接本地歌曲") {
+                    addItem("更换挂接本地歌曲", iconRes = R.drawable.ic_link) {
                         showLinkLocalTrackSheet(
                             context = context,
                             scope = scope,
@@ -194,18 +210,8 @@ object TrackActionsHelper {
                             }
                         )
                     }
-                    addItem("解除在线挂接") {
-                        scope.launch {
-                            val restored = locator.repository.unlinkLocalTrack(matchedLocalForOnline.id)
-                            if (restored != null) {
-                                locator.playbackController.replaceTrackInQueue(matchedLocalForOnline.id, restored)
-                            }
-                            onLinkStateChanged?.invoke()
-                            showScopedFeedback(context, feedbackHostView, "已解除「${matchedLocalForOnline.title}」的在线挂接")
-                        }
-                    }
                 } else if (pairedOnlineIdentity != null) {
-                    addItem("更换挂接本地歌曲") {
+                    addItem("更换挂接本地歌曲", iconRes = R.drawable.ic_link) {
                         showLinkLocalTrackSheet(
                             context = context,
                             scope = scope,
@@ -217,20 +223,40 @@ object TrackActionsHelper {
                             }
                         )
                     }
-                    addItem("解除在线挂接") {
-                        scope.launch {
-                            val restored = locator.repository.unlinkLocalTrack(track.id)
-                            if (restored != null) {
-                                locator.playbackController.replaceTrackInQueue(track.id, restored)
-                            }
-                            onLinkStateChanged?.invoke()
-                            showScopedFeedback(context, feedbackHostView, "已解除「${track.title}」的在线挂接")
+                }
+            }
+            val hasUnlinkOnline = onlineEnabled && (
+                (track.isOnline && matchedLocalForOnline != null && matchedLocalForOnline.isManuallyLinkedLocal()) ||
+                    pairedOnlineIdentity != null
+                )
+            if (hasUnlinkOnline || removablePlaylistId != null || track.isLocal) {
+                addDivider()
+            }
+            if (onlineEnabled && track.isOnline && matchedLocalForOnline != null && matchedLocalForOnline.isManuallyLinkedLocal()) {
+                addItem("解除在线挂接", iconRes = R.drawable.ic_link_off, destructive = true) {
+                    scope.launch {
+                        val restored = locator.repository.unlinkLocalTrack(matchedLocalForOnline.id)
+                        if (restored != null) {
+                            locator.playbackController.replaceTrackInQueue(matchedLocalForOnline.id, restored)
                         }
+                        onLinkStateChanged?.invoke()
+                        showScopedFeedback(context, feedbackHostView, "已解除「${matchedLocalForOnline.title}」的在线挂接")
+                    }
+                }
+            } else if (onlineEnabled && pairedOnlineIdentity != null) {
+                addItem("解除在线挂接", iconRes = R.drawable.ic_link_off, destructive = true) {
+                    scope.launch {
+                        val restored = locator.repository.unlinkLocalTrack(track.id)
+                        if (restored != null) {
+                            locator.playbackController.replaceTrackInQueue(track.id, restored)
+                        }
+                        onLinkStateChanged?.invoke()
+                        showScopedFeedback(context, feedbackHostView, "已解除「${track.title}」的在线挂接")
                     }
                 }
             }
             if (removablePlaylistId != null) {
-                addItem(R.string.action_remove_from_playlist) {
+                addItem(R.string.action_remove_from_playlist, iconRes = R.drawable.ic_close, destructive = true) {
                     scope.launch {
                         locator.repository.removeTrackFromPlaylist(removablePlaylistId, track.id)
                         onRemovedFromPlaylist?.invoke()
@@ -239,7 +265,7 @@ object TrackActionsHelper {
                 }
             }
             if (track.isLocal) {
-                addItem(R.string.action_delete_track) {
+                addItem(R.string.action_delete_track, iconRes = R.drawable.ic_delete, destructive = true) {
                     showDeleteTrackConfirmDialog(
                         context = context,
                         scope = scope,

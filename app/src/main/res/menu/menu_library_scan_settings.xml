@@ -2,8 +2,9 @@
 <menu xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto">
     <item
-        android:id="@+id/action_reset_scan_rules"
-        android:icon="@drawable/ic_refresh"
-        android:title="@string/settings_scan_reset_rules"
-        app:showAsAction="never" />
+        android:id="@+id/action_scan_more"
+        android:icon="@drawable/ic_more_vert"
+        android:title="@string/cd_more_options"
+        app:iconTint="@color/cairn_text_primary"
+        app:showAsAction="always" />
 </menu>

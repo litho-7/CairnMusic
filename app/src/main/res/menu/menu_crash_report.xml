@@ -2,15 +2,9 @@
 <menu xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto">
     <item
-        android:id="@+id/action_copy_summary"
-        android:title="@string/crash_action_copy_summary"
-        app:showAsAction="never" />
-    <item
-        android:id="@+id/action_restart_app"
-        android:title="@string/crash_action_restart"
-        app:showAsAction="never" />
-    <item
-        android:id="@+id/action_exit_app"
-        android:title="@string/crash_action_exit"
-        app:showAsAction="never" />
+        android:id="@+id/action_crash_more"
+        android:icon="@drawable/ic_more_vert"
+        android:title="@string/cd_more_options"
+        app:iconTint="@color/cairn_text_primary"
+        app:showAsAction="always" />
 </menu>
