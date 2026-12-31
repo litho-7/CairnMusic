@@ -325,7 +325,10 @@ internal const val LX_BOOTSTRAP_JS = """
     const delayMs = Math.max(0, Number(ms) || 0);
     const args = Array.prototype.slice.call(arguments, 2);
     __native.delay(id, delayMs).then((fired) => {
-      if (fired === false || !activeTimers.has(id)) return;
+      if (fired === false || !activeTimers.has(id)) {
+        activeTimers.delete(id);
+        return;
+      }
       activeTimers.delete(id);
       if (typeof fn === "function") fn.apply(undefined, args);
     });
@@ -338,6 +341,40 @@ internal const val LX_BOOTSTRAP_JS = """
         __native.cancelDelay(id);
       }
     } catch (_) {}
+  };
+  const activeIntervals = new Map();
+  global.setInterval = function (fn, ms) {
+    const intervalId = nextTimerId++;
+    const delayMs = Math.max(16, Number(ms) || 0);
+    const args = Array.prototype.slice.call(arguments, 2);
+    function scheduleNext() {
+      if (!activeIntervals.has(intervalId)) return;
+      const tickId = nextTimerId++;
+      activeIntervals.set(intervalId, tickId);
+      __native.delay(tickId, delayMs).then((fired) => {
+        if (fired === false || !activeIntervals.has(intervalId)) {
+          activeIntervals.delete(intervalId);
+          return;
+        }
+        if (typeof fn === "function") fn.apply(undefined, args);
+        scheduleNext();
+      });
+    }
+    activeIntervals.set(intervalId, 0);
+    scheduleNext();
+    return intervalId;
+  };
+  global.clearInterval = function (intervalId) {
+    const tickId = activeIntervals.get(intervalId);
+    if (tickId === undefined) return;
+    activeIntervals.delete(intervalId);
+    if (tickId > 0) {
+      try {
+        if (typeof __native.cancelDelay === "function") {
+          __native.cancelDelay(tickId);
+        }
+      } catch (_) {}
+    }
   };
 
   function normalizeHeadersMap(headersObj) {
@@ -473,11 +510,12 @@ internal const val LX_BOOTSTRAP_JS = """
       }
       const serializedBody = serializeBody(bodyData, headers);
       const timeoutMs = Number(options.timeout) || 0;
+      const followMax = (options.follow_max === 0 || options.followRedirect === false) ? 0 : -1;
 
       __native.httpRequest(
         reqId,
         String(url || ""),
-        JSON.stringify({ method, headers, body: serializedBody, timeout: timeoutMs })
+        JSON.stringify({ method, headers, body: serializedBody, timeout: timeoutMs, followMax })
       ).then((raw) => {
         if (cancelled) return;
         const res = JSON.parse(raw);

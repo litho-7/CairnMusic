@@ -169,6 +169,11 @@ class LxRuntimePool(
         }
     }
 
+    private class ActiveTimer(
+        val durationMs: Long,
+        val signal: CompletableDeferred<Boolean> = CompletableDeferred()
+    )
+
     private class LxVmSession(
         val pluginId: String,
         val scriptHash: String,
@@ -178,19 +183,43 @@ class LxRuntimePool(
         val mutex: Mutex = Mutex(),
         val pendingCalls: ConcurrentHashMap<Int, CompletableDeferred<String>> = ConcurrentHashMap(),
         val activeHttpCalls: ConcurrentHashMap<Int, ActiveHttpHandle> = ConcurrentHashMap(),
-        val activeTimers: ConcurrentHashMap<Int, CompletableDeferred<Unit>> = ConcurrentHashMap(),
+        val activeTimers: ConcurrentHashMap<Int, ActiveTimer> = ConcurrentHashMap(),
         val nextCallId: AtomicInteger = AtomicInteger(1),
+        val nextSyntheticId: AtomicInteger = AtomicInteger(-1),
+        val drainTimerTicks: AtomicInteger = AtomicInteger(0),
         val closed: AtomicBoolean = AtomicBoolean(false),
         @Volatile var lastUsedAtMs: Long = 0L,
         @Volatile var inited: Boolean = false
     ) {
+        /**
+         * Unwinds dangling timers and background/losing HTTP calls once no host call awaits a
+         * result so QuickJS's `evaluate()` (`awaitAsyncJobs()`) returns immediately.
+         *
+         * Short timers (e.g. retry backoffs inside a script's init/update promise that later
+         * requests `await`) are fast-fired (within a small budget) so awaited script promises
+         * settle cleanly instead of deadlocking subsequent requests, while long polling timers
+         * and race timeouts are silently canceled.
+         */
+        fun cancelBackgroundWork(allowShortFastFire: Boolean = true) {
+            val timers = activeTimers.values.toList()
+            activeTimers.clear()
+            timers.forEach { timer ->
+                val fastFire = allowShortFastFire &&
+                    !closed.get() &&
+                    timer.durationMs <= SHORT_DRAIN_DELAY_MS &&
+                    drainTimerTicks.incrementAndGet() <= MAX_DRAIN_TIMER_TICKS
+                timer.signal.complete(fastFire)
+            }
+
+            val calls = activeHttpCalls.values.toList()
+            activeHttpCalls.clear()
+            calls.forEach { it.cancel() }
+        }
+
         fun close() {
             if (!closed.compareAndSet(false, true)) return
             inited = false
-            activeTimers.values.forEach { it.complete(Unit) }
-            activeTimers.clear()
-            activeHttpCalls.values.forEach { it.cancel() }
-            activeHttpCalls.clear()
+            cancelBackgroundWork(allowShortFastFire = false)
             pendingCalls.values.forEach { it.cancel() }
             pendingCalls.clear()
             // Always free QuickJS native runtime on its own dedicated single OS thread to avoid
@@ -263,6 +292,7 @@ class LxRuntimePool(
                 }
                 val callId = session.nextCallId.getAndIncrement()
                 val deferred = CompletableDeferred<String>()
+                session.drainTimerTicks.set(0)
                 session.pendingCalls[callId] = deferred
                 try {
                     val invokeJs = "globalThis.__lxInvokeRequest($callId, " +
@@ -279,6 +309,9 @@ class LxRuntimePool(
                     }
                 } finally {
                     session.pendingCalls.remove(callId)
+                    if (session.pendingCalls.isEmpty()) {
+                        session.cancelBackgroundWork()
+                    }
                 }
             }
         } catch (te: TimeoutCancellationException) {
@@ -422,6 +455,7 @@ class LxRuntimePool(
             )
             val callId = session.nextCallId.getAndIncrement()
             val initDeferred = CompletableDeferred<String>()
+            session.drainTimerTicks.set(0)
             session.pendingCalls[callId] = initDeferred
             val payloadJson = try {
                 withTimeout(INIT_TIMEOUT_MS) {
@@ -437,6 +471,9 @@ class LxRuntimePool(
                 throw IOException("音源初始化超时 (${INIT_TIMEOUT_MS / 1000}s)", te)
             } finally {
                 session.pendingCalls.remove(callId)
+                if (session.pendingCalls.isEmpty()) {
+                    session.cancelBackgroundWork()
+                }
             }
             session.inited = true
             session.lastUsedAtMs = clockMs()
@@ -466,55 +503,83 @@ class LxRuntimePool(
                 val callId = (args.getOrNull(0) as? Number)?.toInt() ?: return@function
                 val payload = args.getOrNull(1)?.toString() ?: "null"
                 session.pendingCalls.remove(callId)?.complete(payload)
+                if (session.pendingCalls.isEmpty()) {
+                    session.cancelBackgroundWork()
+                }
             }
             function("fail") { args ->
                 val callId = (args.getOrNull(0) as? Number)?.toInt() ?: return@function
                 val err = args.getOrNull(1)?.toString() ?: "LX script error"
                 session.pendingCalls.remove(callId)?.completeExceptionally(IllegalStateException(err))
+                if (session.pendingCalls.isEmpty()) {
+                    session.cancelBackgroundWork()
+                }
             }
         }
 
         qjs.define("__lxNative") {
             asyncFunction("delay") { args ->
                 if (session.closed.get()) return@asyncFunction false
-                val timerId = (args.getOrNull(0) as? Number)?.toInt() ?: 0
-                val ms = ((args.getOrNull(1) as? Number)?.toLong() ?: 0L).coerceIn(0L, 30_000L)
-                if (ms <= 0L) return@asyncFunction true
-                if (timerId <= 0) {
-                    delay(ms)
-                    return@asyncFunction true
+                val rawTimerId = (args.getOrNull(0) as? Number)?.toInt() ?: 0
+                val timerId = if (rawTimerId > 0) rawTimerId else session.nextSyntheticId.getAndDecrement()
+                val rawMs = ((args.getOrNull(1) as? Number)?.toLong() ?: 0L).coerceAtLeast(0L)
+                if (session.pendingCalls.isEmpty()) {
+                    // During post-call QuickJS drain, fast-fire bounded short sleeps so retry/mutex
+                    // promises finish cleanly, while dropping long pollers and race timeouts.
+                    return@asyncFunction rawMs <= SHORT_DRAIN_DELAY_MS &&
+                        session.drainTimerTicks.incrementAndGet() <= MAX_DRAIN_TIMER_TICKS
                 }
-                val newSignal = CompletableDeferred<Unit>()
-                val existing = session.activeTimers.putIfAbsent(timerId, newSignal)
-                if (existing != null && existing.isCompleted) {
+                val ms = rawMs.coerceAtMost(REQUEST_TIMEOUT_MS)
+                if (ms <= 0L) {
+                    return@asyncFunction !session.closed.get()
+                }
+                val newTimer = ActiveTimer(durationMs = rawMs)
+                val existing = session.activeTimers.putIfAbsent(timerId, newTimer)
+                if (existing != null && existing.signal.isCompleted) {
                     session.activeTimers.remove(timerId, existing)
+                    return@asyncFunction existing.signal.await() && !session.closed.get()
+                }
+                val timer = existing ?: newTimer
+                if (session.closed.get()) {
+                    session.activeTimers.remove(timerId, timer)
                     return@asyncFunction false
                 }
-                val signal = existing ?: newSignal
+                if (session.pendingCalls.isEmpty()) {
+                    session.activeTimers.remove(timerId, timer)
+                    return@asyncFunction rawMs <= SHORT_DRAIN_DELAY_MS &&
+                        session.drainTimerTicks.incrementAndGet() <= MAX_DRAIN_TIMER_TICKS
+                }
                 try {
-                    val canceled = withTimeoutOrNull(ms) {
-                        signal.await()
-                        true
-                    } ?: false
-                    !canceled
+                    val signalResult = withTimeoutOrNull(ms) {
+                        timer.signal.await()
+                    }
+                    if (signalResult != null) {
+                        signalResult && !session.closed.get()
+                    } else {
+                        !session.closed.get() && session.pendingCalls.isNotEmpty()
+                    }
                 } finally {
-                    session.activeTimers.remove(timerId, signal)
+                    session.activeTimers.remove(timerId, timer)
                 }
             }
             function("cancelDelay") { args ->
                 val timerId = (args.getOrNull(0) as? Number)?.toInt() ?: return@function
-                session.activeTimers.putIfAbsent(timerId, CompletableDeferred(Unit))?.complete(Unit)
+                val canceled = ActiveTimer(durationMs = Long.MAX_VALUE, signal = CompletableDeferred(false))
+                session.activeTimers.putIfAbsent(timerId, canceled)?.signal?.complete(false)
             }
             asyncFunction("httpRequest") { args ->
                 val url = args.getOrNull(1)?.toString().orEmpty()
-                if (session.closed.get()) return@asyncFunction encodeHttpError(url, "Canceled")
+                if (session.closed.get() || session.pendingCalls.isEmpty()) {
+                    return@asyncFunction encodeHttpError(url, "Canceled")
+                }
                 val reqId = (args.getOrNull(0) as? Number)?.toInt() ?: 0
                 val optionsJson = args.getOrNull(2)?.toString()
                 performHttpRequest(session, reqId, url, optionsJson)
             }
             function("cancelHttp") { args ->
                 val reqId = (args.getOrNull(0) as? Number)?.toInt() ?: return@function
-                session.activeHttpCalls[reqId]?.cancel()
+                val canceledHandle = ActiveHttpHandle().apply { cancel() }
+                session.activeHttpCalls.putIfAbsent(reqId, canceledHandle)?.cancel()
             }
             function("hash") { args ->
                 val algo = args.getOrNull(0)?.toString().orEmpty()
@@ -597,14 +662,12 @@ class LxRuntimePool(
                 return@withContext encodeHttpError(url, reason)
             }
 
-            val handle = if (reqId > 0) {
-                ActiveHttpHandle().also { session.activeHttpCalls[reqId] = it }
-            } else {
-                null
-            }
+            val effectiveReqId = if (reqId > 0) reqId else session.nextSyntheticId.getAndDecrement()
+            val newHandle = ActiveHttpHandle()
+            val handle = session.activeHttpCalls.putIfAbsent(effectiveReqId, newHandle) ?: newHandle
 
             try {
-                if (handle?.canceled?.get() == true) {
+                if (handle.canceled.get() || session.closed.get() || session.pendingCalls.isEmpty()) {
                     return@withContext encodeHttpError(url, "Canceled")
                 }
 
@@ -644,42 +707,67 @@ class LxRuntimePool(
                 }
 
                 val requestedTimeoutMs = options?.long("timeout") ?: 0L
-                val callClient = if (requestedTimeoutMs > 0L && requestedTimeoutMs < HTTP_CALL_TIMEOUT_MS) {
-                    val clamped = requestedTimeoutMs.coerceIn(HTTP_MIN_CALL_TIMEOUT_MS, HTTP_CALL_TIMEOUT_MS)
-                    pluginHttpClient.newBuilder()
-                        .connectTimeout(minOf(HTTP_CONNECT_TIMEOUT_MS, clamped), TimeUnit.MILLISECONDS)
-                        .readTimeout(minOf(HTTP_READ_TIMEOUT_MS, clamped), TimeUnit.MILLISECONDS)
-                        .callTimeout(clamped, TimeUnit.MILLISECONDS)
-                        .build()
+                val disableRedirects = options?.long("followMax") == 0L
+                val needsCustomClient = (requestedTimeoutMs > 0L && requestedTimeoutMs < HTTP_CALL_TIMEOUT_MS) ||
+                    disableRedirects
+                val callClient = if (needsCustomClient) {
+                    val clientBuilder = pluginHttpClient.newBuilder()
+                    if (requestedTimeoutMs > 0L && requestedTimeoutMs < HTTP_CALL_TIMEOUT_MS) {
+                        val clamped = requestedTimeoutMs.coerceIn(HTTP_MIN_CALL_TIMEOUT_MS, HTTP_CALL_TIMEOUT_MS)
+                        clientBuilder
+                            .connectTimeout(minOf(HTTP_CONNECT_TIMEOUT_MS, clamped), TimeUnit.MILLISECONDS)
+                            .readTimeout(minOf(HTTP_READ_TIMEOUT_MS, clamped), TimeUnit.MILLISECONDS)
+                            .callTimeout(clamped, TimeUnit.MILLISECONDS)
+                    }
+                    if (disableRedirects) {
+                        clientBuilder
+                            .followRedirects(false)
+                            .followSslRedirects(false)
+                    }
+                    clientBuilder.build()
                 } else {
                     pluginHttpClient
                 }
 
                 val call = callClient.newCall(builder.build())
-                handle?.call = call
-                if (handle?.canceled?.get() == true) {
+                handle.call = call
+                if (handle.canceled.get() || session.closed.get() || session.pendingCalls.isEmpty()) {
                     call.cancel()
                     return@withContext encodeHttpError(url, "Canceled")
                 }
 
                 suspendCancellableCoroutine { cont ->
                     cont.invokeOnCancellation {
-                        handle?.cancel()
+                        handle.cancel()
                         call.cancel()
                     }
                     call.enqueue(object : Callback {
                         override fun onFailure(call: Call, e: IOException) {
-                            val callerCanceled = handle?.canceled?.get() == true || cont.isCancelled
+                            val callerCanceled = handle.canceled.get() ||
+                                cont.isCancelled ||
+                                session.closed.get() ||
+                                session.pendingCalls.isEmpty()
                             if (!callerCanceled) {
                                 cooldownTracker.recordFailure(url, e)
                             }
                             if (cont.isActive) {
-                                cont.resume(encodeHttpError(url, e.message ?: "Network error"))
+                                val message = if (callerCanceled) "Canceled" else (e.message ?: "Network error")
+                                cont.resume(encodeHttpError(url, message))
                             }
                         }
 
                         override fun onResponse(call: Call, response: Response) {
                             response.use { resp ->
+                                if (handle.canceled.get() ||
+                                    cont.isCancelled ||
+                                    session.closed.get() ||
+                                    session.pendingCalls.isEmpty()
+                                ) {
+                                    if (cont.isActive) {
+                                        cont.resume(encodeHttpError(url, "Canceled"))
+                                    }
+                                    return
+                                }
                                 cooldownTracker.recordHttpStatus(url, method, resp.code)
                                 val encoded = runCatching {
                                     val responseBody = readCappedBody(resp)
@@ -703,7 +791,12 @@ class LxRuntimePool(
                                         )
                                     )
                                 }.getOrElse { ex ->
-                                    if (ex is IOException && handle?.canceled?.get() != true && !cont.isCancelled) {
+                                    if (ex is IOException &&
+                                        !handle.canceled.get() &&
+                                        !cont.isCancelled &&
+                                        !session.closed.get() &&
+                                        session.pendingCalls.isNotEmpty()
+                                    ) {
                                         cooldownTracker.recordFailure(url, ex)
                                     }
                                     encodeHttpError(url, ex.message ?: "Network error")
@@ -716,9 +809,7 @@ class LxRuntimePool(
                     })
                 }
             } finally {
-                if (reqId > 0 && handle != null) {
-                    session.activeHttpCalls.remove(reqId, handle)
-                }
+                session.activeHttpCalls.remove(effectiveReqId, handle)
             }
         }
 
@@ -761,6 +852,8 @@ class LxRuntimePool(
         private const val HEX_DIGITS = "0123456789abcdef"
         private const val INIT_TIMEOUT_MS = 15_000L
         private const val REQUEST_TIMEOUT_MS = 18_000L
+        private const val SHORT_DRAIN_DELAY_MS = 2_000L
+        private const val MAX_DRAIN_TIMER_TICKS = 8
         private const val HTTP_MIN_CALL_TIMEOUT_MS = 1_000L
         private const val HTTP_CONNECT_TIMEOUT_MS = 4_000L
         private const val HTTP_READ_TIMEOUT_MS = 6_000L
