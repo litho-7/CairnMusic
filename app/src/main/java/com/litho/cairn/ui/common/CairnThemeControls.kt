@@ -1,5 +1,7 @@
 package com.litho.cairn.ui.common
 
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
 import android.content.Context
 import android.content.res.ColorStateList
@@ -105,27 +107,29 @@ object CairnThemeControls {
             chip.setTextColor(onPrimary)
             chip.chipIconTint = ColorStateList.valueOf(onPrimary)
             chip.closeIconTint = ColorStateList.valueOf(onPrimary)
+            chip.rippleColor = ColorStateList.valueOf(ColorUtils.setAlphaComponent(onPrimary, 0x38))
         } else {
             chip.chipBackgroundColor = ColorStateList.valueOf(ColorUtils.setAlphaComponent(primary, 0))
             chip.chipStrokeColor = ColorStateList.valueOf(divider)
             chip.setTextColor(textPrimary)
             chip.chipIconTint = ColorStateList.valueOf(primary)
             chip.closeIconTint = ColorStateList.valueOf(CairnTheme.color(context, R.color.cairn_text_secondary))
+            chip.rippleColor = ColorStateList.valueOf(ColorUtils.setAlphaComponent(primary, 0x2B))
         }
         chip.chipStrokeWidth = strokeWidthPx
-        chip.rippleColor = ColorStateList.valueOf(ColorUtils.setAlphaComponent(primary, 0x1F))
     }
 
     /**
      * Smoothly transitions a tag Chip's fill, stroke, and text color without replacing
-     * its rippleColor drawable so touch ripple feedback plays uninterrupted.
+     * its rippleColor drawable during press/release so touch ripple feedback plays uninterrupted.
      * Always interpolates fill alpha on [primary] to avoid muddying RGB toward black.
      */
     fun animateTagChipStyle(
         chip: Chip,
         context: Context,
         highlighted: Boolean,
-        durationMs: Long = if (highlighted) 180L else 150L
+        durationMs: Long = if (highlighted) 180L else 150L,
+        animateDeselect: Boolean = false
     ) {
         val primary = CairnTheme.color(context, R.color.cairn_primary)
         val onPrimary = CairnTheme.color(context, R.color.cairn_on_primary)
@@ -137,6 +141,13 @@ object CairnThemeControls {
         val targetBg = if (highlighted) primary else transparentPrimary
         val targetStroke = if (highlighted) primary else divider
         val targetText = if (highlighted) onPrimary else textPrimary
+        val targetRipple = ColorStateList.valueOf(
+            if (highlighted) {
+                ColorUtils.setAlphaComponent(onPrimary, 0x38)
+            } else {
+                ColorUtils.setAlphaComponent(primary, 0x2B)
+            }
+        )
 
         val rawStartBg = chip.chipBackgroundColor?.defaultColor ?: if (highlighted) transparentPrimary else primary
         val startBg = if (Color.alpha(rawStartBg) == 0) {
@@ -153,14 +164,15 @@ object CairnThemeControls {
         chip.elevation = 0f
         chip.chipStrokeWidth = strokeWidthPx
 
-        // When cancelling highlight, switch chip fill/stroke directly so only the single native
-        // RippleDrawable exit plays instead of running a second overlapping background fade-out.
-        if (!highlighted) {
+        // When cancelling highlight via direct tap, switch chip fill/stroke directly so only the single
+        // native RippleDrawable exit plays unless cross-fade deselection is explicitly requested.
+        if (!highlighted && !animateDeselect) {
             chip.chipBackgroundColor = ColorStateList.valueOf(targetBg)
             chip.chipStrokeColor = ColorStateList.valueOf(targetStroke)
             chip.setTextColor(targetText)
             chip.chipIconTint = ColorStateList.valueOf(primary)
             chip.closeIconTint = ColorStateList.valueOf(CairnTheme.color(context, R.color.cairn_text_secondary))
+            chip.rippleColor = targetRipple
             return
         }
 
@@ -170,11 +182,13 @@ object CairnThemeControls {
             chip.chipBackgroundColor = ColorStateList.valueOf(targetBg)
             chip.chipStrokeColor = ColorStateList.valueOf(targetStroke)
             chip.setTextColor(targetText)
+            chip.rippleColor = targetRipple
             return
         }
 
         val startAlpha = Color.alpha(startBg)
         val targetAlpha = Color.alpha(targetBg)
+        var cancelled = false
         val animator = ValueAnimator.ofFloat(0f, 1f).apply {
             duration = durationMs
             interpolator = FastOutSlowInInterpolator()
@@ -185,6 +199,17 @@ object CairnThemeControls {
                 chip.chipStrokeColor = ColorStateList.valueOf(ColorUtils.blendARGB(startStroke, targetStroke, f))
                 chip.setTextColor(ColorUtils.blendARGB(startText, targetText, f))
             }
+            addListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationCancel(animation: Animator) {
+                    cancelled = true
+                }
+
+                override fun onAnimationEnd(animation: Animator) {
+                    if (!cancelled) {
+                        chip.rippleColor = targetRipple
+                    }
+                }
+            })
         }
         chip.setTag(R.id.tag_chip_animator, animator)
         animator.start()

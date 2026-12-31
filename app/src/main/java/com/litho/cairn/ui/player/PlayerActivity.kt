@@ -7,6 +7,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.MotionEvent
+import android.view.TouchDelegate
 import android.view.View
 import android.view.ViewConfiguration
 import androidx.activity.OnBackPressedCallback
@@ -32,6 +33,7 @@ import com.litho.cairn.databinding.ActivityPlayerBinding
 import com.litho.cairn.player.AudioWaveformBus
 import com.litho.cairn.player.PlaybackUiState
 import com.litho.cairn.player.PlayerPreferences
+import com.litho.cairn.player.SleepTimerState
 import com.litho.cairn.theme.CairnTheme
 import com.litho.cairn.ui.common.CairnFeedback
 import com.litho.cairn.ui.common.CairnMotion
@@ -129,7 +131,7 @@ class PlayerActivity : AppCompatActivity() {
         val displayTrack = currentState.displayTrack
         updateTimerOrDownloadButton(
             displayTrack,
-            locator.playbackController.sleepTimerMinutesRemaining.value
+            locator.playbackController.sleepTimerState.value
         )
         updatePlayModeButton(currentState)
         updateQualityIndicator(displayTrack)
@@ -504,6 +506,9 @@ class PlayerActivity : AppCompatActivity() {
         binding.textQualitySwitch.setOnClickListener {
             menusController.showQualitySwitchDialog()
         }
+        binding.seekSection.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            updateQualitySwitchTouchDelegate()
+        }
 
         binding.btnAudioDevice.setOnClickListener {
             AudioDeviceDialog.show(this)
@@ -596,14 +601,14 @@ class PlayerActivity : AppCompatActivity() {
                         updateQualityIndicator(display)
                         updateTimerOrDownloadButton(
                             display,
-                            locator.playbackController.sleepTimerMinutesRemaining.value
+                            locator.playbackController.sleepTimerState.value
                         )
                         updateFavoriteButton(display, locator.repository.favoriteIds.value)
                     }
                 }
                 launch {
-                    locator.playbackController.sleepTimerMinutesRemaining.collect { minutes ->
-                        updateTimerOrDownloadButton(locator.playbackController.state.value.displayTrack, minutes)
+                    locator.playbackController.sleepTimerState.collect { timerState ->
+                        updateTimerOrDownloadButton(locator.playbackController.state.value.displayTrack, timerState)
                     }
                 }
                 launch {
@@ -677,7 +682,7 @@ class PlayerActivity : AppCompatActivity() {
             binding.miniHeaderArtist.text = artistText
 
             updateQualityIndicator(track)
-            updateTimerOrDownloadButton(track, locator.playbackController.sleepTimerMinutesRemaining.value)
+            updateTimerOrDownloadButton(track, locator.playbackController.sleepTimerState.value)
             updateFavoriteButton(track, locator.repository.favoriteIds.value)
             audioBadgeController.loadTrackTechnicalInfo(track)
         }
@@ -867,9 +872,26 @@ class PlayerActivity : AppCompatActivity() {
         } else {
             binding.textQualitySwitch.visibility = View.GONE
         }
+        binding.seekSection.post { updateQualitySwitchTouchDelegate() }
     }
 
-    private fun updateTimerOrDownloadButton(track: Track?, sleepMinutes: Int) {
+    private fun updateQualitySwitchTouchDelegate() {
+        val target = binding.textQualitySwitch
+        if (target.visibility != View.VISIBLE || target.width <= 0 || target.height <= 0) {
+            binding.seekSection.touchDelegate = null
+            return
+        }
+        val minTouchPx = (48f * resources.displayMetrics.density).toInt()
+        val rect = Rect()
+        target.getHitRect(rect)
+        binding.seekSection.offsetDescendantRectToMyCoords(binding.seekTimestampRow, rect)
+        val extraW = ((minTouchPx - rect.width()).coerceAtLeast(0) + 1) / 2
+        val extraH = ((minTouchPx - rect.height()).coerceAtLeast(0) + 1) / 2
+        rect.inset(-extraW, -extraH)
+        binding.seekSection.touchDelegate = TouchDelegate(rect, target)
+    }
+
+    private fun updateTimerOrDownloadButton(track: Track?, timerState: SleepTimerState) {
         val onlineEnabled = locator.flavorCapabilities.isOnlineEnabled
         if (track != null && track.usesOnlinePlaybackStyle(onlineEnabled)) {
             val matched = track.isPairedOnlineLocal() || locator.repository.findMatchedLocalTrack(track) != null
@@ -888,7 +910,7 @@ class PlayerActivity : AppCompatActivity() {
             binding.btnTimerOrDownload.contentDescription = getString(R.string.action_timer)
             binding.btnTimerOrDownload.imageTintList = CairnTheme.colorStateList(
                 this,
-                if (sleepMinutes > 0) R.color.cairn_secondary else R.color.cairn_text_secondary
+                if (timerState.isActive) R.color.cairn_secondary else R.color.cairn_text_secondary
             )
         }
     }

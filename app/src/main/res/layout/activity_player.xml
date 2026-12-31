@@ -580,9 +580,10 @@
                 app:trackHeight="3dp" />
 
             <FrameLayout
+                android:id="@+id/seekTimestampRow"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="-6dp"
+                android:layout_marginTop="-4dp"
                 android:paddingHorizontal="8dp">
 
                 <TextView
@@ -600,13 +601,13 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_gravity="center"
-                    android:background="?attr/selectableItemBackground"
+                    android:background="@drawable/ripple_pill_bounded"
                     android:clickable="true"
                     android:focusable="true"
                     android:gravity="center"
-                    android:minWidth="48dp"
-                    android:minHeight="48dp"
-                    android:paddingHorizontal="12dp"
+                    android:includeFontPadding="false"
+                    android:paddingHorizontal="10dp"
+                    android:paddingVertical="2dp"
                     android:text="标准音质"
                     android:textAppearance="?attr/textAppearanceCaption"
                     android:textColor="@color/cairn_secondary_text"

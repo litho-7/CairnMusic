@@ -131,7 +131,11 @@ class PlaybackController(
 
     private val _sleepTimerMinutesRemaining = MutableStateFlow(0)
     val sleepTimerMinutesRemaining: StateFlow<Int> = _sleepTimerMinutesRemaining.asStateFlow()
+    private val _sleepTimerState = MutableStateFlow(SleepTimerState())
+    val sleepTimerState: StateFlow<SleepTimerState> = _sleepTimerState.asStateFlow()
     var sleepTimerSelectedMinutes: Int = 0
+        private set
+    var sleepTimerLastFinishCurrentTrack: Boolean = false
         private set
 
     private val playerListener = object : Player.Listener {
@@ -690,8 +694,10 @@ class PlaybackController(
         playerPreferences.setPlayMode(resolvePlayMode(repeatMode, shuffleEnabled))
     }
 
+    @OptIn(UnstableApi::class)
     internal fun attachServicePlayer(player: Player) {
         servicePlayer = player
+        (player as? ExoPlayer)?.pauseAtEndOfMediaItems = _sleepTimerState.value.waitingForTrackEnd
     }
 
     internal fun detachServicePlayer(player: Player) {
@@ -1134,21 +1140,127 @@ class PlaybackController(
         progressJob = null
     }
 
-    fun setSleepTimer(minutes: Int) {
+    fun setSleepTimer(minutes: Int, finishCurrentTrack: Boolean = false) {
+        val clampedMinutes = minutes.coerceIn(0, SleepTimerState.MAX_TOTAL_MINUTES)
+        if (clampedMinutes <= 0) {
+            if (finishCurrentTrack) {
+                setSleepTimerEndOfTrack()
+            } else {
+                cancelSleepTimer()
+            }
+            return
+        }
         sleepTimerJob?.cancel()
-        sleepTimerSelectedMinutes = minutes.coerceAtLeast(0)
-        _sleepTimerMinutesRemaining.value = sleepTimerSelectedMinutes
-        if (sleepTimerSelectedMinutes <= 0) return
+        applyPauseAtEndOfMediaItems(false)
+        sleepTimerSelectedMinutes = clampedMinutes
+        sleepTimerLastFinishCurrentTrack = finishCurrentTrack
+
+        val totalMs = clampedMinutes * 60_000L
+        val deadlineElapsedMs = SystemClock.elapsedRealtime() + totalMs
+        val initialState = SleepTimerState(
+            mode = SleepTimerMode.COUNTDOWN,
+            remainingMs = totalMs,
+            selectedMinutes = clampedMinutes,
+            finishCurrentTrack = finishCurrentTrack,
+            waitingForTrackEnd = false
+        )
+        _sleepTimerState.value = initialState
+        _sleepTimerMinutesRemaining.value = initialState.remainingMinutesRoundedUp
 
         sleepTimerJob = scope.launch {
-            while (_sleepTimerMinutesRemaining.value > 0) {
-                delay(60_000L)
-                _sleepTimerMinutesRemaining.value = (_sleepTimerMinutesRemaining.value - 1).coerceAtLeast(0)
+            while (isActive) {
+                val remaining = (deadlineElapsedMs - SystemClock.elapsedRealtime()).coerceAtLeast(0L)
+                if (remaining <= 0L) break
+                val nextState = SleepTimerState(
+                    mode = SleepTimerMode.COUNTDOWN,
+                    remainingMs = remaining,
+                    selectedMinutes = clampedMinutes,
+                    finishCurrentTrack = finishCurrentTrack,
+                    waitingForTrackEnd = false
+                )
+                _sleepTimerState.value = nextState
+                _sleepTimerMinutesRemaining.value = nextState.remainingMinutesRoundedUp
+                delay(minOf(1_000L, remaining))
             }
-            sleepTimerSelectedMinutes = 0
-            if (state.value.isPlaying) {
-                togglePlayPause()
+            if (!isActive) return@launch
+
+            val livePlayer = activeMainThreadPlayer()
+            val isActivelyPlaying = livePlayer?.let {
+                it.isPlaying || (it.playWhenReady && it.playbackState == Player.STATE_BUFFERING)
+            } ?: (_state.value.isPlaying || _state.value.isResolving || (_state.value.isBuffering && _state.value.playWhenReady))
+
+            if (finishCurrentTrack && isActivelyPlaying) {
+                _sleepTimerMinutesRemaining.value = 0
+                _sleepTimerState.value = SleepTimerState(
+                    mode = SleepTimerMode.COUNTDOWN,
+                    remainingMs = 0L,
+                    selectedMinutes = clampedMinutes,
+                    finishCurrentTrack = true,
+                    waitingForTrackEnd = true
+                )
+                applyPauseAtEndOfMediaItems(true)
+            } else {
+                pauseForSleepTimer()
+                clearSleepTimerState()
             }
+        }
+    }
+
+    fun setSleepTimerEndOfTrack() {
+        sleepTimerJob?.cancel()
+        sleepTimerJob = null
+        sleepTimerSelectedMinutes = 0
+        _sleepTimerMinutesRemaining.value = 0
+        _sleepTimerState.value = SleepTimerState(
+            mode = SleepTimerMode.END_OF_TRACK,
+            remainingMs = 0L,
+            selectedMinutes = 0,
+            finishCurrentTrack = true,
+            waitingForTrackEnd = true
+        )
+        applyPauseAtEndOfMediaItems(true)
+    }
+
+    fun cancelSleepTimer() {
+        sleepTimerJob?.cancel()
+        sleepTimerJob = null
+        clearSleepTimerState()
+    }
+
+    internal fun isSleepTimerWaitingForTrackEnd(): Boolean {
+        return _sleepTimerState.value.waitingForTrackEnd
+    }
+
+    internal fun onSleepTimerTrackEndTriggered() {
+        sleepTimerJob?.cancel()
+        sleepTimerJob = null
+        clearSleepTimerState()
+    }
+
+    private fun clearSleepTimerState() {
+        sleepTimerSelectedMinutes = 0
+        _sleepTimerMinutesRemaining.value = 0
+        _sleepTimerState.value = SleepTimerState()
+        applyPauseAtEndOfMediaItems(false)
+    }
+
+    @OptIn(UnstableApi::class)
+    private fun applyPauseAtEndOfMediaItems(enabled: Boolean) {
+        (servicePlayer as? ExoPlayer)?.pauseAtEndOfMediaItems = enabled
+    }
+
+    private fun pauseForSleepTimer() {
+        if (_state.value.isResolving) {
+            _state.update { it.copy(resolvingPlayWhenReady = false) }
+        }
+        val livePlayer = activeMainThreadPlayer()
+        if (livePlayer != null) {
+            if (livePlayer.isPlaying || livePlayer.playWhenReady) {
+                livePlayer.pause()
+            }
+            syncStateFromPlayer(livePlayer)
+        } else if (_state.value.isPlaying || _state.value.playWhenReady) {
+            _state.update { it.copy(isPlaying = false, playWhenReady = false) }
         }
     }
 

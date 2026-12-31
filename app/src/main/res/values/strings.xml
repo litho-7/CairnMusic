@@ -120,7 +120,7 @@
     <string name="crash_tab_logs">运行日志</string>
     <string name="crash_tab_breadcrumbs">操作轨迹</string>
     <string name="crash_tab_env">设备与环境</string>
-    <string name="crash_zip_hint">导出的 ZIP 诊断包包含崩溃总结、完整堆栈、线程信息、运行日志、操作轨迹与设备环境，便于反馈与定位问题。</string>
+    <string name="crash_zip_hint">包含崩溃堆栈、日志、操作轨迹与设备信息。</string>
     <string name="crash_action_export_zip">导出 ZIP</string>
     <string name="crash_action_share_zip">分享 ZIP</string>
     <string name="crash_action_copy_summary">复制崩溃总结</string>
@@ -159,14 +159,14 @@
     <string name="settings_scan_min_duration_title">最短音频时长</string>
     <string name="settings_scan_exclude_folders_title">排除文件夹</string>
     <string name="settings_scan_exclude_keywords_title">排除关键词</string>
-    <string name="settings_scan_exclude_folders_desc">排除指定文件夹及其子目录下的所有音频</string>
-    <string name="settings_scan_exclude_keywords_desc">排除文件名、标题或路径包含以下任一关键词的音频（不区分大小写）</string>
+    <string name="settings_scan_exclude_folders_desc">排除所选目录及其子目录</string>
+    <string name="settings_scan_exclude_keywords_desc">按文件名或路径关键词排除（不区分大小写）</string>
     <string name="settings_scan_keywords_input_hint">排除关键词</string>
-    <string name="settings_scan_keywords_helper">多个关键词请用英文逗号（,）、中文逗号（，）或换行隔开</string>
+    <string name="settings_scan_keywords_helper">逗号或换行分隔</string>
     <string name="settings_scan_pick_folders">选择文件夹</string>
     <string name="settings_scan_add_manual">手动添加</string>
     <string name="settings_scan_empty_folders">暂未排除任何文件夹</string>
-    <string name="settings_scan_keyword_presets_label">常用录音预设（点击填入或移出输入框）</string>
+    <string name="settings_scan_keyword_presets_label">常用预设</string>
     <string name="settings_scan_custom_keywords_label">已添加的自定义关键词</string>
     <string name="settings_scan_add_action">添加</string>
     <string name="settings_scan_rescan_now">立即重新扫描曲库</string>
@@ -177,9 +177,9 @@
     <string name="settings_scan_add_keyword_hint">输入要排除的关键词（如 录音、CallRecord）</string>
     <string name="action_apply">应用</string>
     <string name="settings_config_export_title">导出配置</string>
-    <string name="settings_config_export_summary">导出设置、听歌数据、音源与仓库为 ZIP</string>
+    <string name="settings_config_export_summary">备份为 ZIP</string>
     <string name="settings_config_import_title">导入配置</string>
-    <string name="settings_config_import_summary">从 ZIP 备份恢复设置、歌单与音源</string>
+    <string name="settings_config_import_summary">从备份恢复</string>
     <string name="settings_config_export_success">已导出配置文件</string>
     <string name="settings_config_export_failed">导出配置失败：%1$s</string>
     <string name="settings_config_import_failed">导入配置失败：%1$s</string>
@@ -206,19 +206,19 @@
     <string name="settings_theme_source_custom">自定义颜色</string>
     <string name="settings_theme_source_cover">封面取色中</string>
     <string name="settings_theme_swatches_title">自定义色板</string>
-    <string name="settings_theme_swatches_summary">点选预设色，或展开滑块实时微调</string>
+    <string name="settings_theme_swatches_summary">点选预设或滑块微调</string>
     <string name="settings_theme_cover_title">全应用封面取色</string>
-    <string name="settings_theme_cover_summary">让整个应用的主题色跟随当前播放歌曲封面</string>
+    <string name="settings_theme_cover_summary">主题色跟随当前歌曲封面</string>
     <string name="settings_theme_custom_apply">应用颜色</string>
     <string name="settings_theme_custom_reset">还原</string>
 
     <string name="settings_player_group_visual">视觉效果</string>
     <string name="settings_player_group_interaction">手势与布局</string>
     <string name="settings_player_cover_bg_title">播放页封面背景</string>
-    <string name="settings_player_cover_bg_summary">仅在播放页用当前封面主色渲染渐变背景</string>
-    <string name="settings_player_waveform_summary">选择频谱在播放页的显示位置</string>
+    <string name="settings_player_cover_bg_summary">按当前封面渲染渐变背景</string>
+    <string name="settings_player_waveform_summary">频谱显示位置</string>
     <string name="settings_player_compact_title">歌词沉浸精简</string>
-    <string name="settings_player_compact_summary">歌词页无操作时自动缩小底部控制区，操作底栏恢复</string>
+    <string name="settings_player_compact_summary">无操作时自动收起底栏</string>
 
     <string name="settings_lyric_group_style">显示样式</string>
     <string name="settings_lyric_group_system">交互与状态栏</string>
@@ -226,8 +226,8 @@
     <string name="settings_lyric_size_title">歌词字号</string>
     <string name="settings_lyric_align_title">歌词对齐</string>
     <string name="settings_lyric_translation_title">默认显示译文</string>
-    <string name="settings_lyric_translation_summary">歌词包含翻译时自动在下方显示译文</string>
-    <string name="settings_lyric_status_summary">通过 Flyme 协议通知在状态栏显示当前歌词</string>
+    <string name="settings_lyric_translation_summary">有译文时自动显示</string>
+    <string name="settings_lyric_status_summary">Flyme 协议状态栏歌词</string>
     <string name="settings_lyric_status_perm_denied">未授予通知权限，无法显示状态栏歌词</string>
     <string name="settings_lyric_offset_title">歌词时间偏移</string>
     <string name="settings_lyric_offset_reset">重置为标准</string>
@@ -248,9 +248,9 @@
     <string name="settings_preview_lyric_cover_demo">已模拟返回封面视图</string>
 
     <string name="settings_clear_cache_confirm_title">清理缓存？</string>
-    <string name="settings_clear_cache_confirm_message_full">将清理封面内存缓存、在线临时缓存以及已缓存的音频磁盘文件（%1$s）。</string>
-    <string name="settings_clear_cache_confirm_message_store">将清理当前封面内存缓存。</string>
-    <string name="settings_clear_cache_action">立即清理</string>
+    <string name="settings_clear_cache_confirm_message_full">将清理音频磁盘缓存（%1$s）及封面、在线缓存。</string>
+    <string name="settings_clear_cache_confirm_message_store">将清理封面缓存。</string>
+    <string name="settings_clear_cache_action">清理</string>
     <string name="settings_action_player_settings">播放页设置</string>
     <string name="settings_action_lyric_settings">歌词设置</string>
     <string name="settings_cat_personalize_title">个性化</string>
@@ -265,11 +265,32 @@
     <string name="cd_theme_value">明度</string>
 
     <string name="changelog_title">更新日志</string>
-    <string name="changelog_entry_summary">查看各版本新增功能与优化记录</string>
+    <string name="changelog_entry_summary">版本更新记录</string>
     <string name="changelog_version_format">v%1$s</string>
     <string name="changelog_current_badge">当前版本</string>
     <string name="changelog_empty">暂无更新日志</string>
     <string name="changelog_dialog_title">已更新至 v%1$s</string>
     <string name="changelog_dialog_view_full">查看完整日志</string>
     <string name="changelog_dialog_dismiss">知道了</string>
+
+    <string name="sleep_timer_turn_off">关闭</string>
+    <string name="sleep_timer_preset_end_of_track">播完当前</string>
+    <string name="sleep_timer_preset_15m">15分</string>
+    <string name="sleep_timer_preset_30m">30分</string>
+    <string name="sleep_timer_preset_45m">45分</string>
+    <string name="sleep_timer_preset_60m">60分</string>
+    <string name="sleep_timer_preset_90m">90分</string>
+    <string name="sleep_timer_unit_hours">小时</string>
+    <string name="sleep_timer_unit_minutes">分钟</string>
+    <string name="sleep_timer_finish_track_title">播完当前歌曲后暂停</string>
+    <string name="sleep_timer_confirm_end_of_track">播完当前暂停</string>
+    <string name="sleep_timer_start">开始</string>
+
+    <string name="backup_dialog_export_title">导出内容</string>
+    <string name="backup_dialog_import_title">导入内容</string>
+    <string name="backup_dialog_select_all">全选</string>
+    <string name="backup_dialog_deselect_all">取消全选</string>
+    <string name="backup_dialog_action_export">导出</string>
+    <string name="backup_dialog_action_import">导入</string>
+    <string name="backup_dialog_unsupported_suffix">（本地版不支持）</string>
 </resources>

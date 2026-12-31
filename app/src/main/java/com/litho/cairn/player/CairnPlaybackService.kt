@@ -252,13 +252,17 @@ class CairnPlaybackService : MediaSessionService() {
                 if (newId != null && newId != previousId) {
                     recoveryTracker.reset(newId)
                 }
-                if (previousId != null &&
-                    (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO ||
-                        reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT)
-                ) {
+                val isNaturalTrackAdvance = reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO ||
+                    reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT
+                if (previousId != null && isNaturalTrackAdvance) {
                     serviceScope.launch {
                         locator.repository.recordTrackComplete(previousId)
                     }
+                }
+                if (isNaturalTrackAdvance && locator.playbackController.isSleepTimerWaitingForTrackEnd()) {
+                    player.pause()
+                    player.pauseAtEndOfMediaItems = false
+                    locator.playbackController.onSleepTimerTrackEndTriggered()
                 }
                 if (newId != null && newId != previousId) {
                     serviceScope.launch {
@@ -270,10 +274,23 @@ class CairnPlaybackService : MediaSessionService() {
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_ENDED &&
+                    locator.playbackController.isSleepTimerWaitingForTrackEnd()
+                ) {
+                    player.pauseAtEndOfMediaItems = false
+                    locator.playbackController.onSleepTimerTrackEndTriggered()
+                }
                 syncBufferingWatchdog(player)
             }
 
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                if (!playWhenReady &&
+                    reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM &&
+                    locator.playbackController.isSleepTimerWaitingForTrackEnd()
+                ) {
+                    player.pauseAtEndOfMediaItems = false
+                    locator.playbackController.onSleepTimerTrackEndTriggered()
+                }
                 syncBufferingWatchdog(player)
             }
 
