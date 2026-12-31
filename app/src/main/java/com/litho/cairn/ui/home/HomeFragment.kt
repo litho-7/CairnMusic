@@ -57,8 +57,9 @@ class HomeFragment : Fragment() {
         recommendAdapter = TrackAdapter(
             artworkLoader = locator.artworkLoader,
             onTrackClick = { track, index, coverView ->
+                val alreadyResolving = locator.playbackController.state.value.resolvingTrack?.id == track.id
                 locator.playbackController.playTracks(recommendedTracks, index)
-                if (track.isLocal) {
+                if (track.isLocal || alreadyResolving) {
                     TrackActionsHelper.openPlayer(requireContext(), coverView)
                 }
             },

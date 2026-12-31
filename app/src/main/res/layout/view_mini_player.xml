@@ -92,25 +92,34 @@
                     android:textColor="@color/cairn_text_secondary" />
             </LinearLayout>
 
-            <com.google.android.material.progressindicator.CircularProgressIndicator
-                android:id="@+id/miniResolvingProgress"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginHorizontal="8dp"
-                android:indeterminate="true"
-                android:visibility="gone"
-                app:indicatorColor="@color/cairn_secondary"
-                app:indicatorSize="24dp"
-                app:trackThickness="2dp" />
-
-            <ImageButton
-                android:id="@+id/btnMiniPlayPause"
+            <FrameLayout
                 android:layout_width="48dp"
-                android:layout_height="48dp"
-                android:background="@drawable/ripple_circle_bounded"
-                android:contentDescription="@string/cd_play_pause"
-                android:src="@drawable/ic_play"
-                app:tint="@color/cairn_text_primary" />
+                android:layout_height="48dp">
+
+                <com.google.android.material.progressindicator.CircularProgressIndicator
+                    android:id="@+id/miniResolvingProgress"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="center"
+                    android:clickable="false"
+                    android:focusable="false"
+                    android:importantForAccessibility="no"
+                    android:indeterminate="true"
+                    android:visibility="gone"
+                    app:indicatorColor="@color/cairn_secondary"
+                    app:indicatorSize="36dp"
+                    app:trackThickness="2dp" />
+
+                <ImageButton
+                    android:id="@+id/btnMiniPlayPause"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
+                    android:layout_gravity="center"
+                    android:background="@drawable/ripple_circle_bounded"
+                    android:contentDescription="@string/cd_play_pause"
+                    android:src="@drawable/ic_play"
+                    app:tint="@color/cairn_text_primary" />
+            </FrameLayout>
 
             <ImageButton
                 android:id="@+id/btnMiniNext"

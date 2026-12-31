@@ -135,8 +135,9 @@ class SearchActivity : AppCompatActivity() {
                 val keyword = binding.editSearch.text?.toString()?.trim().orEmpty()
                 if (keyword.isNotEmpty()) saveHistoryKeyword(keyword)
                 hideKeyboard()
+                val alreadyResolving = locator.playbackController.state.value.resolvingTrack?.id == track.id
                 locator.playbackController.playTracks(listOf(track), 0)
-                if (track.isLocal) {
+                if (track.isLocal || alreadyResolving) {
                     TrackActionsHelper.openPlayer(this, coverView)
                 }
             },

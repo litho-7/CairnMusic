@@ -81,7 +81,7 @@ class PlayerActivity : AppCompatActivity() {
     private val importLyricLauncher = registerForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri: Uri? ->
-        val trackId = pendingImportTrackId ?: locator.playbackController.state.value.currentTrack?.id
+        val trackId = pendingImportTrackId ?: locator.playbackController.state.value.displayTrack?.id
         pendingImportTrackId = null
         if (uri == null || trackId.isNullOrBlank()) return@registerForActivityResult
         lifecycleScope.launch {
@@ -122,14 +122,16 @@ class PlayerActivity : AppCompatActivity() {
     private val themeListener = CairnTheme.Listener {
         ambientController.updateAmbientBackground(animate = false)
         val currentState = locator.playbackController.state.value
+        val displayTrack = currentState.displayTrack
         updateTimerOrDownloadButton(
-            currentState.currentTrack,
+            displayTrack,
             locator.playbackController.sleepTimerMinutesRemaining.value
         )
         updatePlayModeButton(currentState)
-        updateQualityIndicator(currentState.currentTrack)
+        updateQualityIndicator(displayTrack)
         audioBadgeController.onThemeChanged(currentState)
-        updateFavoriteButton(currentState.currentTrack?.id, locator.repository.favoriteIds.value)
+        updateFavoriteButton(displayTrack?.id, locator.repository.favoriteIds.value)
+        binding.fabLoadingIndicator.setIndicatorColor(CairnTheme.color(this, R.color.cairn_secondary))
         val lyricsTintRes = if (showingLyrics) R.color.cairn_secondary else R.color.cairn_text_secondary
         binding.btnToggleLyrics.imageTintList = CairnTheme.colorStateList(this, lyricsTintRes)
         binding.btnAuthorizeLyrics.setTextColor(CairnTheme.color(this, R.color.cairn_primary))
@@ -465,7 +467,7 @@ class PlayerActivity : AppCompatActivity() {
         }
 
         binding.btnFavorite.setOnClickListener {
-            val track = locator.playbackController.state.value.currentTrack ?: return@setOnClickListener
+            val track = locator.playbackController.state.value.displayTrack ?: return@setOnClickListener
             lifecycleScope.launch {
                 val nowFav = locator.repository.toggleFavorite(track)
                 CairnFeedback.show(
@@ -504,7 +506,7 @@ class PlayerActivity : AppCompatActivity() {
         }
 
         binding.btnTrackInfo.setOnClickListener {
-            val track = locator.playbackController.state.value.currentTrack ?: return@setOnClickListener
+            val track = locator.playbackController.state.value.displayTrack ?: return@setOnClickListener
             TrackInfoDialog.show(
                 context = this,
                 scope = lifecycleScope,
@@ -514,7 +516,7 @@ class PlayerActivity : AppCompatActivity() {
         }
 
         binding.btnTimerOrDownload.setOnClickListener {
-            val track = locator.playbackController.state.value.currentTrack
+            val track = locator.playbackController.state.value.displayTrack
             if (track != null && track.isOnline && locator.flavorCapabilities.isOnlineEnabled) {
                 menusController.handleDownloadTrack(track)
             } else {
@@ -566,20 +568,20 @@ class PlayerActivity : AppCompatActivity() {
                 }
                 launch {
                     locator.repository.favoriteIds.collect { favIds ->
-                        updateFavoriteButton(locator.playbackController.state.value.currentTrack?.id, favIds)
+                        updateFavoriteButton(locator.playbackController.state.value.displayTrack?.id, favIds)
                     }
                 }
                 launch {
                     locator.repository.localTracks.collect {
                         updateTimerOrDownloadButton(
-                            locator.playbackController.state.value.currentTrack,
+                            locator.playbackController.state.value.displayTrack,
                             locator.playbackController.sleepTimerMinutesRemaining.value
                         )
                     }
                 }
                 launch {
                     locator.playbackController.sleepTimerMinutesRemaining.collect { minutes ->
-                        updateTimerOrDownloadButton(locator.playbackController.state.value.currentTrack, minutes)
+                        updateTimerOrDownloadButton(locator.playbackController.state.value.displayTrack, minutes)
                     }
                 }
                 launch {
@@ -630,7 +632,7 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun renderPlaybackState(state: PlaybackUiState) {
-        val track = state.currentTrack
+        val track = state.displayTrack
         val trackId = track?.id
         val pendingDirection = coverCarouselController.pendingDirection
         val pendingTargetId = coverCarouselController.pendingTargetTrackId
@@ -651,16 +653,26 @@ class PlayerActivity : AppCompatActivity() {
             binding.miniHeaderTitle.text = titleText
             binding.miniHeaderArtist.text = artistText
             binding.playerOnlineBadge.visibility = if (track?.isOnline == true) View.VISIBLE else View.GONE
-            binding.textSourceLabel.text = if (track?.isOnline == true) {
-                "在线 · ${MusicPlatform.displayName(MusicPlatform.normalizeCode(track.platformCode, track.extraJson))}"
-            } else {
-                getString(R.string.player_now_playing)
-            }
 
             updateQualityIndicator(track)
             updateTimerOrDownloadButton(track, locator.playbackController.sleepTimerMinutesRemaining.value)
             updateFavoriteButton(trackId, locator.repository.favoriteIds.value)
             audioBadgeController.loadTrackTechnicalInfo(track)
+        }
+        binding.textSourceLabel.text = when {
+            state.isResolving -> if (state.resolvingPlayWhenReady) {
+                "正在解析链接…"
+            } else {
+                "正在解析（加载后暂停）"
+            }
+            state.isBuffering -> if (state.playWhenReady) {
+                "正在缓冲…"
+            } else {
+                "正在缓冲（加载后暂停）"
+            }
+            track?.isOnline == true ->
+                "在线 · ${MusicPlatform.displayName(MusicPlatform.normalizeCode(track.platformCode, track.extraJson))}"
+            else -> getString(R.string.player_now_playing)
         }
         audioBadgeController.updateCoverAudioBadge(state)
 
@@ -711,7 +723,10 @@ class PlayerActivity : AppCompatActivity() {
 
         coverCarouselController.syncAdjacentCovers(state)
 
-        val isPlayingUi = state.isPlaying || state.isBuffering
+        binding.fabLoadingIndicator.visibility = if (state.isLoading) View.VISIBLE else View.GONE
+        binding.fabLoadingIndicator.setIndicatorColor(CairnTheme.color(this, R.color.cairn_secondary))
+
+        val isPlayingUi = state.isPlayIntended
         val firstPlayStateBind = lastRenderedIsPlayingUi == null
         if (isPlayingUi != lastRenderedIsPlayingUi) {
             lastRenderedIsPlayingUi = isPlayingUi
@@ -726,9 +741,9 @@ class PlayerActivity : AppCompatActivity() {
                     !heroController.isHeroAnimatorRunning
             )
         }
-        binding.waveformView.setPlaying(state.isPlaying)
+        binding.waveformView.setPlaying(state.isPlaying && !state.isResolving)
 
-        val durationMs = state.durationMs
+        val durationMs = if (state.isResolving) track?.durationMs ?: 0L else state.durationMs
         val duration = durationMs.coerceAtLeast(1L).toFloat()
         if (durationMs != lastRenderedDurationMs) {
             lastRenderedDurationMs = durationMs
@@ -740,8 +755,9 @@ class PlayerActivity : AppCompatActivity() {
             }
             binding.textDuration.text = formatDurationMs(durationMs)
         }
+        binding.playerSeekBar.isEnabled = !state.isResolving
         if (!isSeeking) {
-            val settledPos = effectivePlaybackPositionMs(state.positionMs)
+            val settledPos = if (state.isResolving) 0L else effectivePlaybackPositionMs(state.positionMs)
             binding.playerSeekBar.value = settledPos.toFloat().coerceIn(0f, duration)
             val elapsedSec = settledPos.coerceAtLeast(0L) / 1000L
             if (elapsedSec != lastRenderedElapsedSec) {

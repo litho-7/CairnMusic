@@ -289,8 +289,14 @@ object TrackActionsHelper {
                     openPlayerFromRect(context = context, origin = origin)
                     CairnMotion.registerOriginDialog(dialog)
                 } else {
-                    locator.playbackController.playTracks(currentTracks, index) {
-                        if (dialog.isShowing) dialog.dismiss()
+                    val alreadyResolving = locator.playbackController.state.value.resolvingTrack?.id == track.id
+                    if (alreadyResolving) {
+                        openPlayerFromRect(context = context, origin = origin)
+                        CairnMotion.registerOriginDialog(dialog)
+                    } else {
+                        locator.playbackController.playTracks(currentTracks, index) {
+                            if (dialog.isShowing) dialog.dismiss()
+                        }
                     }
                 }
             },

@@ -142,7 +142,7 @@ internal class PlayerMenusController(
     }
 
     fun showMainMoreMenu() {
-        val track = locator.playbackController.state.value.currentTrack
+        val track = locator.playbackController.state.value.displayTrack
         val sleepMinutes = locator.playbackController.sleepTimerMinutesRemaining.value
         val isOnlineTrack = track?.isOnline == true && locator.flavorCapabilities.isOnlineEnabled
         val localMarker = if (track != null && track.isLocal && locator.flavorCapabilities.isOnlineEnabled) {
@@ -231,7 +231,7 @@ internal class PlayerMenusController(
                 PersonalizeSettingsActivity.createIntent(context, PersonalizeSettingsActivity.TAB_LYRICS)
             )
         }
-        val currentTrack = locator.playbackController.state.value.currentTrack
+        val currentTrack = locator.playbackController.state.value.displayTrack
         if (currentTrack != null && currentTrack.isLocal) {
             menu.addItem("导入本地歌词 (.yrc / .lrc)") {
                 onLaunchImportLyric(currentTrack.id)
@@ -253,7 +253,7 @@ internal class PlayerMenusController(
     }
 
     fun showLocalLyricAccessDialog() {
-        val track = locator.playbackController.state.value.currentTrack
+        val track = locator.playbackController.state.value.displayTrack
         val items = ArrayList<Pair<String, () -> Unit>>()
         if (locator.localLyricStorage.supportsAllFilesAccessRequest() &&
             !locator.localLyricStorage.hasAllFilesAccess()

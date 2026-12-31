@@ -188,8 +188,8 @@ internal class PlayerBottomChromeController(
             transportPadBottom
         )
         val fabScale = lerp(1f, 0.84f, compactP)
-        binding.fabPlayPause.scaleX = fabScale
-        binding.fabPlayPause.scaleY = fabScale
+        binding.fabPlayPauseContainer.scaleX = fabScale
+        binding.fabPlayPauseContainer.scaleY = fabScale
 
         // Stage 2: Full lyrics immersion (1f -> 2f)
         if (immersiveP <= 0.001f) {

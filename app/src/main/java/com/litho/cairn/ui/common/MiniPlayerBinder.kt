@@ -38,7 +38,7 @@ class MiniPlayerBinder(
     fun bindControls() {
         binding.miniPlayerCard.setOnClickListener {
             val state = locator.playbackController.state.value
-            if (!state.isResolving) {
+            if (state.displayTrack != null) {
                 TrackActionsHelper.openPlayer(
                     context = context,
                     sharedCoverView = binding.miniCover
@@ -72,10 +72,18 @@ class MiniPlayerBinder(
         if (resolving != null) {
             updateBarVisibility(visible = true)
             binding.miniTitle.text = resolving.title
-            binding.miniSubtitle.text = "正在解析链接 · ${resolving.artist}"
+            binding.miniSubtitle.text = if (state.resolvingPlayWhenReady) {
+                "正在解析链接 · ${resolving.artist}"
+            } else {
+                "正在解析（加载后暂停） · ${resolving.artist}"
+            }
             binding.miniSubtitle.setTextColor(CairnTheme.color(context, R.color.cairn_secondary_text))
             binding.miniResolvingProgress.visibility = View.VISIBLE
-            binding.btnMiniPlayPause.visibility = View.GONE
+            binding.miniResolvingProgress.setIndicatorColor(CairnTheme.color(context, R.color.cairn_secondary))
+            binding.btnMiniPlayPause.visibility = View.VISIBLE
+            binding.btnMiniPlayPause.setImageResource(
+                if (state.isPlayIntended) R.drawable.ic_pause else R.drawable.ic_play
+            )
             binding.btnMiniNext.visibility = View.GONE
             binding.btnMiniCancelResolve.visibility = View.VISIBLE
             setProgressIndeterminate(true)
@@ -115,9 +123,16 @@ class MiniPlayerBinder(
         binding.miniTitle.text = track.title
         if (state.isBuffering) {
             binding.miniResolvingProgress.visibility = View.VISIBLE
-            binding.miniSubtitle.text = "正在缓冲 · ${track.artist}"
+            binding.miniResolvingProgress.setIndicatorColor(CairnTheme.color(context, R.color.cairn_secondary))
+            binding.miniSubtitle.text = if (state.playWhenReady) {
+                "正在缓冲 · ${track.artist}"
+            } else {
+                "正在缓冲（加载后暂停） · ${track.artist}"
+            }
             binding.miniSubtitle.setTextColor(CairnTheme.color(context, R.color.cairn_secondary_text))
-            binding.btnMiniPlayPause.setImageResource(R.drawable.ic_pause)
+            binding.btnMiniPlayPause.setImageResource(
+                if (state.isPlayIntended) R.drawable.ic_pause else R.drawable.ic_play
+            )
             setProgressIndeterminate(true)
         } else {
             binding.miniResolvingProgress.visibility = View.GONE
@@ -128,7 +143,7 @@ class MiniPlayerBinder(
             }
             binding.miniSubtitle.setTextColor(CairnTheme.color(context, R.color.cairn_text_secondary))
             binding.btnMiniPlayPause.setImageResource(
-                if (state.isPlaying) R.drawable.ic_pause else R.drawable.ic_play
+                if (state.isPlayIntended) R.drawable.ic_pause else R.drawable.ic_play
             )
             setProgressIndeterminate(false)
         }

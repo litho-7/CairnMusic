@@ -108,7 +108,7 @@ internal class PlayerAudioBadgeController(
     }
 
     fun updateCoverAudioBadge(state: PlaybackUiState) {
-        val track = state.currentTrack
+        val track = state.displayTrack
         if (track == null) {
             lastRenderedAudioBadgeKey = null
             binding.coverAudioBadge.visibility = View.GONE
@@ -119,7 +119,7 @@ internal class PlayerAudioBadgeController(
         } else {
             ""
         }
-        val liveFormat = state.audioFormat
+        val liveFormat = if (state.isResolving) null else state.audioFormat
         val techInfo = if (loadedTechInfoTrackId == track.id &&
             (!track.isOnline || loadedTechInfoQuality == preferredQuality)
         ) {

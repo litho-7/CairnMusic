@@ -308,4 +308,63 @@ class PlaybackControllerLogicTest {
     }
 
     // endregion
+
+    // region PlaybackUiState loading and display intent
+
+    @Test
+    fun `PlaybackUiState prioritizes resolving track and reflects desired play state while loading`() {
+        val localTrack = com.litho.cairn.data.model.Track(
+            id = "local_1",
+            sourceType = com.litho.cairn.data.model.TrackSourceType.LOCAL,
+            sourceTrackId = "local_1",
+            title = "Local Song",
+            artist = "Artist A",
+            album = "Album A",
+            durationMs = 180_000L
+        )
+        val onlineTrack = com.litho.cairn.data.model.Track(
+            id = "online_1",
+            sourceType = com.litho.cairn.data.model.TrackSourceType.PLUGIN,
+            pluginId = "wy",
+            sourceTrackId = "123",
+            title = "Online Song",
+            artist = "Artist B",
+            album = "Album B",
+            durationMs = 210_000L
+        )
+
+        // While resolving with auto-play enabled
+        val resolvingPlay = PlaybackUiState(
+            currentTrack = localTrack,
+            resolvingTrack = onlineTrack,
+            resolvingPlayWhenReady = true,
+            isPlaying = false
+        )
+        assertTrue(resolvingPlay.isResolving)
+        assertTrue(resolvingPlay.isLoading)
+        assertEquals(onlineTrack, resolvingPlay.displayTrack)
+        assertTrue(resolvingPlay.isPlayIntended)
+
+        // User taps pause while resolving -> stays loading, intends to stay paused when ready
+        val resolvingPaused = resolvingPlay.copy(resolvingPlayWhenReady = false)
+        assertTrue(resolvingPaused.isLoading)
+        assertFalse(resolvingPaused.isPlayIntended)
+
+        // Buffering with playWhenReady=false -> still loading, icon shows play (paused intent)
+        val bufferingPaused = PlaybackUiState(
+            currentTrack = onlineTrack,
+            isBuffering = true,
+            playWhenReady = false,
+            isPlaying = false
+        )
+        assertTrue(bufferingPaused.isLoading)
+        assertEquals(onlineTrack, bufferingPaused.displayTrack)
+        assertFalse(bufferingPaused.isPlayIntended)
+
+        // Buffering with playWhenReady=true -> still loading, icon shows pause (playing intent)
+        val bufferingPlaying = bufferingPaused.copy(playWhenReady = true)
+        assertTrue(bufferingPlaying.isPlayIntended)
+    }
+
+    // endregion
 }
