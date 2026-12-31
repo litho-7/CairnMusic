@@ -7,18 +7,30 @@ import com.litho.cairn.theme.cairnThemed
 import android.content.Context
 import android.content.Intent
 import android.graphics.Rect
+import android.text.Editable
+import android.text.TextWatcher
 import android.view.LayoutInflater
 import android.view.View
+import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
 import androidx.recyclerview.widget.SimpleItemAnimator
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.textfield.TextInputEditText
 import com.google.android.material.textfield.TextInputLayout
 import com.litho.cairn.R
 import com.litho.cairn.core.CairnServiceLocator
+import com.litho.cairn.data.local.LocalLinkCandidate
+import com.litho.cairn.data.local.LocalOnlineLinkMatcher
+import com.litho.cairn.data.local.isManuallyLinkedLocal
+import com.litho.cairn.data.local.isPairedOnlineLocal
+import com.litho.cairn.data.local.toOnlineTrackIdentity
+import com.litho.cairn.data.model.MusicPlatform
 import com.litho.cairn.data.model.Track
+import com.litho.cairn.databinding.ItemLinkLocalTrackBinding
+import com.litho.cairn.databinding.SheetLinkLocalTrackBinding
 import com.litho.cairn.databinding.SheetTrackListBinding
 import com.litho.cairn.ui.player.PlayerActivity
 import kotlinx.coroutines.CoroutineScope
@@ -114,10 +126,22 @@ object TrackActionsHelper {
         track: Track,
         removablePlaylistId: Long? = null,
         feedbackHostView: View? = null,
-        onRemovedFromPlaylist: (() -> Unit)? = null
+        onRemovedFromPlaylist: (() -> Unit)? = null,
+        onLinkStateChanged: (() -> Unit)? = null
     ) {
         val locator = CairnServiceLocator.get(context)
-        val isFav = locator.repository.favoriteIds.value.contains(track.id)
+        val isFav = locator.repository.isFavoriteTrack(track)
+        val onlineEnabled = locator.flavorCapabilities.isOnlineEnabled
+        val matchedLocalForOnline = if (onlineEnabled && track.isOnline) {
+            locator.repository.findMatchedLocalTrack(track)
+        } else {
+            null
+        }
+        val pairedOnlineIdentity = if (onlineEnabled && track.isManuallyLinkedLocal()) {
+            track.toOnlineTrackIdentity()
+        } else {
+            null
+        }
 
         createOverflowMenu(context, anchor).apply {
             addItem(R.string.action_play_next) {
@@ -143,6 +167,68 @@ object TrackActionsHelper {
             addItem(R.string.action_add_to_playlist) {
                 showAddToPlaylistDialog(context, scope, track, feedbackHostView)
             }
+            if (onlineEnabled) {
+                if (track.isOnline && matchedLocalForOnline == null) {
+                    addItem("挂接本地歌曲") {
+                        showLinkLocalTrackSheet(
+                            context = context,
+                            scope = scope,
+                            onlineTrack = track,
+                            feedbackHostView = feedbackHostView,
+                            onLinked = { updatedLocal ->
+                                locator.playbackController.replaceTrackInQueue(track.id, updatedLocal)
+                                onLinkStateChanged?.invoke()
+                            }
+                        )
+                    }
+                } else if (track.isOnline && matchedLocalForOnline != null && matchedLocalForOnline.isManuallyLinkedLocal()) {
+                    addItem("更换挂接本地歌曲") {
+                        showLinkLocalTrackSheet(
+                            context = context,
+                            scope = scope,
+                            onlineTrack = track,
+                            feedbackHostView = feedbackHostView,
+                            onLinked = { updatedLocal ->
+                                locator.playbackController.replaceTrackInQueue(track.id, updatedLocal)
+                                onLinkStateChanged?.invoke()
+                            }
+                        )
+                    }
+                    addItem("解除在线挂接") {
+                        scope.launch {
+                            val restored = locator.repository.unlinkLocalTrack(matchedLocalForOnline.id)
+                            if (restored != null) {
+                                locator.playbackController.replaceTrackInQueue(matchedLocalForOnline.id, restored)
+                            }
+                            onLinkStateChanged?.invoke()
+                            showScopedFeedback(context, feedbackHostView, "已解除「${matchedLocalForOnline.title}」的在线挂接")
+                        }
+                    }
+                } else if (pairedOnlineIdentity != null) {
+                    addItem("更换挂接本地歌曲") {
+                        showLinkLocalTrackSheet(
+                            context = context,
+                            scope = scope,
+                            onlineTrack = pairedOnlineIdentity,
+                            feedbackHostView = feedbackHostView,
+                            onLinked = { updatedLocal ->
+                                locator.playbackController.replaceTrackInQueue(track.id, updatedLocal)
+                                onLinkStateChanged?.invoke()
+                            }
+                        )
+                    }
+                    addItem("解除在线挂接") {
+                        scope.launch {
+                            val restored = locator.repository.unlinkLocalTrack(track.id)
+                            if (restored != null) {
+                                locator.playbackController.replaceTrackInQueue(track.id, restored)
+                            }
+                            onLinkStateChanged?.invoke()
+                            showScopedFeedback(context, feedbackHostView, "已解除「${track.title}」的在线挂接")
+                        }
+                    }
+                }
+            }
             if (removablePlaylistId != null) {
                 addItem(R.string.action_remove_from_playlist) {
                     scope.launch {
@@ -164,6 +250,169 @@ object TrackActionsHelper {
                 }
             }
             show()
+        }
+    }
+
+    fun showLinkLocalTrackSheet(
+        context: Context,
+        scope: CoroutineScope,
+        onlineTrack: Track,
+        feedbackHostView: View? = null,
+        onLinked: ((Track) -> Unit)? = null
+    ) {
+        val locator = CairnServiceLocator.get(context)
+        val sheet = CairnBottomSheetDialog(context).cairnThemed()
+        val binding = SheetLinkLocalTrackBinding.inflate(LayoutInflater.from(context))
+        sheet.setContentView(binding.root)
+
+        val platformName = MusicPlatform.displayName(
+            MusicPlatform.normalizeCode(onlineTrack.platformCode, onlineTrack.extraJson)
+        )
+        binding.textLinkSheetSubtitle.text = "目标在线歌曲：${onlineTrack.title} - ${onlineTrack.artist}（$platformName）"
+        CairnThemeControls.applyTextInputStyle(binding.tilFilterLocal, binding.editFilterLocal, context)
+
+        val candidatesAdapter = LocalLinkCandidateAdapter(locator.artworkLoader) { candidate ->
+            scope.launch {
+                runCatching {
+                    locator.repository.linkLocalTrackToOnline(candidate.track, onlineTrack)
+                }.onSuccess { updatedLocal ->
+                    sheet.dismiss()
+                    onLinked?.invoke(updatedLocal)
+                    showScopedFeedback(
+                        context = context,
+                        hostView = feedbackHostView,
+                        message = "已将「${candidate.track.title}」挂接到「${onlineTrack.title}」"
+                    )
+                }.onFailure { err ->
+                    CairnFeedback.showOnView(binding.root, err.message ?: "挂接失败")
+                }
+            }
+        }
+        binding.recyclerLinkCandidates.layoutManager = LinearLayoutManager(context)
+        (binding.recyclerLinkCandidates.itemAnimator as? SimpleItemAnimator)?.supportsChangeAnimations = false
+        binding.recyclerLinkCandidates.adapter = candidatesAdapter
+
+        fun renderCandidates(query: String) {
+            val allLocals = locator.repository.localTracks.value
+            val ranked = LocalOnlineLinkMatcher.rankCandidates(allLocals, onlineTrack, query)
+            candidatesAdapter.submit(ranked)
+            val recommendedCount = ranked.count { it.isRecommended }
+            binding.textLinkCandidateCount.text = when {
+                allLocals.isEmpty() -> "本地曲库为空"
+                query.isBlank() && recommendedCount > 0 ->
+                    "共 ${ranked.size} 首本地歌曲（已置顶 $recommendedCount 首推荐匹配）"
+                else -> "匹配到 ${ranked.size} 首本地歌曲"
+            }
+            if (ranked.isEmpty()) {
+                binding.textLinkEmpty.text = if (allLocals.isEmpty()) {
+                    "本地曲库暂无歌曲，请先在曲库扫描本地音乐"
+                } else {
+                    "未找到匹配的本地歌曲"
+                }
+                binding.textLinkEmpty.visibility = View.VISIBLE
+                binding.recyclerLinkCandidates.visibility = View.GONE
+            } else {
+                binding.textLinkEmpty.visibility = View.GONE
+                binding.recyclerLinkCandidates.visibility = View.VISIBLE
+            }
+        }
+
+        binding.editFilterLocal.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+            override fun afterTextChanged(s: Editable?) {
+                renderCandidates(s?.toString().orEmpty())
+            }
+        })
+
+        if (locator.repository.localTracks.value.isEmpty()) {
+            scope.launch {
+                locator.repository.loadCachedLibrary()
+                if (sheet.isShowing) {
+                    renderCandidates(binding.editFilterLocal.text?.toString().orEmpty())
+                }
+            }
+        }
+        renderCandidates("")
+        sheet.show()
+    }
+
+    private class LocalLinkCandidateAdapter(
+        private val artworkLoader: com.litho.cairn.artwork.ArtworkLoader,
+        private val onSelect: (LocalLinkCandidate) -> Unit
+    ) : RecyclerView.Adapter<LocalLinkCandidateAdapter.Holder>() {
+
+        private var items: List<LocalLinkCandidate> = emptyList()
+
+        fun submit(newItems: List<LocalLinkCandidate>) {
+            items = newItems
+            notifyDataSetChanged()
+        }
+
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder {
+            val binding = ItemLinkLocalTrackBinding.inflate(
+                LayoutInflater.from(parent.context),
+                parent,
+                false
+            )
+            return Holder(binding)
+        }
+
+        override fun onBindViewHolder(holder: Holder, position: Int) {
+            holder.bind(items[position])
+        }
+
+        override fun getItemCount(): Int = items.size
+
+        inner class Holder(
+            private val binding: ItemLinkLocalTrackBinding
+        ) : RecyclerView.ViewHolder(binding.root) {
+            private var current: LocalLinkCandidate? = null
+
+            init {
+                binding.root.setOnClickListener {
+                    current?.let(onSelect)
+                }
+            }
+
+            fun bind(candidate: LocalLinkCandidate) {
+                current = candidate
+                val track = candidate.track
+                binding.candidateTitle.text = track.title
+                val fileName = track.filePath
+                    ?.substringAfterLast('/')
+                    ?.substringAfterLast('\\')
+                    ?.takeIf { it.isNotBlank() }
+                val extLabel = fileName?.substringAfterLast('.', "")
+                    ?.takeIf { it.length in 2..5 }
+                    ?.uppercase()
+                val durationLabel = if (track.durationMs > 0L) formatDurationMs(track.durationMs) else null
+                binding.candidateSubtitle.text = listOfNotNull(
+                    track.artist.takeIf { it.isNotBlank() },
+                    durationLabel,
+                    extLabel,
+                    fileName
+                ).joinToString(" · ")
+
+                when {
+                    candidate.isCurrentTarget -> {
+                        binding.candidateTag.visibility = View.VISIBLE
+                        binding.candidateTag.text = "当前挂接"
+                    }
+                    candidate.isRecommended -> {
+                        binding.candidateTag.visibility = View.VISIBLE
+                        binding.candidateTag.text = "推荐"
+                    }
+                    candidate.isLinkedElsewhere -> {
+                        binding.candidateTag.visibility = View.VISIBLE
+                        binding.candidateTag.text = "已挂接其他"
+                    }
+                    else -> {
+                        binding.candidateTag.visibility = View.GONE
+                    }
+                }
+                artworkLoader.loadInto(binding.candidateCover, track, sizePx = 96)
+            }
         }
     }
 
@@ -271,6 +520,14 @@ object TrackActionsHelper {
         var currentTracks = tracks
         binding.sheetTitle.text = "$title (${tracks.size})"
 
+        fun computeDownloadedIds(): Set<String> = currentTracks.mapNotNullTo(HashSet()) { t ->
+            when {
+                t.isPairedOnlineLocal() -> t.id
+                t.isOnline && locator.repository.findMatchedLocalTrack(t) != null -> t.id
+                else -> null
+            }
+        }
+
         lateinit var adapter: TrackAdapter
         adapter = TrackAdapter(
             artworkLoader = locator.artworkLoader,
@@ -284,7 +541,7 @@ object TrackActionsHelper {
                         openPlayerFromRect(context = context, origin = origin)
                         CairnMotion.registerOriginDialog(dialog)
                     }
-                } else if (track.isLocal) {
+                } else if (track.isLocal || locator.repository.findMatchedLocalTrack(track) != null) {
                     locator.playbackController.playTracks(currentTracks, index)
                     openPlayerFromRect(context = context, origin = origin)
                     CairnMotion.registerOriginDialog(dialog)
@@ -311,8 +568,12 @@ object TrackActionsHelper {
                     onRemovedFromPlaylist = {
                         currentTracks = currentTracks.filterNot { it.id == track.id }
                         adapter.submitList(currentTracks)
+                        adapter.setDownloadedTrackIds(computeDownloadedIds())
                         binding.sheetTitle.text = "$title (${currentTracks.size})"
                         binding.sheetEmpty.visibility = if (currentTracks.isEmpty()) View.VISIBLE else View.GONE
+                    },
+                    onLinkStateChanged = {
+                        adapter.setDownloadedTrackIds(computeDownloadedIds())
                     }
                 )
             },
@@ -322,6 +583,7 @@ object TrackActionsHelper {
         )
         adapter.setActiveTrackId(locator.playbackController.state.value.currentTrack?.id)
         adapter.setResolvingTrackId(locator.playbackController.state.value.resolvingTrack?.id)
+        adapter.setDownloadedTrackIds(computeDownloadedIds())
 
         binding.btnCancelResolve.setOnClickListener {
             locator.playbackController.cancelResolving()
@@ -374,7 +636,7 @@ object TrackActionsHelper {
                     onPlayAll(currentTracks, 0)
                     dialog.dismiss()
                     openPlayer(context)
-                } else if (first.isLocal) {
+                } else if (first.isLocal || locator.repository.findMatchedLocalTrack(first) != null) {
                     locator.playbackController.playTracks(currentTracks, 0)
                     dialog.dismiss()
                     openPlayer(context)

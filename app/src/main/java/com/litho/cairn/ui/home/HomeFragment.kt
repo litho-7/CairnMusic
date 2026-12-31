@@ -58,8 +58,9 @@ class HomeFragment : Fragment() {
             artworkLoader = locator.artworkLoader,
             onTrackClick = { track, index, coverView ->
                 val alreadyResolving = locator.playbackController.state.value.resolvingTrack?.id == track.id
+                val hasLocalMatch = track.isOnline && locator.repository.findMatchedLocalTrack(track) != null
                 locator.playbackController.playTracks(recommendedTracks, index)
-                if (track.isLocal || alreadyResolving) {
+                if (track.isLocal || hasLocalMatch || alreadyResolving) {
                     TrackActionsHelper.openPlayer(requireContext(), coverView)
                 }
             },

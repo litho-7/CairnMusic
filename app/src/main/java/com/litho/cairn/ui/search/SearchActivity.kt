@@ -24,7 +24,8 @@ import com.google.android.material.chip.Chip
 import com.google.android.material.chip.ChipDrawable
 import com.litho.cairn.R
 import com.litho.cairn.core.CairnServiceLocator
-import com.litho.cairn.data.local.CairnOnlineMarker
+import com.litho.cairn.data.local.LocalOnlineLinkMatcher
+import com.litho.cairn.data.local.isPairedOnlineLocal
 import com.litho.cairn.data.model.MusicPlatform
 import com.litho.cairn.data.model.Track
 import com.litho.cairn.databinding.ActivitySearchBinding
@@ -65,6 +66,8 @@ class SearchActivity : AppCompatActivity() {
     private var isImeAnimating = false
     private var suppressNextTextChange = false
     private var navBarBottom = 0
+    private var lastSearchQuery: String = ""
+    private var lastOnlineTracks: List<Track> = emptyList()
 
     override fun onResume() {
         super.onResume()
@@ -136,8 +139,9 @@ class SearchActivity : AppCompatActivity() {
                 if (keyword.isNotEmpty()) saveHistoryKeyword(keyword)
                 hideKeyboard()
                 val alreadyResolving = locator.playbackController.state.value.resolvingTrack?.id == track.id
+                val hasLocalMatch = track.isOnline && locator.repository.findMatchedLocalTrack(track) != null
                 locator.playbackController.playTracks(listOf(track), 0)
-                if (track.isLocal || alreadyResolving) {
+                if (track.isLocal || hasLocalMatch || alreadyResolving) {
                     TrackActionsHelper.openPlayer(this, coverView)
                 }
             },
@@ -146,7 +150,10 @@ class SearchActivity : AppCompatActivity() {
                     context = this,
                     anchor = anchor,
                     scope = lifecycleScope,
-                    track = track
+                    track = track,
+                    onLinkStateChanged = {
+                        rebindCurrentSearchResults()
+                    }
                 )
             },
             onCancelResolving = {
@@ -242,10 +249,19 @@ class SearchActivity : AppCompatActivity() {
 
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
-                locator.playbackController.state.collect { state ->
-                    adapter.setActiveTrackId(state.currentTrack?.id)
-                    adapter.setResolvingTrackId(state.resolvingTrack?.id)
-                    miniPlayerBinder.render(state)
+                launch {
+                    locator.playbackController.state.collect { state ->
+                        adapter.setActiveTrackId(state.currentTrack?.id)
+                        adapter.setResolvingTrackId(state.resolvingTrack?.id)
+                        miniPlayerBinder.render(state)
+                    }
+                }
+                launch {
+                    locator.repository.localTracks.collect {
+                        if (isShowingResults && lastSearchQuery.isNotEmpty()) {
+                            rebindCurrentSearchResults()
+                        }
+                    }
                 }
             }
         }
@@ -273,6 +289,8 @@ class SearchActivity : AppCompatActivity() {
 
     private fun onQueryChanged(query: String, immediateOnline: Boolean) {
         searchJob?.cancel()
+        lastSearchQuery = query
+        lastOnlineTracks = emptyList()
         if (query.isEmpty()) {
             CairnMotion.setAlphaVisible(binding.searchProgress, visible = false, animate = true)
             if (isShowingResults) {
@@ -281,6 +299,7 @@ class SearchActivity : AppCompatActivity() {
             }
             binding.resultsContainer.visibility = View.GONE
             binding.historyContainer.visibility = View.VISIBLE
+            adapter.setDownloadedTrackIds(emptySet())
             adapter.submitList(emptyList())
             renderHistory()
             return
@@ -293,11 +312,9 @@ class SearchActivity : AppCompatActivity() {
         binding.historyContainer.visibility = View.GONE
         binding.resultsContainer.visibility = View.VISIBLE
 
-        val localMatches = if (selectedPlatform == null || selectedPlatform == PLATFORM_LOCAL) {
-            locator.repository.searchLocalTracks(query)
-        } else {
-            emptyList()
-        }
+        val localMatches = computeLocalMatches(query)
+        val initialDownloadedIds = localMatches.filter { it.isPairedOnlineLocal() }.mapTo(HashSet()) { it.id }
+        adapter.setDownloadedTrackIds(initialDownloadedIds)
         adapter.submitList(localMatches)
         updateEmptyResultState(query, localMatches, isSearchingOnline = false)
 
@@ -332,7 +349,13 @@ class SearchActivity : AppCompatActivity() {
             }
             val onlineTracks = reports.flatMap { it.tracks }
             val errors = reports.flatMap { it.errors }
-            val (merged, downloadedIds) = mergeLocalAndOnlineResults(localMatches, onlineTracks)
+            lastOnlineTracks = onlineTracks
+            val freshLocalMatches = computeLocalMatches(query)
+            val (merged, downloadedIds) = LocalOnlineLinkMatcher.mergeSearchResults(
+                localMatches = freshLocalMatches,
+                allLocalTracks = locator.repository.localTracks.value,
+                onlineTracks = onlineTracks
+            )
             adapter.setDownloadedTrackIds(downloadedIds)
             adapter.submitList(merged)
             CairnMotion.setAlphaVisible(binding.searchProgress, visible = false, animate = true)
@@ -347,62 +370,26 @@ class SearchActivity : AppCompatActivity() {
         }
     }
 
-    private fun mergeLocalAndOnlineResults(
-        localMatches: List<Track>,
-        onlineTracks: List<Track>
-    ): Pair<List<Track>, Set<String>> {
-        if (onlineTracks.isEmpty()) return localMatches.distinctBy { it.id } to emptySet()
-        val localMarkers = HashMap<Pair<String, String>, String>()
-        val localTitleArtist = HashMap<Pair<String, String>, String>()
-        val allLocalTracks = (localMatches + locator.repository.localTracks.value).distinctBy { it.id }
-
-        for (local in allLocalTracks) {
-            val marker = CairnOnlineMarker.parseExtraJson(local.extraJson)
-            if (marker != null) {
-                val platform = MusicPlatform.normalizeCode(marker.platform)
-                if (platform != null && marker.sourceId.isNotBlank()) {
-                    localMarkers[platform to marker.sourceId] = local.id
-                }
-            }
-            val key = normalizeSearchKey(local.title) to normalizeSearchKey(local.artist)
-            if (key.first.isNotEmpty()) {
-                localTitleArtist.putIfAbsent(key, local.id)
-            }
+    private fun computeLocalMatches(query: String): List<Track> =
+        if (selectedPlatform == null || selectedPlatform == PLATFORM_LOCAL) {
+            locator.repository.searchLocalTracks(query)
+        } else {
+            emptyList()
         }
 
-        val downloadedIds = HashSet<String>()
-        val uniqueLocal = LinkedHashMap<String, Track>()
-        for (local in localMatches) {
-            uniqueLocal.putIfAbsent(local.id, local)
-        }
-        val filteredOnline = ArrayList<Track>()
-        val seenOnlineIds = HashSet<String>()
-
-        for (online in onlineTracks) {
-            val platform = MusicPlatform.normalizeCode(online.platformCode, online.extraJson)
-            val matchedByMarker = if (platform != null && online.sourceTrackId.isNotBlank()) {
-                localMarkers[platform to online.sourceTrackId]
-            } else null
-            val matchedByMeta = localTitleArtist[normalizeSearchKey(online.title) to normalizeSearchKey(online.artist)]
-            val matchedLocalId = matchedByMarker ?: matchedByMeta
-
-            if (matchedLocalId != null) {
-                downloadedIds.add(matchedLocalId)
-                // Keep a single merged entry preferring the local downloaded track.
-                if (matchedLocalId !in uniqueLocal) {
-                    allLocalTracks.firstOrNull { it.id == matchedLocalId }?.let { localTrack ->
-                        uniqueLocal[localTrack.id] = localTrack
-                    }
-                }
-            } else if (seenOnlineIds.add(online.id)) {
-                filteredOnline.add(online)
-            }
-        }
-        return (uniqueLocal.values.toList() + filteredOnline) to downloadedIds
+    private fun rebindCurrentSearchResults() {
+        val query = lastSearchQuery
+        if (!isShowingResults || query.isEmpty()) return
+        val freshLocalMatches = computeLocalMatches(query)
+        val (merged, downloadedIds) = LocalOnlineLinkMatcher.mergeSearchResults(
+            localMatches = freshLocalMatches,
+            allLocalTracks = locator.repository.localTracks.value,
+            onlineTracks = lastOnlineTracks
+        )
+        adapter.setDownloadedTrackIds(downloadedIds)
+        adapter.submitList(merged)
+        updateEmptyResultState(query, merged, isSearchingOnline = false)
     }
-
-    private fun normalizeSearchKey(value: String): String =
-        value.trim().lowercase().replace(Regex("\\s+"), " ")
 
     private fun setupPlatformFilterButton() {
         binding.btnFilter.visibility = View.VISIBLE

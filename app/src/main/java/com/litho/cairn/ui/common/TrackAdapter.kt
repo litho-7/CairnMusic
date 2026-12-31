@@ -10,6 +10,7 @@ import androidx.recyclerview.widget.RecyclerView
 import com.litho.cairn.R
 import com.litho.cairn.theme.CairnTheme
 import com.litho.cairn.artwork.ArtworkLoader
+import com.litho.cairn.data.local.resolvedOnlinePlatformCode
 import com.litho.cairn.data.model.MusicPlatform
 import com.litho.cairn.data.model.Track
 import com.litho.cairn.databinding.ItemTrackBinding
@@ -131,14 +132,21 @@ class TrackAdapter(
                 binding.trackDuration.text = formatDurationMs(track.durationMs)
                 binding.btnTrackCancelResolve.visibility = View.GONE
                 binding.btnTrackMore.visibility = View.VISIBLE
+                val isDownloaded = track.id in downloadedTrackIds
                 if (track.isOnline) {
-                    binding.trackBadge.visibility = View.VISIBLE
-                    binding.trackBadge.text = MusicPlatform.shortBadge(
+                    val shortPlatform = MusicPlatform.shortBadge(
                         MusicPlatform.normalizeCode(track.platformCode, track.extraJson)
                     )
-                } else if (track.id in downloadedTrackIds) {
                     binding.trackBadge.visibility = View.VISIBLE
-                    binding.trackBadge.text = "已下载"
+                    binding.trackBadge.text = if (isDownloaded) "已下载 · $shortPlatform" else shortPlatform
+                } else if (isDownloaded) {
+                    val pairedPlatform = track.resolvedOnlinePlatformCode()?.let(MusicPlatform::shortBadge)
+                    binding.trackBadge.visibility = View.VISIBLE
+                    binding.trackBadge.text = if (!pairedPlatform.isNullOrBlank()) {
+                        "已下载 · $pairedPlatform"
+                    } else {
+                        "已下载"
+                    }
                 } else {
                     binding.trackBadge.visibility = View.GONE
                 }
