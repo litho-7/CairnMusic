@@ -63,6 +63,26 @@ val cairnVersion = CairnVersionSpec(
     prereleaseNumber = versionProps.getProperty("prereleaseNumber")?.trim()?.toIntOrNull() ?: 0
 )
 
+val localProps = Properties().apply {
+    val localPropsFile = rootProject.layout.projectDirectory.file("local.properties").asFile
+    if (localPropsFile.exists()) {
+        localPropsFile.inputStream().use { load(it) }
+    }
+}
+
+fun signingProp(envKey: String, propKey: String): String? =
+    providers.environmentVariable(envKey).orNull?.trim()?.takeIf { it.isNotEmpty() }
+        ?: localProps.getProperty(propKey)?.trim()?.takeIf { it.isNotEmpty() }
+
+val releaseStoreFile = signingProp("CAIRN_STORE_FILE", "cairn.signing.storeFile")
+val releaseStorePassword = signingProp("CAIRN_STORE_PASSWORD", "cairn.signing.storePassword")
+val releaseKeyAlias = signingProp("CAIRN_KEY_ALIAS", "cairn.signing.keyAlias")
+val releaseKeyPassword = signingProp("CAIRN_KEY_PASSWORD", "cairn.signing.keyPassword")
+val hasReleaseSigning = releaseStoreFile != null &&
+    releaseStorePassword != null &&
+    releaseKeyAlias != null &&
+    releaseKeyPassword != null
+
 android {
     namespace = "com.litho.cairn"
     compileSdk {
@@ -115,10 +135,24 @@ android {
         buildConfig = true
     }
 
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = file(releaseStoreFile!!)
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
