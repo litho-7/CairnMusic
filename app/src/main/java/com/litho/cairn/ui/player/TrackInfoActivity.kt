@@ -311,7 +311,8 @@ class TrackInfoActivity : AppCompatActivity() {
                         OnlineSourceEngine.QUALITY_HIGH,
                         OnlineSourceEngine.QUALITY_SUPER
                     )
-                    val curIdx = allQualities.indexOf(marker.quality)
+                    val normalizedMarkerQuality = TrackInfoDialog.normalizeQualityCode(marker.quality)
+                    val curIdx = allQualities.indexOf(normalizedMarkerQuality)
                     if (curIdx < allQualities.lastIndex) {
                         addActionRow(
                             binding.containerFileRows,

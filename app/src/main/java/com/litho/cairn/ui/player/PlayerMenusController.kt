@@ -23,6 +23,7 @@ import com.litho.cairn.ui.common.CairnFeedback
 import com.litho.cairn.ui.common.CairnMotion
 import com.litho.cairn.ui.common.SleepTimerDialog
 import com.litho.cairn.ui.common.TrackActionsHelper
+import com.litho.cairn.ui.settings.AudioEffectsActivity
 import com.litho.cairn.ui.settings.PersonalizeSettingsActivity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -113,7 +114,7 @@ internal class PlayerMenusController(
 
     private fun showUpgradeDownloadQualityDialog(onlineTrack: Track, matchedLocal: Track) {
         val currentMarker = CairnOnlineMarker.parseExtraJson(matchedLocal.extraJson)
-        val currentQuality = currentMarker?.quality.orEmpty()
+        val currentQuality = TrackInfoDialog.normalizeQualityCode(currentMarker?.quality)
         val allQualities = listOf(
             OnlineSourceEngine.QUALITY_LOW,
             OnlineSourceEngine.QUALITY_STANDARD,
@@ -172,40 +173,22 @@ internal class PlayerMenusController(
 
     fun showQualitySwitchDialog() {
         val track = locator.playbackController.state.value.displayTrack
-        if (track != null && track.isPairedOnlineLocal() && locator.flavorCapabilities.isOnlineEnabled) {
-            val onlineIdentity = track.toOnlineTrackIdentity()
-            if (onlineIdentity != null) {
-                val localQuality = track.pairedOnlineMarker()?.quality.orEmpty().ifBlank { "standard" }
-                TrackActionsHelper.createDropdownMenu(
-                    context = context,
-                    anchor = binding.textQualitySwitch,
-                    dropDownGravity = android.view.Gravity.CENTER_HORIZONTAL
-                ).apply {
-                    addItem(
-                        title = "重新下载（${TrackInfoDialog.qualityDisplayName(localQuality)}）",
-                        iconRes = R.drawable.ic_download
-                    ) {
-                        showUpgradeDownloadQualityDialog(onlineIdentity, track)
-                    }
-                    addItem(
-                        title = "在线试听音质",
-                        iconRes = R.drawable.ic_music_note
-                    ) {
-                        showStreamOnlineQualityPicker(track.id, onlineIdentity)
-                    }
-                    show()
-                }
-                return
-            }
-        }
-
         val qualities = listOf(
             OnlineSourceEngine.QUALITY_LOW,
             OnlineSourceEngine.QUALITY_STANDARD,
             OnlineSourceEngine.QUALITY_HIGH,
             OnlineSourceEngine.QUALITY_SUPER
         )
-        val current = locator.flavorCapabilities.onlineSourceEngine.getPreferredQuality()
+        val isPairedLocal = track != null && track.isPairedOnlineLocal() && locator.flavorCapabilities.isOnlineEnabled
+        val onlineIdentity = if (isPairedLocal) track.toOnlineTrackIdentity() else null
+        val current = if (isPairedLocal) {
+            track.pairedOnlineMarker()?.quality
+                ?.takeIf { it.isNotBlank() }
+                ?.let(TrackInfoDialog::normalizeQualityCode)
+                ?: locator.flavorCapabilities.onlineSourceEngine.getPreferredQuality()
+        } else {
+            locator.flavorCapabilities.onlineSourceEngine.getPreferredQuality()
+        }
 
         TrackActionsHelper.createDropdownMenu(
             context = context,
@@ -217,47 +200,30 @@ internal class PlayerMenusController(
                     title = TrackInfoDialog.qualityDisplayName(q),
                     checked = q == current
                 ) {
-                    locator.playbackController.switchOnlineQuality(q) { switched ->
-                        audioBadgeController.clearForQualitySwitch()
-                        val currentState = locator.playbackController.state.value
-                        onUpdateQualityIndicator(currentState.currentTrack)
-                        audioBadgeController.updateCoverAudioBadge(currentState)
-                        if (switched) {
+                    if (isPairedLocal && onlineIdentity != null) {
+                        if (q == current) return@addItem
+                        locator.playbackController.streamPairedTrackOnline(track.id, onlineIdentity, q) {
+                            audioBadgeController.clearForQualitySwitch()
+                            val currentState = locator.playbackController.state.value
+                            onUpdateQualityIndicator(currentState.currentTrack)
+                            audioBadgeController.updateCoverAudioBadge(currentState)
                             CairnFeedback.show(context, "已切换为${TrackInfoDialog.qualityDisplayName(q)}")
+                        }
+                    } else {
+                        locator.playbackController.switchOnlineQuality(q) { switched ->
+                            audioBadgeController.clearForQualitySwitch()
+                            val currentState = locator.playbackController.state.value
+                            onUpdateQualityIndicator(currentState.currentTrack)
+                            audioBadgeController.updateCoverAudioBadge(currentState)
+                            if (switched) {
+                                CairnFeedback.show(context, "已切换为${TrackInfoDialog.qualityDisplayName(q)}")
+                            }
                         }
                     }
                 }
             }
             show()
         }
-    }
-
-    private fun showStreamOnlineQualityPicker(localTrackId: String, onlineIdentity: Track) {
-        val qualities = listOf(
-            OnlineSourceEngine.QUALITY_LOW,
-            OnlineSourceEngine.QUALITY_STANDARD,
-            OnlineSourceEngine.QUALITY_HIGH,
-            OnlineSourceEngine.QUALITY_SUPER
-        )
-        val labels = qualities.map { TrackInfoDialog.qualityDisplayName(it) }.toTypedArray()
-        val current = locator.flavorCapabilities.onlineSourceEngine.getPreferredQuality()
-        val checkedIndex = qualities.indexOf(current).takeIf { it >= 0 } ?: 1
-
-        CairnAlertDialogBuilder(context)
-            .setTitle("选择在线试听音质")
-            .setSingleChoiceItems(labels, checkedIndex) { dialog, which ->
-                val chosen = qualities[which]
-                dialog.dismiss()
-                locator.playbackController.streamPairedTrackOnline(localTrackId, onlineIdentity, chosen) {
-                    audioBadgeController.clearForQualitySwitch()
-                    val currentState = locator.playbackController.state.value
-                    onUpdateQualityIndicator(currentState.currentTrack)
-                    audioBadgeController.updateCoverAudioBadge(currentState)
-                    CairnFeedback.show(context, "已切换为在线${TrackInfoDialog.qualityDisplayName(chosen)}试听")
-                }
-            }
-            .setNegativeButton(R.string.action_cancel, null)
-            .show()
     }
 
     fun showMainMoreMenu() {
@@ -306,6 +272,9 @@ internal class PlayerMenusController(
             ) {
                 SleepTimerDialog.show(context, locator.playbackController)
             }
+        }
+        menu.addItem(R.string.audio_effects_title, iconRes = R.drawable.ic_equalizer) {
+            CairnMotion.startSlidePage(context, AudioEffectsActivity.createIntent(context))
         }
         menu.addItem(R.string.me_settings, iconRes = R.drawable.ic_settings) {
             CairnMotion.startSlidePage(

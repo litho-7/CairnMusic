@@ -604,12 +604,13 @@ class CustomMetadataProvider(
                     (0 until qArr.size).mapNotNull { idx -> qArr.str(idx)?.trim()?.takeIf { it.isNotEmpty() } }
                 }.orEmpty().ifEmpty { listOf("128k", "320k", "flac") }
                 val originCoverType = item.long("originCoverType")?.toInt()
+                val hasOriginRef = item.obj("originSongSimpleData") != null
                 val isOriginal: Boolean? = when {
                     item.bool("isOriginal") != null -> item.bool("isOriginal")
                     item.bool("original") != null -> item.bool("original")
                     item.bool("isCover") == true -> false
                     originCoverType == 1 -> true
-                    originCoverType == 2 -> false
+                    originCoverType == 2 || hasOriginRef -> false
                     else -> null
                 }
 

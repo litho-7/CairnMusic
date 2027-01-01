@@ -8,12 +8,12 @@ import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.TextView
 import com.litho.cairn.R
+import com.litho.cairn.data.local.CairnOnlineMarker
 import com.litho.cairn.data.local.isPairedOnlineLocal
 import com.litho.cairn.data.local.resolvedOnlinePlatformCode
 import com.litho.cairn.data.model.MusicPlatform
 import com.litho.cairn.data.model.Track
 import com.litho.cairn.theme.CairnTheme
-import java.util.Locale
 
 enum class TrackTagKind {
     DOWNLOADED,
@@ -52,53 +52,13 @@ data class SearchTrackDisplayTags(
 
 /**
  * Unified tag resolution logic for track list surfaces (search results, playlists, charts).
- * Encapsulates downloaded state, source platform labels, and original-version detection so
- * tag conventions remain consistent across the app and easy to refine later.
+ * Original-version (`原唱`) badges are strictly driven by explicit metadata service flags
+ * (`isOriginal` / `original` / `originCoverType` / `isCover`) rather than hardcoded heuristics.
  */
 object TrackTagResolver {
 
-    private val EXPLICIT_IS_ORIGINAL_TRUE = Regex(""""(?:isOriginal|original)"\s*:\s*true\b""", RegexOption.IGNORE_CASE)
-    private val EXPLICIT_IS_ORIGINAL_FALSE = Regex(""""(?:isOriginal|original)"\s*:\s*false\b""", RegexOption.IGNORE_CASE)
-    private val EXPLICIT_IS_COVER_TRUE = Regex(""""isCover"\s*:\s*true\b""", RegexOption.IGNORE_CASE)
-    private val EXPLICIT_ORIGIN_COVER_TYPE = Regex(""""originCoverType"\s*:\s*(\d+)""", RegexOption.IGNORE_CASE)
-
-    private val ASCII_NON_ORIGINAL_PATTERNS = listOf(
-        "live", "cover", "dj", "remix", "instrumental", "karaoke",
-        "sped up", "slowed", "mashup", "bootleg", "demo", "acoustic"
-    ).map { kw -> Regex("""(?<![a-z])${Regex.escape(kw)}(?![a-z])""") }
-
-    private val CJK_NON_ORIGINAL_KEYWORDS = listOf(
-        "现场", "演唱会", "翻唱", "伴奏", "纯音乐", "卡拉ok", "消音",
-        "钢琴版", "吉他版", "吉他弹唱", "男声版", "女声版", "男生版", "女生版",
-        "烟嗓", "加速", "降调", "升调", "慢放", "0.8x", "1.2x",
-        "戏腔", "改编", "铃声", "片段", "试听", "二胡", "古筝", "唢呐", "笛子"
-    )
-
-    private val EXPLICIT_ORIGINAL_TITLE_MARKER = Regex("""[\(（\[【]原唱[\)）\]】]""")
-
-    fun parseExplicitOriginalFlag(extraJson: String?): Boolean? {
-        if (extraJson.isNullOrBlank()) return null
-        if (EXPLICIT_IS_ORIGINAL_TRUE.containsMatchIn(extraJson)) return true
-        if (EXPLICIT_IS_ORIGINAL_FALSE.containsMatchIn(extraJson)) return false
-        if (EXPLICIT_IS_COVER_TRUE.containsMatchIn(extraJson)) return false
-        val originType = EXPLICIT_ORIGIN_COVER_TYPE.find(extraJson)?.groupValues?.getOrNull(1)?.toIntOrNull()
-        return when (originType) {
-            1 -> true
-            2 -> false
-            else -> null
-        }
-    }
-
-    fun looksLikeNonOriginalVersion(title: String, album: String): Boolean {
-        val combined = "$title $album".lowercase(Locale.ROOT)
-        for (keyword in CJK_NON_ORIGINAL_KEYWORDS) {
-            if (combined.contains(keyword)) return true
-        }
-        for (pattern in ASCII_NON_ORIGINAL_PATTERNS) {
-            if (pattern.containsMatchIn(combined)) return true
-        }
-        return false
-    }
+    fun parseExplicitOriginalFlag(extraJson: String?): Boolean? =
+        CairnOnlineMarker.parseOriginalFlagFromExtraJson(extraJson)
 
     fun resolveBatchTags(
         tracks: List<Track>,
@@ -108,7 +68,6 @@ object TrackTagResolver {
     ): Map<String, SearchTrackDisplayTags> {
         if (tracks.isEmpty()) return emptyMap()
         val result = LinkedHashMap<String, SearchTrackDisplayTags>(tracks.size * 2)
-        val claimedOriginalKeys = HashSet<Pair<String, String>>()
 
         for (track in tracks) {
             val isPairedLocal = track.isPairedOnlineLocal()
@@ -123,22 +82,7 @@ object TrackTagResolver {
             }
 
             val explicitOriginal = explicitOriginalOverrides[track.id] ?: parseExplicitOriginalFlag(track.extraJson)
-            val isOriginal = when {
-                explicitOriginal != null -> explicitOriginal
-                EXPLICIT_ORIGINAL_TITLE_MARKER.containsMatchIn(track.title) -> true
-                !isOnlineIdentity -> false
-                looksLikeNonOriginalVersion(track.title, track.album) -> false
-                track.artist.isBlank() || track.artist == "未知艺术家" -> false
-                else -> {
-                    val normTitle = normalizeTitleKey(track.title)
-                    val groupPlatform = platformCode.orEmpty()
-                    if (normTitle.isNotEmpty()) {
-                        claimedOriginalKeys.add(groupPlatform to normTitle)
-                    } else {
-                        false
-                    }
-                }
-            }
+            val isOriginal = isOnlineIdentity && explicitOriginal == true
 
             result[track.id] = SearchTrackDisplayTags(
                 isDownloaded = isDownloaded,
@@ -158,11 +102,6 @@ object TrackTagResolver {
             artist
         }
     }
-
-    private fun normalizeTitleKey(title: String): String =
-        title.trim()
-            .lowercase(Locale.ROOT)
-            .replace(Regex("""[\s\-_·•()（）\[\]【】《》'"`.,!?！？]+"""), "")
 }
 
 /**

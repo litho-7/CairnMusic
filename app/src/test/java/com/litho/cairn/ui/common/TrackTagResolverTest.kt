@@ -46,7 +46,7 @@ class TrackTagResolverTest {
     )
 
     @Test
-    fun parsesExplicitOriginalFlagsFromExtraJson() {
+    fun parsesExplicitOriginalFlagsFromMetadataJson() {
         assertEquals(true, TrackTagResolver.parseExplicitOriginalFlag("""{"isOriginal":true}"""))
         assertEquals(false, TrackTagResolver.parseExplicitOriginalFlag("""{"isOriginal":false}"""))
         assertEquals(true, TrackTagResolver.parseExplicitOriginalFlag("""{"originCoverType":1}"""))
@@ -57,41 +57,42 @@ class TrackTagResolverTest {
     }
 
     @Test
-    fun detectsNonOriginalDerivativeVersionsAccurately() {
-        assertTrue(TrackTagResolver.looksLikeNonOriginalVersion("晴天 (Live)", "演唱会"))
-        assertTrue(TrackTagResolver.looksLikeNonOriginalVersion("晴天 (女生翻唱版)", "翻唱合集"))
-        assertTrue(TrackTagResolver.looksLikeNonOriginalVersion("晴天 (DJ版)", "热歌DJ"))
-        assertTrue(TrackTagResolver.looksLikeNonOriginalVersion("晴天 (伴奏)", "叶惠美"))
-        assertTrue(TrackTagResolver.looksLikeNonOriginalVersion("Sunny Day (Acoustic)", "Sessions"))
-        assertFalse(TrackTagResolver.looksLikeNonOriginalVersion("晴天", "叶惠美"))
-        // Should not false-positive on words containing "live" as substring (e.g. "Alive", "Deliver")
-        assertFalse(TrackTagResolver.looksLikeNonOriginalVersion("Stay Alive", "Deliverance"))
-    }
-
-    @Test
-    fun resolvesOrderedSearchTagsForDownloadedOnlineOriginalCoverAndPureLocalTracks() {
-        val wyOriginalOnline = onlineTrack("wy", "186016", "晴天", "周杰伦")
+    fun resolvesOriginalBadgeStrictlyFromMetadataServiceFlags() {
+        val wyOriginalOnline = onlineTrack(
+            platform = "wy",
+            sourceId = "186016",
+            title = "晴天",
+            artist = "周杰伦",
+            extraJson = """{"source":"wy","isOriginal":true}"""
+        )
         val downloadedLinked = localTrack(
             id = "local:10",
             title = "晴天",
             artist = "周杰伦",
             album = "叶惠美",
-            extraJson = CairnOnlineMarker.fromTrack(wyOriginalOnline, quality = "super", manualLink = true).toExtraJsonWrapper()
+            extraJson = CairnOnlineMarker.fromTrack(wyOriginalOnline, quality = "super", manualLink = true)
+                .toExtraJsonWrapper()
         )
-        val wyCoverDuplicate = onlineTrack("wy", "999999", "晴天", "翻唱达人", album = "翻唱精选")
-        val wyLive = onlineTrack("wy", "186017", "晴天 (Live)", "周杰伦", album = "地表最强演唱会")
+        val wyNoMetadataFlag = onlineTrack("wy", "186099", "晴天", "周杰伦", extraJson = """{"source":"wy"}""")
+        val wyCoverFlag = onlineTrack(
+            platform = "wy",
+            sourceId = "999999",
+            title = "晴天",
+            artist = "翻唱达人",
+            extraJson = """{"source":"wy","originCoverType":2}"""
+        )
         val txOriginal = onlineTrack("tx", "0039Mn", "晴天", "周杰伦", extraJson = """{"isOriginal":true}""")
         val txExplicitCover = onlineTrack("tx", "004444", "晴天", "某歌手", extraJson = """{"isOriginal":false}""")
         val pureLocal = localTrack("local:20", "自制录音", "我")
 
-        val tracks = listOf(downloadedLinked, wyCoverDuplicate, wyLive, txOriginal, txExplicitCover, pureLocal)
+        val tracks = listOf(downloadedLinked, wyNoMetadataFlag, wyCoverFlag, txOriginal, txExplicitCover, pureLocal)
         val resolved = TrackTagResolver.resolveBatchTags(
             tracks = tracks,
             downloadedTrackIds = setOf(downloadedLinked.id),
             onlineEnabled = true
         )
 
-        // 1. Downloaded/linked online track: [✓已下载] -> [网易云] -> [原唱]
+        // 1. Downloaded/linked online track preserves metadata-sourced isOriginal=true: [✓已下载] -> [网易云] -> [原唱]
         val linkedTags = resolved[downloadedLinked.id]!!
         assertTrue(linkedTags.isDownloaded)
         assertEquals("网易云", linkedTags.sourceLabel)
@@ -101,16 +102,15 @@ class TrackTagResolverTest {
             linkedTags.toOrderedTags().map { it.kind }
         )
 
-        // 2. Second same-title entry on same platform (wy): NOT marked original
-        val dupTags = resolved[wyCoverDuplicate.id]!!
-        assertFalse(dupTags.isDownloaded)
-        assertEquals("网易云", dupTags.sourceLabel)
-        assertFalse(dupTags.isOriginal)
+        // 2. Online track with no metadata original flag: NEVER fabricates 原唱 via Kotlin heuristics
+        val noFlagTags = resolved[wyNoMetadataFlag.id]!!
+        assertEquals("网易云", noFlagTags.sourceLabel)
+        assertFalse(noFlagTags.isOriginal)
 
-        // 3. Live version: NOT marked original
-        assertFalse(resolved[wyLive.id]!!.isOriginal)
+        // 3. Cover flagged via originCoverType=2: NOT marked original
+        assertFalse(resolved[wyCoverFlag.id]!!.isOriginal)
 
-        // 4. QQ Music explicit original: [QQ音乐] -> [原唱]
+        // 4. QQ Music explicit original from metadata service: [QQ音乐] -> [原唱]
         val txOrigTags = resolved[txOriginal.id]!!
         assertFalse(txOrigTags.isDownloaded)
         assertEquals("QQ音乐", txOrigTags.sourceLabel)
@@ -134,6 +134,29 @@ class TrackTagResolverTest {
         assertFalse(storeTags[downloadedLinked.id]!!.isDownloaded)
         assertEquals("本地", storeTags[downloadedLinked.id]!!.sourceLabel)
         assertFalse(storeTags[downloadedLinked.id]!!.isOriginal)
+    }
+
+    @Test
+    fun appliesExplicitOriginalOverridesFromLiveMetadataSearch() {
+        val legacyLinked = localTrack(
+            id = "local:30",
+            title = "稻香",
+            artist = "周杰伦",
+            extraJson = CairnOnlineMarker(
+                platform = "wy",
+                sourceId = "186001",
+                trackId = "plugin:wy:186001",
+                quality = "super",
+                manualLink = false
+            ).toExtraJsonWrapper()
+        )
+        val resolved = TrackTagResolver.resolveBatchTags(
+            tracks = listOf(legacyLinked),
+            downloadedTrackIds = setOf(legacyLinked.id),
+            onlineEnabled = true,
+            explicitOriginalOverrides = mapOf(legacyLinked.id to true)
+        )
+        assertTrue(resolved[legacyLinked.id]!!.isOriginal)
     }
 
     @Test

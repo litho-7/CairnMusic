@@ -25,14 +25,15 @@ data class CairnOnlineMarker(
     val artist: String = "",
     val album: String = "",
     val manualLink: Boolean = false,
-    val artworkUri: String = ""
+    val artworkUri: String = "",
+    val isOriginal: Boolean? = null
 ) {
     fun toCommentString(): String = "$MARKER_PREFIX${toCoreJson()}"
 
     fun toExtraJsonWrapper(): String = "{\"cairnOnline\":${toCoreJson()}}"
 
     private fun toCoreJson(): String {
-        val parts = ArrayList<String>(10)
+        val parts = ArrayList<String>(11)
         parts.add("\"v\":1")
         parts.add("\"source\":\"online\"")
         parts.add("\"platform\":\"${escapeJson(platform)}\"")
@@ -44,11 +45,30 @@ data class CairnOnlineMarker(
         if (album.isNotEmpty()) parts.add("\"album\":\"${escapeJson(album)}\"")
         if (manualLink) parts.add("\"manualLink\":true")
         if (artworkUri.isNotEmpty()) parts.add("\"artworkUri\":\"${escapeJson(artworkUri)}\"")
+        if (isOriginal != null) parts.add("\"isOriginal\":$isOriginal")
         return "{${parts.joinToString(",")}}"
     }
 
     companion object {
         const val MARKER_PREFIX = "CAIRN_META:"
+
+        private val EXPLICIT_IS_ORIGINAL_TRUE = Regex(""""(?:isOriginal|original)"\s*:\s*true\b""", RegexOption.IGNORE_CASE)
+        private val EXPLICIT_IS_ORIGINAL_FALSE = Regex(""""(?:isOriginal|original)"\s*:\s*false\b""", RegexOption.IGNORE_CASE)
+        private val EXPLICIT_IS_COVER_TRUE = Regex(""""isCover"\s*:\s*true\b""", RegexOption.IGNORE_CASE)
+        private val EXPLICIT_ORIGIN_COVER_TYPE = Regex(""""originCoverType"\s*:\s*(\d+)""", RegexOption.IGNORE_CASE)
+
+        fun parseOriginalFlagFromExtraJson(extraJson: String?): Boolean? {
+            if (extraJson.isNullOrBlank()) return null
+            if (EXPLICIT_IS_ORIGINAL_TRUE.containsMatchIn(extraJson)) return true
+            if (EXPLICIT_IS_ORIGINAL_FALSE.containsMatchIn(extraJson)) return false
+            if (EXPLICIT_IS_COVER_TRUE.containsMatchIn(extraJson)) return false
+            val originType = EXPLICIT_ORIGIN_COVER_TYPE.find(extraJson)?.groupValues?.getOrNull(1)?.toIntOrNull()
+            return when (originType) {
+                1 -> true
+                2 -> false
+                else -> null
+            }
+        }
 
         fun fromTrack(
             track: Track,
@@ -66,7 +86,8 @@ data class CairnOnlineMarker(
                 artist = track.artist,
                 album = track.album,
                 manualLink = manualLink,
-                artworkUri = track.artworkUri.orEmpty()
+                artworkUri = track.artworkUri.orEmpty(),
+                isOriginal = parseOriginalFlagFromExtraJson(track.extraJson)
             )
         }
 
@@ -150,6 +171,7 @@ data class CairnOnlineMarker(
             var album = ""
             var manualLink = false
             var artworkUri = ""
+            var isOriginal: Boolean? = null
 
             var i = 1
             val len = trimmed.length
@@ -191,8 +213,14 @@ data class CairnOnlineMarker(
                 } else {
                     val valStart = i
                     i = skipJsonValue(trimmed, i)
-                    if (key == "manualLink") {
-                        manualLink = trimmed.substring(valStart, i).trim().equals("true", ignoreCase = true)
+                    val rawVal = trimmed.substring(valStart, i).trim()
+                    when (key) {
+                        "manualLink" -> manualLink = rawVal.equals("true", ignoreCase = true)
+                        "isOriginal" -> isOriginal = when {
+                            rawVal.equals("true", ignoreCase = true) -> true
+                            rawVal.equals("false", ignoreCase = true) -> false
+                            else -> null
+                        }
                     }
                 }
             }
@@ -207,7 +235,8 @@ data class CairnOnlineMarker(
                 artist = artist,
                 album = album,
                 manualLink = manualLink,
-                artworkUri = artworkUri
+                artworkUri = artworkUri,
+                isOriginal = isOriginal
             )
         }
 

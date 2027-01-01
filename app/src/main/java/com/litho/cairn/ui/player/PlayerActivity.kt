@@ -35,6 +35,7 @@ import com.litho.cairn.player.PlaybackUiState
 import com.litho.cairn.player.PlayerPreferences
 import com.litho.cairn.player.SleepTimerState
 import com.litho.cairn.theme.CairnTheme
+import com.litho.cairn.theme.CairnTypography
 import com.litho.cairn.ui.common.CairnFeedback
 import com.litho.cairn.ui.common.CairnMotion
 import com.litho.cairn.ui.common.SleepTimerDialog
@@ -144,11 +145,18 @@ class PlayerActivity : AppCompatActivity() {
         lyricsController.onThemeChanged()
     }
 
+    private val typographyListener = CairnTypography.Listener {
+        if (!isDestroyed && !isFinishing && ::lyricsController.isInitialized) {
+            lyricsController.onTypographyChanged()
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableSeamlessEdgeToEdge()
         CairnMotion.configureNoSystemPlayerTransitions(this)
         CairnTheme.addListener(themeListener)
+        CairnTypography.addListener(typographyListener)
 
         val touchSlop = ViewConfiguration.get(this).scaledTouchSlop
         val originRect = IntentCompat.getParcelableExtra(intent, CairnMotion.EXTRA_ORIGIN_RECT, Rect::class.java)
@@ -156,6 +164,8 @@ class PlayerActivity : AppCompatActivity() {
 
         binding = ActivityPlayerBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        CairnTypography.markRole(binding.playerTitle, CairnTypography.Role.SERIF_DISPLAY)
+        CairnTypography.markRole(binding.miniHeaderTitle, CairnTypography.Role.SERIF_DISPLAY)
         binding.coverAudioBadge.setTag(R.id.cairn_theme_skip, true)
         binding.heroTransitionAudioBadge.setTag(R.id.cairn_theme_skip, true)
 
@@ -813,10 +823,6 @@ class PlayerActivity : AppCompatActivity() {
     private fun updateOnlineStyleChrome(track: Track?, state: PlaybackUiState) {
         val onlineEnabled = locator.flavorCapabilities.isOnlineEnabled
         val onlineStyle = track?.usesOnlinePlaybackStyle(onlineEnabled) == true
-        val isDownloadedOrLinked = track != null && onlineStyle && (
-            track.isPairedOnlineLocal() ||
-                (track.isOnline && locator.repository.findMatchedLocalTrack(track) != null)
-            )
         binding.playerOnlineBadge.visibility = if (onlineStyle) View.VISIBLE else View.GONE
         binding.playerOnlineBadge.text = getString(R.string.badge_online)
 
@@ -832,10 +838,7 @@ class PlayerActivity : AppCompatActivity() {
             } else {
                 "正在缓冲（加载后暂停）"
             }
-            onlineStyle && isDownloadedOrLinked ->
-                if (!platformName.isNullOrBlank()) "在线 · $platformName · 已下载" else "在线 · 已下载"
-            onlineStyle ->
-                "在线 · ${platformName ?: MusicPlatform.displayName(null)}"
+            onlineStyle -> platformName ?: MusicPlatform.displayName(null)
             else -> getString(R.string.player_now_playing)
         }
 
@@ -865,6 +868,7 @@ class PlayerActivity : AppCompatActivity() {
             } else {
                 track.pairedOnlineMarker()?.quality
                     ?.takeIf { it.isNotBlank() }
+                    ?.let(TrackInfoDialog::normalizeQualityCode)
                     ?: locator.flavorCapabilities.onlineSourceEngine.getPreferredQuality()
             }
             binding.textQualitySwitch.text = "${TrackInfoDialog.qualityDisplayName(quality)} ▾"
@@ -994,6 +998,7 @@ class PlayerActivity : AppCompatActivity() {
         CairnTheme.setPlayerForeground(this, false)
         CairnTheme.setCoverTransitionsDeferred(false)
         CairnTheme.removeListener(themeListener)
+        CairnTypography.removeListener(typographyListener)
         CairnMotion.isPlayerTransitionRunning = false
         CairnMotion.resetHostChrome()
         CairnMotion.revealHeroOrigin()
