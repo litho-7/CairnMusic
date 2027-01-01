@@ -358,7 +358,7 @@ class CairnPlaybackService : MediaSessionService() {
                 cancelPlaybackHealthCheck()
                 CairnLogger.e(
                     TAG,
-                    "ExoPlayer error code=${error.errorCode} track=${player.currentMediaItem?.mediaId}",
+                    "ExoPlayer error code=${error.errorCode} track=${player.currentMediaItem?.mediaId} uri=${player.currentMediaItem?.localConfiguration?.uri}",
                     error
                 )
                 val mediaItem = player.currentMediaItem ?: return

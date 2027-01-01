@@ -119,6 +119,10 @@ class PlaybackController(
     private var resolveJob: Job? = null
     private var pendingResolveTracks: List<Track> = emptyList()
     private var pendingResolveIndex: Int = -1
+    private var pendingSeekJob: Job? = null
+    private var pendingSeekPositionMs: Long? = null
+    private var pendingSeekTrackId: String? = null
+    private var lastDispatchedSeekElapsedMs: Long = 0L
     private var sleepTimerJob: Job? = null
     private var loadingLyricsTrackId: String? = null
     private var cachedQueueTimeline: Timeline? = null
@@ -142,6 +146,7 @@ class PlaybackController(
         override fun onEvents(player: Player, events: Player.Events) {
             syncStateFromPlayer(player)
             if (events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION)) {
+                cancelPendingSeek()
                 loadLyricsIfNeeded(_state.value.currentTrack)
             }
         }
@@ -587,10 +592,42 @@ class PlaybackController(
     fun seekTo(positionMs: Long) {
         withController { controller ->
             val clamped = positionMs.coerceAtLeast(0L)
-            resetMonotonicPosition(controller.currentMediaItem?.mediaId, controller.currentMediaItemIndex, clamped)
-            controller.seekTo(clamped)
+            val trackId = controller.currentMediaItem?.mediaId
+            resetMonotonicPosition(trackId, controller.currentMediaItemIndex, clamped)
             _state.update { it.copy(positionMs = clamped) }
+
+            val now = SystemClock.elapsedRealtime()
+            val elapsed = now - lastDispatchedSeekElapsedMs
+            if (pendingSeekJob?.isActive != true && elapsed >= SEEK_COALESCE_INTERVAL_MS) {
+                lastDispatchedSeekElapsedMs = now
+                controller.seekTo(clamped)
+                return@withController
+            }
+
+            pendingSeekPositionMs = clamped
+            pendingSeekTrackId = trackId
+            if (pendingSeekJob?.isActive == true) return@withController
+            val waitMs = (SEEK_COALESCE_INTERVAL_MS - elapsed).coerceIn(1L, SEEK_COALESCE_INTERVAL_MS)
+            pendingSeekJob = scope.launch {
+                delay(waitMs)
+                val targetPos = pendingSeekPositionMs ?: return@launch
+                val targetTrackId = pendingSeekTrackId
+                pendingSeekPositionMs = null
+                pendingSeekTrackId = null
+                pendingSeekJob = null
+                lastDispatchedSeekElapsedMs = SystemClock.elapsedRealtime()
+                val active = activeMainThreadPlayer() ?: return@launch
+                if (targetTrackId != null && active.currentMediaItem?.mediaId != targetTrackId) return@launch
+                active.seekTo(targetPos)
+            }
         }
+    }
+
+    private fun cancelPendingSeek() {
+        pendingSeekJob?.cancel()
+        pendingSeekJob = null
+        pendingSeekPositionMs = null
+        pendingSeekTrackId = null
     }
 
     fun cycleRepeatMode() {
@@ -1121,6 +1158,16 @@ class PlaybackController(
     }
 
     private fun extractReadablePlaybackError(error: PlaybackException): String {
+        if (error.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED ||
+            error.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED
+        ) {
+            val isLocal = _state.value.currentTrack?.isLocal == true
+            return if (isLocal) {
+                "本地音频解析异常（错误码 ${error.errorCode}），请尝试重新播放"
+            } else {
+                "音频流解析失败（错误码 ${error.errorCode}），请重试"
+            }
+        }
         var cursor: Throwable? = error.cause
         var ioMessage: String? = null
         while (cursor != null) {
@@ -1267,5 +1314,6 @@ class PlaybackController(
     companion object {
         private const val TAG = "CairnPlaybackCtrl"
         private const val SILENT_RECOVERY_WINDOW_MS = 2_000L
+        private const val SEEK_COALESCE_INTERVAL_MS = 100L
     }
 }
