@@ -11,4 +11,5 @@
 .cxx
 local.properties
 /app/full/
+/app/store/
 .tmp_notes/
