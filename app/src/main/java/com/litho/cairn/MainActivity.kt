@@ -53,10 +53,12 @@ class MainActivity : AppCompatActivity() {
     private lateinit var miniPlayerBinder: MiniPlayerBinder
     private var currentTabTag: String? = null
 
-    private val welcomeLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+    private val welcomeLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         ChangelogStore.markCurrentVersionSeen(this)
-        if (it.resultCode == RESULT_OK && !hasAudioPermission()) {
-            audioPermissionLauncher.launch(arrayOf(requiredAudioPermission()))
+        (supportFragmentManager.findFragmentByTag(TAG_LIBRARY) as? LibraryFragment)?.updatePermissionBanner()
+        val shouldScan = result.data?.getBooleanExtra(WelcomeActivity.RESULT_EXTRA_SHOULD_SCAN, false) == true
+        if (hasAudioPermission() && (result.resultCode == RESULT_OK || shouldScan)) {
+            triggerLocalScan(showToast = result.resultCode == RESULT_OK)
         }
     }
 
@@ -102,7 +104,7 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             if (!ChangelogStore.hasSeenVersion(this)) {
-                welcomeLauncher.launch(Intent(this, WelcomeActivity::class.java))
+                welcomeLauncher.launch(WelcomeActivity.createIntent(this))
             } else {
                 binding.root.post {
                     ChangelogDialog.showIfUpgraded(this)

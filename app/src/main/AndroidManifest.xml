@@ -34,7 +34,10 @@
             </intent-filter>
         </activity>
 
-        <activity android:name=".ui.home.WelcomeActivity" android:exported="false" />
+        <activity
+            android:name=".ui.home.WelcomeActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
 
         <activity
             android:name=".ui.player.PlayerActivity"

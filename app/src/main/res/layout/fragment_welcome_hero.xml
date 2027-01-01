@@ -1,0 +1,135 @@
+<?xml version="1.0" encoding="utf-8"?>
+<androidx.core.widget.NestedScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/scrollHero"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:clipToPadding="false"
+    android:fillViewport="true"
+    android:transitionGroup="true">
+
+    <androidx.constraintlayout.widget.ConstraintLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content">
+
+        <com.litho.cairn.ui.welcome.CairnWelcomeArtworkView
+            android:id="@+id/welcomeArtwork"
+            android:layout_width="0dp"
+            android:layout_height="0dp"
+            app:layout_constraintBottom_toTopOf="@id/mastheadContainer"
+            app:layout_constraintEnd_toEndOf="parent"
+            app:layout_constraintHeight_min="224dp"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintTop_toTopOf="parent"
+            app:layout_constraintWidth_max="520dp" />
+
+        <LinearLayout
+            android:id="@+id/mastheadContainer"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:paddingStart="16dp"
+            android:paddingTop="8dp"
+            android:paddingEnd="16dp"
+            android:paddingBottom="32dp"
+            app:layout_constraintBottom_toBottomOf="parent"
+            app:layout_constraintEnd_toEndOf="parent"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintTop_toBottomOf="@id/welcomeArtwork"
+            app:layout_constraintWidth_max="520dp">
+
+            <LinearLayout
+                android:id="@+id/rowHeroKicker"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:baselineAligned="true"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/tvHeroWelcome"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:importantForAccessibility="no"
+                    android:letterSpacing="0.06"
+                    android:maxLines="1"
+                    android:text="@string/welcome_hero_greeting"
+                    android:textAppearance="?attr/textAppearanceSubtitle1"
+                    android:textColor="@color/cairn_text_secondary" />
+
+                <TextView
+                    android:id="@+id/tvHeroIssue"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="12dp"
+                    android:fontFeatureSettings="tnum"
+                    android:letterSpacing="0.14"
+                    android:maxLines="1"
+                    android:text="@string/welcome_hero_issue"
+                    android:textAppearance="?attr/textAppearanceCaption"
+                    android:textColor="@color/cairn_secondary_text" />
+            </LinearLayout>
+
+            <com.litho.cairn.ui.common.CairnBlockRevealTextView
+                android:id="@+id/tvHeroTitle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:contentDescription="@string/welcome_title"
+                android:ellipsize="end"
+                android:letterSpacing="-0.02"
+                android:maxLines="1"
+                android:text="@string/welcome_hero_brand"
+                android:textAppearance="?attr/textAppearanceHeadline3"
+                android:textColor="@color/cairn_text_primary"
+                app:autoSizeMaxTextSize="48sp"
+                app:autoSizeMinTextSize="24sp"
+                app:autoSizeStepGranularity="2sp"
+                app:autoSizeTextType="uniform" />
+
+            <View
+                android:id="@+id/heroRuleThick"
+                android:layout_width="match_parent"
+                android:layout_height="2dp"
+                android:layout_marginTop="16dp"
+                android:background="@color/cairn_primary" />
+
+            <View
+                android:id="@+id/heroRuleThin"
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:layout_marginTop="4dp"
+                android:background="@color/cairn_primary" />
+
+            <LinearLayout
+                android:id="@+id/rowHeroColophon"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:baselineAligned="true"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/tvHeroEdition"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:letterSpacing="0.08"
+                    android:maxLines="1"
+                    android:textAppearance="?attr/textAppearanceCaption"
+                    android:textColor="@color/cairn_text_secondary" />
+
+                <TextView
+                    android:id="@+id/tvHeroVersion"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="12dp"
+                    android:fontFeatureSettings="tnum"
+                    android:letterSpacing="0.08"
+                    android:maxLines="1"
+                    android:textAppearance="?attr/textAppearanceCaption"
+                    android:textColor="@color/cairn_text_secondary" />
+            </LinearLayout>
+        </LinearLayout>
+    </androidx.constraintlayout.widget.ConstraintLayout>
+</androidx.core.widget.NestedScrollView>

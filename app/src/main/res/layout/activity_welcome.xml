@@ -1,83 +1,141 @@
 <?xml version="1.0" encoding="utf-8"?>
-<androidx.core.widget.NestedScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/rootWelcome"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:fillViewport="true">
+    android:background="@color/cairn_background"
+    android:orientation="vertical">
+
+    <LinearLayout
+        android:id="@+id/topBar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:minHeight="56dp"
+        android:orientation="horizontal"
+        android:paddingStart="16dp"
+        android:paddingTop="4dp"
+        android:paddingEnd="8dp"
+        android:paddingBottom="4dp">
+
+        <TextView
+            android:id="@+id/tvStepIndicator"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:fontFeatureSettings="tnum"
+            android:letterSpacing="0.08"
+            android:textAppearance="?attr/textAppearanceCaption"
+            android:textColor="@color/cairn_text_secondary" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnSkipAll"
+            style="@style/Widget.MaterialComponents.Button.TextButton"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:contentDescription="@string/welcome_skip_all"
+            android:minWidth="48dp"
+            android:minHeight="48dp"
+            android:paddingStart="12dp"
+            android:paddingEnd="12dp"
+            android:text="@string/welcome_skip_all"
+            android:textColor="@color/cairn_text_secondary" />
+    </LinearLayout>
+
+    <com.google.android.material.progressindicator.LinearProgressIndicator
+        android:id="@+id/stepProgress"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:max="100"
+        android:progress="20"
+        app:indicatorColor="@color/cairn_primary"
+        app:trackColor="@color/cairn_divider"
+        app:trackCornerRadius="0dp"
+        app:trackThickness="4dp" />
+
+    <androidx.coordinatorlayout.widget.CoordinatorLayout
+        android:id="@+id/snackbarHost"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1">
+
+        <androidx.fragment.app.FragmentContainerView
+            android:id="@+id/stepContainer"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent" />
+    </androidx.coordinatorlayout.widget.CoordinatorLayout>
+
+    <View
+        android:id="@+id/bottomBarDivider"
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:background="@color/cairn_divider" />
 
     <androidx.constraintlayout.widget.ConstraintLayout
+        android:id="@+id/bottomActionBar"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content">
+        android:layout_height="wrap_content"
+        android:paddingStart="16dp"
+        android:paddingTop="12dp"
+        android:paddingEnd="16dp"
+        android:paddingBottom="12dp">
 
         <LinearLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:orientation="vertical"
-            android:paddingVertical="32dp"
-            app:layout_constraintWidth_max="520dp"
-            app:layout_constraintStart_toStartOf="parent"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            app:layout_constraintBottom_toBottomOf="parent"
             app:layout_constraintEnd_toEndOf="parent"
+            app:layout_constraintStart_toStartOf="parent"
             app:layout_constraintTop_toTopOf="parent"
-            app:layout_constraintBottom_toBottomOf="parent">
+            app:layout_constraintWidth_max="520dp">
 
-            <TextView
-                android:id="@+id/welcomeTitle"
-                android:layout_width="match_parent"
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnBack"
+                style="@style/Widget.MaterialComponents.Button.TextButton"
+                android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginHorizontal="16dp"
-                android:text="@string/welcome_title"
-                android:textAppearance="?attr/textAppearanceHeadline4"
-                android:textColor="@color/cairn_text_primary" />
+                android:contentDescription="@string/welcome_step_back"
+                android:minWidth="48dp"
+                android:minHeight="48dp"
+                android:paddingStart="12dp"
+                android:paddingEnd="12dp"
+                android:text="@string/welcome_step_back"
+                android:textColor="@color/cairn_text_secondary"
+                android:visibility="gone" />
 
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginHorizontal="16dp"
-                android:layout_marginVertical="16dp"
-                android:text="@string/welcome_intro"
-                android:textAppearance="?attr/textAppearanceBody1"
-                android:textColor="@color/cairn_text_secondary" />
-
-            <View
-                android:layout_width="match_parent"
+            <Space
+                android:id="@+id/bottomSpacer"
+                android:layout_width="0dp"
                 android:layout_height="1dp"
-                android:layout_marginHorizontal="16dp"
-                android:background="@color/cairn_divider" />
-
-            <LinearLayout
-                android:id="@+id/preferences"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="vertical"
-                android:paddingVertical="8dp" />
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginHorizontal="16dp"
-                android:layout_marginBottom="16dp"
-                android:text="@string/welcome_permission"
-                android:textAppearance="?attr/textAppearanceBody2"
-                android:textColor="@color/cairn_text_secondary" />
+                android:layout_weight="1" />
 
             <com.google.android.material.button.MaterialButton
-                android:id="@+id/scan"
-                android:layout_width="match_parent"
+                android:id="@+id/btnSecondaryStep"
+                style="@style/Widget.MaterialComponents.Button.TextButton"
+                android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginHorizontal="16dp"
-                android:contentDescription="@string/welcome_scan"
+                android:layout_marginEnd="8dp"
+                android:contentDescription="@string/welcome_step_skip"
+                android:minWidth="48dp"
                 android:minHeight="48dp"
-                android:text="@string/welcome_scan" />
+                android:paddingStart="12dp"
+                android:paddingEnd="12dp"
+                android:text="@string/welcome_step_skip"
+                android:textColor="@color/cairn_text_secondary"
+                android:visibility="gone" />
 
             <com.google.android.material.button.MaterialButton
-                android:id="@+id/skip"
-                style="@style/Widget.MaterialComponents.Button.OutlinedButton"
-                android:layout_width="match_parent"
+                android:id="@+id/btnPrimaryStep"
+                android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginHorizontal="16dp"
-                android:contentDescription="@string/welcome_skip"
+                android:contentDescription="@string/welcome_start_setup"
                 android:minHeight="48dp"
-                android:text="@string/welcome_skip" />
+                android:paddingStart="20dp"
+                android:paddingEnd="20dp"
+                android:text="@string/welcome_start_setup" />
         </LinearLayout>
     </androidx.constraintlayout.widget.ConstraintLayout>
-</androidx.core.widget.NestedScrollView>
+</LinearLayout>

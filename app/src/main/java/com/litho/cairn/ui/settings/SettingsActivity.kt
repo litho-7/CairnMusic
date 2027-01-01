@@ -35,6 +35,7 @@ import com.litho.cairn.ui.common.CairnFeedback
 import com.litho.cairn.ui.common.CairnMotion
 import com.litho.cairn.ui.common.TrackActionsHelper
 import com.litho.cairn.ui.common.enableSeamlessEdgeToEdge
+import com.litho.cairn.ui.home.WelcomeActivity
 import com.litho.cairn.ui.me.MeFragment
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -266,6 +267,15 @@ class SettingsActivity : AppCompatActivity() {
             showChevron = false
         ) {
             showClearCacheConfirmDialog()
+        }
+        SettingsUi.addRow(
+            container = container,
+            iconRes = R.drawable.ic_explore,
+            title = getString(R.string.settings_welcome_guide_title),
+            summary = getString(R.string.settings_welcome_guide_summary),
+            showChevron = true
+        ) {
+            CairnMotion.startSlidePage(this, WelcomeActivity.createIntent(this, replayMode = true))
         }
         SettingsUi.addRow(
             container = container,

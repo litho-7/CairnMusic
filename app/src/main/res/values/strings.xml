@@ -386,12 +386,65 @@
     <string name="lyric_depth_summary">越靠近当前句，歌词越大、颜色越深</string>
     <string name="theme_new_year">新年朱红</string>
     <string name="theme_mid_autumn">中秋桂金</string>
-    <string name="welcome_title">欢迎使用 Cairn</string>
-    <string name="welcome_intro">从曲库挑一首歌，轻点封面看歌词。听过的歌越多，首页推荐就越了解你的口味。</string>
-    <string name="welcome_type">关闭后使用系统字体，可随时在个性化设置里更改。</string>
-    <string name="welcome_permission">扫描需要读取设备上的音频文件。也可以先跳过，稍后在曲库中授权。</string>
-    <string name="welcome_scan">授权并扫描本地音乐</string>
-    <string name="welcome_skip">先看看</string>
+    <string name="welcome_title">欢迎使用 CairnMusic</string>
+    <string name="welcome_type">关闭后使用系统字体</string>
+    <string name="welcome_skip_all">跳过</string>
+    <string name="welcome_step_back">上一步</string>
+    <string name="welcome_step_next">下一步</string>
+    <string name="welcome_step_skip">跳过此步</string>
+    <string name="welcome_start_setup">开始设置</string>
+    <string name="welcome_finish_and_scan">完成并扫描曲库</string>
+    <string name="welcome_finish_enter">进入 CairnMusic</string>
+    <string name="welcome_finish_replay">完成设置</string>
+
+    <string name="welcome_hero_greeting">欢迎使用</string>
+    <string name="welcome_hero_brand">CairnMusic</string>
+    <string name="welcome_hero_issue">NO. 001</string>
+    <string name="welcome_hero_edition_full">完整版</string>
+    <string name="welcome_hero_edition_store">纯本地版</string>
+
+    <string name="welcome_perm_title">授予必要权限</string>
+    <string name="welcome_perm_badge_required">必需</string>
+    <string name="welcome_perm_badge_recommended">推荐</string>
+    <string name="welcome_perm_badge_optional">可选</string>
+    <string name="welcome_perm_granted">已授权</string>
+    <string name="welcome_perm_grant">去授权</string>
+    <string name="welcome_perm_open_settings">系统设置</string>
+    <string name="welcome_perm_grant_essential">授予必要权限</string>
+    <string name="welcome_perm_audio_title">音频文件读取</string>
+    <string name="welcome_perm_audio_desc">扫描本地音乐与专辑封面</string>
+    <string name="welcome_perm_notif_title">通知与媒体控制</string>
+    <string name="welcome_perm_notif_desc">显示通知栏播放控制与状态栏歌词</string>
+    <string name="welcome_perm_lyrics_full_title">外挂歌词读取</string>
+    <string name="welcome_perm_lyrics_full_desc">读取同目录 .yrc / .lrc 等外挂歌词</string>
+    <string name="welcome_perm_lyrics_store_title">本地歌词目录</string>
+    <string name="welcome_perm_lyrics_store_desc">授权目录以读取同目录 .yrc / .lrc 歌词</string>
+    <string name="welcome_perm_lyrics_all_files">所有文件权限</string>
+    <string name="welcome_perm_lyrics_pick_dir">授权目录</string>
+    <string name="welcome_perm_lyrics_granted_all">已开启所有文件访问</string>
+    <string name="welcome_perm_lyrics_granted_dirs">已授权 %1$d 个目录</string>
+    <string name="welcome_perm_audio_denied_hint">未授予音频权限，可重试或跳过此步</string>
+
+    <string name="welcome_import_title">数据导入</string>
+    <string name="welcome_import_card_title">从 Cairn 备份恢复</string>
+    <string name="welcome_import_card_desc_full">支持 .zip / .json，可选择恢复外观、播放与歌词、音效、扫描规则、歌单、统计及音源配置</string>
+    <string name="welcome_import_card_desc_store">支持 .zip / .json，可选择恢复外观、播放与歌词、音效、扫描规则、歌单与统计</string>
+    <string name="welcome_import_pick_action">选择备份文件</string>
+    <string name="welcome_import_done_title">已完成导入</string>
+    <string name="welcome_import_again">导入其他备份</string>
+    <string name="welcome_import_skip_next">暂不导入</string>
+
+    <string name="welcome_filter_title">曲库筛选</string>
+    <string name="welcome_filter_folders_no_perm">未授音频权限，当前仅支持手动添加目录</string>
+
+    <string name="welcome_prefs_title">常用偏好</string>
+    <string name="welcome_prefs_group_appearance">外观与排版</string>
+    <string name="welcome_prefs_group_experience">听歌体验</string>
+    <string name="welcome_prefs_night_mode">明暗模式</string>
+    <string name="welcome_prefs_theme_color">主题配色</string>
+
+    <string name="settings_welcome_guide_title">欢迎引导</string>
+    <string name="settings_welcome_guide_summary">重新进入欢迎页与初始配置</string>
     <string name="track_original">原唱</string>
     <string name="track_unavailable">暂不可用</string>
 </resources>
