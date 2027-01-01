@@ -1,28 +1,58 @@
 <?xml version="1.0" encoding="utf-8"?>
-<com.google.android.material.card.MaterialCardView xmlns:android="http://schemas.android.com/apk/res/android"
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
-    android:layout_width="160dp"
+    android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:layout_marginHorizontal="4dp"
-    android:clickable="true"
-    android:focusable="true"
-    app:cardBackgroundColor="@color/cairn_surface"
-    app:cardCornerRadius="4dp"
-    app:cardElevation="2dp"
-    app:strokeWidth="0dp">
+    android:orientation="vertical"
+    android:visibility="gone">
+
+    <View style="@style/HomeRule" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:minHeight="64dp"
+        android:orientation="horizontal"
+        android:paddingStart="16dp"
+        android:paddingEnd="4dp">
+
+        <TextView
+            android:id="@+id/header"
+            style="@style/HomeSectionTitle"
+            android:text="@string/home_charts" />
+
+        <ImageButton
+            android:id="@+id/previous"
+            style="@style/HomeIconButton"
+            android:contentDescription="@string/home_chart_previous"
+            android:rotation="180"
+            android:src="@drawable/ic_chevron_right" />
+
+        <TextView
+            android:id="@+id/position"
+            style="@style/HomeCaption" />
+
+        <ImageButton
+            android:id="@+id/next"
+            style="@style/HomeIconButton"
+            android:contentDescription="@string/home_chart_next"
+            android:src="@drawable/ic_chevron_right" />
+    </LinearLayout>
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:padding="12dp">
+        android:paddingStart="16dp"
+        android:paddingEnd="8dp">
 
         <com.google.android.material.imageview.ShapeableImageView
             android:id="@+id/chartCover"
             android:layout_width="40dp"
             android:layout_height="40dp"
-            android:layout_marginEnd="12dp"
+            android:layout_marginEnd="16dp"
             android:contentDescription="@null"
             android:scaleType="centerCrop"
             android:visibility="gone"
@@ -38,20 +68,31 @@
                 android:id="@+id/chartTitle"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:ellipsize="end"
-                android:maxLines="1"
-                android:textAppearance="?attr/textAppearanceSubtitle2"
+                android:textAppearance="?attr/textAppearanceSubtitle1"
                 android:textColor="@color/cairn_text_primary" />
 
             <TextView
                 android:id="@+id/chartSubtitle"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:ellipsize="end"
-                android:maxLines="1"
-                android:textAppearance="?attr/textAppearanceCaption"
-                android:textColor="@color/cairn_text_secondary" />
+                style="@style/HomeCaption" />
         </LinearLayout>
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/open"
+            style="@style/HomeTextButton"
+            android:contentDescription="@string/home_chart_open"
+            android:text="@string/home_chart_open" />
     </LinearLayout>
-</com.google.android.material.card.MaterialCardView>
+
+    <TextView
+        android:id="@+id/status"
+        style="@style/HomeCaption"
+        android:layout_marginHorizontal="16dp"
+        android:layout_marginVertical="16dp"
+        android:visibility="gone" />
+
+    <LinearLayout
+        android:id="@+id/tracks"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical" />
+</LinearLayout>

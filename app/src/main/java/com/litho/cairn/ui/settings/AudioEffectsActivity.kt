@@ -666,6 +666,7 @@ class AudioEffectsActivity : AppCompatActivity() {
             .create()
 
         dialog.setOnShowListener {
+            CairnThemeControls.applyTextInputStyle(inputLayout, editText, this)
             dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.setOnClickListener {
                 val cleaned = CustomEqPreset.sanitizeName(editText.text?.toString().orEmpty())
                 if (cleaned.isEmpty()) {

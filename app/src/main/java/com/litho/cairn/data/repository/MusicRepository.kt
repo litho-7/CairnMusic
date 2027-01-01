@@ -48,6 +48,10 @@ class MusicRepository(
 
     private var rawLocalTracks: List<Track> = emptyList()
 
+    // Initial empty flows are not a library snapshot. Wait before replacing saved selections.
+    private val _libraryReady = MutableStateFlow(false)
+    val libraryReady: StateFlow<Boolean> = _libraryReady.asStateFlow()
+
     private val _localTracks = MutableStateFlow<List<Track>>(emptyList())
     val localTracks: StateFlow<List<Track>> = _localTracks.asStateFlow()
 
@@ -79,6 +83,7 @@ class MusicRepository(
         val tracks = mergeStoredLinks(rawTracks)
         publishLocalTracks(tracks)
         refreshPlaylistsLocked()
+        _libraryReady.value = true
         CairnLogger.i(TAG, "Loaded cached library tracks=${tracks.size} playlists=${_playlists.value.size}")
     }
 
@@ -290,7 +295,11 @@ class MusicRepository(
     }
 
     suspend fun getTracksInPlaylist(playlistId: Long): List<Track> = withContext(Dispatchers.IO) {
-        db.getTracksInPlaylist(playlistId)
+        db.getTracksInPlaylist(playlistId).map { track ->
+            if (track.isLocal && trashManager?.isTrashed(track.id, track.filePath) == true) {
+                track.copy(isUnavailable = true)
+            } else track
+        }
     }
 
     suspend fun getTrackPlayStats(trackIds: Collection<String>): Map<String, TrackPlayStats> =
@@ -342,6 +351,11 @@ class MusicRepository(
             db.recordAppOpen()
             _statsOverview.value = db.getListeningStatsOverview()
         }
+    }
+
+    suspend fun recordFirstListen(trackId: String, startedAtMs: Long) = withContext(Dispatchers.IO) {
+        runCatching { db.recordFirstListen(trackId, startedAtMs) }
+            .onFailure { CairnLogger.w(TAG, "Failed to record first listen", it) }
     }
 
     suspend fun recordTrackPlayed(trackId: String) = withContext(Dispatchers.IO) {

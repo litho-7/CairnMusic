@@ -26,7 +26,6 @@ import com.litho.cairn.R
 import com.litho.cairn.core.CairnServiceLocator
 import com.litho.cairn.data.local.LocalOnlineLinkMatcher
 import com.litho.cairn.data.local.isPairedOnlineLocal
-import com.litho.cairn.data.local.pairedOnlineMarker
 import com.litho.cairn.data.local.resolvedOnlinePlatformCode
 import com.litho.cairn.data.model.MusicPlatform
 import com.litho.cairn.data.model.Track
@@ -41,7 +40,7 @@ import com.litho.cairn.ui.common.CairnMotion
 import com.litho.cairn.ui.common.CairnThemeControls
 import com.litho.cairn.ui.common.MiniPlayerBinder
 import com.litho.cairn.ui.common.TrackActionsHelper
-import com.litho.cairn.ui.common.TrackTagResolver
+import com.litho.cairn.ui.common.TrackAdapter
 import com.litho.cairn.ui.common.enableSeamlessEdgeToEdge
 import com.litho.cairn.ui.me.MeFragment
 import kotlinx.coroutines.Job
@@ -59,7 +58,7 @@ class SearchActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivitySearchBinding
     private lateinit var locator: CairnServiceLocator
-    private lateinit var adapter: SearchTrackAdapter
+    private lateinit var adapter: TrackAdapter
     private lateinit var miniPlayerBinder: MiniPlayerBinder
 
     private var searchJob: Job? = null
@@ -135,7 +134,8 @@ class SearchActivity : AppCompatActivity() {
             }
         )
 
-        adapter = SearchTrackAdapter(
+        adapter = TrackAdapter(
+            surface = TrackAdapter.Surface.SEARCH,
             artworkLoader = locator.artworkLoader,
             onlineEnabled = locator.flavorCapabilities.isOnlineEnabled,
             onTrackClick = { track, _, coverView ->
@@ -358,11 +358,7 @@ class SearchActivity : AppCompatActivity() {
                 allLocalTracks = locator.repository.localTracks.value,
                 onlineTracks = onlineTracks
             )
-            adapter.submitResults(
-                tracks = merged,
-                downloadedIds = downloadedIds,
-                explicitOriginalOverrides = buildOriginalOverrides(merged, onlineTracks)
-            )
+            adapter.submitResults(merged, downloadedIds)
             CairnMotion.setAlphaVisible(binding.searchProgress, visible = false, animate = true)
             updateEmptyResultState(query, merged, isSearchingOnline = false)
             if (errors.isNotEmpty()) {
@@ -393,35 +389,8 @@ class SearchActivity : AppCompatActivity() {
             allLocalTracks = locator.repository.localTracks.value,
             onlineTracks = lastOnlineTracks
         )
-        adapter.submitResults(
-            tracks = merged,
-            downloadedIds = downloadedIds,
-            explicitOriginalOverrides = buildOriginalOverrides(merged, lastOnlineTracks)
-        )
+        adapter.submitResults(merged, downloadedIds)
         updateEmptyResultState(query, merged, isSearchingOnline = false)
-    }
-
-    private fun buildOriginalOverrides(
-        merged: List<Track>,
-        onlineTracks: List<Track>
-    ): Map<String, Boolean> {
-        if (onlineTracks.isEmpty()) return emptyMap()
-        val flaggedOnline = onlineTracks.mapNotNull { online ->
-            val flag = TrackTagResolver.parseExplicitOriginalFlag(online.extraJson) ?: return@mapNotNull null
-            online to flag
-        }
-        if (flaggedOnline.isEmpty()) return emptyMap()
-        val overrides = HashMap<String, Boolean>()
-        for (track in merged) {
-            if (!track.isLocal || !track.isPairedOnlineLocal()) continue
-            val matchedFlag = flaggedOnline.firstOrNull { (online, _) ->
-                LocalOnlineLinkMatcher.matchesOnlineTrack(track, online)
-            }?.second
-            if (matchedFlag != null) {
-                overrides[track.id] = matchedFlag
-            }
-        }
-        return overrides
     }
 
     private fun setupPlatformFilterButton() {

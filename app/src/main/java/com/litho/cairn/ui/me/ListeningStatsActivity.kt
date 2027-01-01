@@ -2,7 +2,9 @@ package com.litho.cairn.ui.me
 
 import android.content.Context
 import android.content.Intent
+import android.graphics.Rect
 import android.os.Bundle
+import android.text.TextUtils
 import android.view.LayoutInflater
 import android.view.View
 import android.widget.TextView
@@ -17,12 +19,14 @@ import com.litho.cairn.core.CairnServiceLocator
 import com.litho.cairn.data.model.ArtistPlayRank
 import com.litho.cairn.data.model.ListeningStatsDetail
 import com.litho.cairn.data.model.ListeningStatsFormatter
+import com.litho.cairn.data.model.ListeningStatsOverview
 import com.litho.cairn.data.model.TrackPlayRank
 import com.litho.cairn.databinding.ActivityListeningStatsBinding
 import com.litho.cairn.theme.CairnAlertDialogBuilder
 import com.litho.cairn.theme.CairnTheme
 import com.litho.cairn.theme.CairnTypography
 import com.litho.cairn.ui.common.CairnBlockRevealTextView
+import com.litho.cairn.ui.common.CairnBlockRevealTextView.BlockTone
 import com.litho.cairn.ui.common.CairnFeedback
 import com.litho.cairn.ui.common.CairnMotion
 import com.litho.cairn.ui.common.TrackActionsHelper
@@ -39,12 +43,17 @@ class ListeningStatsActivity : AppCompatActivity() {
     private lateinit var binding: ActivityListeningStatsBinding
     private lateinit var locator: CairnServiceLocator
     private var currentDetail: ListeningStatsDetail? = null
-    private var hasPlayedStatsReveal = false
+    private var statsEntrancePending = false
+    private var enterAnimationComplete = false
     private var skipNextResumeReload = false
     private var loadStatsJob: Job? = null
 
     private val themeListener = CairnTheme.Listener {
-        currentDetail?.let { renderDetail(it, animateReveal = false) }
+        currentDetail?.let(::renderThemedDetail)
+    }
+
+    private val statMetrics get() = with(binding) {
+        listOf(tvStatAppOpens, tvStatCompleted, tvStatDuration, tvStatUniqueTracks)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -57,13 +66,9 @@ class ListeningStatsActivity : AppCompatActivity() {
         CairnTheme.addListener(themeListener)
         CairnTypography.markRole(binding.tvStatAppOpens, CairnTypography.Role.SERIF_DISPLAY)
         CairnTypography.markRole(binding.tvStatCompleted, CairnTypography.Role.SERIF_DISPLAY)
-        if (savedInstanceState == null) {
-            binding.tvStatAppOpens.holdHiddenForEntrance()
-            binding.tvStatCompleted.holdHiddenForEntrance()
-            binding.tvStatDuration.holdHiddenForEntrance()
-            binding.tvStatUniqueTracks.holdHiddenForEntrance()
-        } else {
-            hasPlayedStatsReveal = true
+        statsEntrancePending = savedInstanceState == null && CairnMotion.areAnimatorsEnabled(this)
+        if (statsEntrancePending) {
+            statMetrics.forEach { it.holdHiddenForEntrance() }
         }
 
         locator = CairnServiceLocator.get(this)
@@ -103,6 +108,20 @@ class ListeningStatsActivity : AppCompatActivity() {
         loadStats()
     }
 
+    override fun onEnterAnimationComplete() {
+        super.onEnterAnimationComplete()
+        enterAnimationComplete = true
+        if (statsEntrancePending) {
+            currentDetail?.let { renderOverview(it.overview) }
+        }
+    }
+
+    override fun onStop() {
+        statsEntrancePending = false
+        statMetrics.forEach { it.cancelReveal() }
+        super.onStop()
+    }
+
     override fun onDestroy() {
         loadStatsJob?.cancel()
         CairnTheme.removeListener(themeListener)
@@ -115,52 +134,51 @@ class ListeningStatsActivity : AppCompatActivity() {
             val detail = locator.repository.loadListeningStatsDetail()
             if (!isFinishing && !isDestroyed) {
                 currentDetail = detail
-                val shouldReveal = forceReveal || !hasPlayedStatsReveal
-                hasPlayedStatsReveal = true
-                renderDetail(detail, animateReveal = shouldReveal)
+                renderOverview(detail.overview, forceReveal)
+                renderThemedDetail(detail)
             }
         }
     }
 
-    private fun renderDetail(detail: ListeningStatsDetail, animateReveal: Boolean) {
-        val overview = detail.overview
-        val opensText = overview.appOpenCount.toString()
-        val completedText = overview.totalCompleteCount.toString()
-        val durationText = ListeningStatsFormatter.formatDetailedDuration(overview.totalListenMs)
-        val uniqueText = "${overview.uniqueTracksPlayed} 首"
+    private fun renderOverview(overview: ListeningStatsOverview, forceReveal: Boolean = false) {
+        val revealEntrance = statsEntrancePending && enterAnimationComplete
+        if (revealEntrance || forceReveal) statsEntrancePending = false
 
-        if (animateReveal) {
-            binding.tvStatAppOpens.revealText(
-                newText = opensText,
-                tone = CairnBlockRevealTextView.BlockTone.ACCENT,
-                startDelayMs = 0L,
-                durationMs = 380L
-            )
-            binding.tvStatCompleted.revealText(
-                newText = completedText,
-                tone = CairnBlockRevealTextView.BlockTone.ACCENT,
-                startDelayMs = 60L,
-                durationMs = 380L
-            )
-            binding.tvStatDuration.revealText(
-                newText = durationText,
-                tone = CairnBlockRevealTextView.BlockTone.SUBTLE,
-                startDelayMs = 110L,
-                durationMs = 340L
-            )
-            binding.tvStatUniqueTracks.revealText(
-                newText = uniqueText,
-                tone = CairnBlockRevealTextView.BlockTone.SUBTLE,
-                startDelayMs = 160L,
-                durationMs = 340L
-            )
-        } else {
-            binding.tvStatAppOpens.setTextImmediate(opensText)
-            binding.tvStatCompleted.setTextImmediate(completedText)
-            binding.tvStatDuration.setTextImmediate(durationText)
-            binding.tvStatUniqueTracks.setTextImmediate(uniqueText)
+        fun updateMetric(
+            view: CairnBlockRevealTextView,
+            text: String,
+            tone: BlockTone,
+            delayMs: Long,
+            durationMs: Long
+        ) {
+            when {
+                forceReveal -> view.revealText(text, tone, startDelayMs = delayMs, durationMs = durationMs)
+                revealEntrance -> {
+                    view.text = text
+                    if (view.getLocalVisibleRect(Rect())) {
+                        view.revealHeldEntrance(durationMs, tone, startDelayMs = delayMs)
+                    } else {
+                        view.cancelReveal()
+                    }
+                }
+                statsEntrancePending -> view.text = text
+                else -> view.setTextImmediate(text)
+            }
         }
 
+        updateMetric(binding.tvStatAppOpens, overview.appOpenCount.toString(), BlockTone.ACCENT, 0L, 380L)
+        updateMetric(binding.tvStatCompleted, overview.totalCompleteCount.toString(), BlockTone.ACCENT, 60L, 380L)
+        updateMetric(
+            binding.tvStatDuration,
+            ListeningStatsFormatter.formatDetailedDuration(overview.totalListenMs),
+            BlockTone.SUBTLE,
+            110L,
+            340L
+        )
+        updateMetric(binding.tvStatUniqueTracks, "${overview.uniqueTracksPlayed} 首", BlockTone.SUBTLE, 160L, 340L)
+    }
+
+    private fun renderThemedDetail(detail: ListeningStatsDetail) {
         val primaryColor = CairnTheme.color(this, R.color.cairn_primary)
         val secondaryText = CairnTheme.color(this, R.color.cairn_text_secondary)
         val accentText = CairnTheme.color(this, R.color.cairn_secondary_text)
@@ -198,7 +216,7 @@ class ListeningStatsActivity : AppCompatActivity() {
             tvRank.text = (index + 1).toString()
             tvRank.setTextColor(if (index < 3) primaryColor else secondaryText)
             tvTitle.text = rankItem.track.title
-            tvSubtitle.text = rankItem.track.artist.ifBlank { "未知艺术家" }
+            bindTrackSubtitle(tvSubtitle, rankItem.track.artist, rankItem.stats.firstListenAtMs)
             tvMetric.text = if (rankItem.stats.completeCount > 0) {
                 "完播 ${rankItem.stats.completeCount} 次"
             } else {
@@ -213,6 +231,30 @@ class ListeningStatsActivity : AppCompatActivity() {
             }
             CairnTypography.applyToHierarchy(row)
             container.addView(row)
+        }
+    }
+
+    private fun bindTrackSubtitle(view: TextView, artist: String, firstListenMs: Long) {
+        val name = artist.ifBlank { "未知艺术家" }
+        view.text = name
+        if (firstListenMs <= 0L) return
+
+        val timestamp = ListeningStatsFormatter.formatTimestamp(firstListenMs)
+        val full = getString(R.string.stats_first_listen_inline, timestamp)
+        val date = getString(R.string.stats_first_listen_inline, timestamp.substringBefore(' '))
+        view.contentDescription = name + full
+        view.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            val width = view.width - view.compoundPaddingLeft - view.compoundPaddingRight
+            val paint = view.paint
+            val artistWidth = minOf(paint.measureText(name), paint.textSize * 4)
+            val suffix = if (artistWidth + paint.measureText(full) <= width) full else date
+            val available = width - paint.measureText(suffix)
+            val text = if (available >= paint.textSize * 2) {
+                TextUtils.ellipsize(name, paint, available, TextUtils.TruncateAt.END).toString() + suffix
+            } else {
+                name + date
+            }
+            if (view.text.toString() != text) view.text = text
         }
     }
 

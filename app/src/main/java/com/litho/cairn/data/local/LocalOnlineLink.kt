@@ -23,7 +23,9 @@ data class LocalOnlineLink(
     val artist: String = "",
     val album: String = "",
     val artworkUri: String? = null,
-    val linkedAt: Long = System.currentTimeMillis()
+    val linkedAt: Long = System.currentTimeMillis(),
+    // Derived from the linked online track, including for links created before badges existed.
+    val isOriginal: Boolean? = null
 ) {
     fun toCairnOnlineMarker(): CairnOnlineMarker = CairnOnlineMarker(
         platform = platform,
@@ -34,7 +36,8 @@ data class LocalOnlineLink(
         artist = artist,
         album = album,
         manualLink = true,
-        artworkUri = artworkUri.orEmpty()
+        artworkUri = artworkUri.orEmpty(),
+        isOriginal = isOriginal
     )
 
     companion object {
@@ -53,7 +56,8 @@ data class LocalOnlineLink(
                 artist = onlineTrack.artist,
                 album = onlineTrack.album,
                 artworkUri = onlineTrack.artworkUri?.takeIf { it.isNotBlank() },
-                linkedAt = nowMs
+                linkedAt = nowMs,
+                isOriginal = CairnOnlineMarker.parseOriginalFlagFromExtraJson(onlineTrack.extraJson)
             )
         }
     }
@@ -100,7 +104,8 @@ fun Track.toOnlineTrackIdentity(): Track? {
         artist = marker.artist.ifBlank { artist },
         album = marker.album.ifBlank { album },
         durationMs = durationMs,
-        artworkUri = marker.artworkUri.ifBlank { artworkUri.orEmpty() }.ifBlank { null }
+        artworkUri = marker.artworkUri.ifBlank { artworkUri.orEmpty() }.ifBlank { null },
+        extraJson = marker.isOriginal?.let { """{"isOriginal":$it}""" }
     )
 }
 
@@ -320,7 +325,14 @@ object LocalOnlineLinkMatcher {
         val cleanAlbum = if (local.album.isBlank() || local.album == "未知专辑") online.album else local.album
         val cleanDuration = if (local.durationMs <= 0L && online.durationMs > 0L) online.durationMs else local.durationMs
         val cleanArtwork = if (local.artworkUri.isNullOrBlank()) online.artworkUri else local.artworkUri
-        return if (cleanTitle == local.title &&
+        // Keep live service flags with the merged track when it moves to the queue or a playlist.
+        val original = CairnOnlineMarker.parseOriginalFlagFromExtraJson(online.extraJson)
+        val marker = local.pairedOnlineMarker()
+        val extra = if (original != null && marker != null && marker.isOriginal != original) {
+            marker.copy(isOriginal = original).toExtraJsonWrapper()
+        } else local.extraJson
+        return if (extra == local.extraJson &&
+            cleanTitle == local.title &&
             cleanArtist == local.artist &&
             cleanAlbum == local.album &&
             cleanDuration == local.durationMs &&
@@ -333,7 +345,8 @@ object LocalOnlineLinkMatcher {
                 artist = cleanArtist,
                 album = cleanAlbum,
                 durationMs = cleanDuration,
-                artworkUri = cleanArtwork
+                artworkUri = cleanArtwork,
+                extraJson = extra
             )
         }
     }

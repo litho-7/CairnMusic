@@ -357,7 +357,8 @@ class CairnConfigBackupManagerTest {
                         skipCount = 1,
                         lastPlayedAt = 1_700_000_000_000L,
                         playCount = 7,
-                        totalListenMs = 950_000L
+                        totalListenMs = 950_000L,
+                        firstListenAt = 1_695_000_000_000L
                     )
                 ),
                 appUsage = AppUsageStats(
@@ -384,6 +385,7 @@ class CairnConfigBackupManagerTest {
         val restoredUser = decoded.userData!!
         assertEquals(7, restoredUser.playStats.first().playCount)
         assertEquals(950_000L, restoredUser.playStats.first().totalListenMs)
+        assertEquals(1_695_000_000_000L, restoredUser.playStats.first().firstListenAt)
         assertEquals(14, restoredUser.appUsage!!.appOpenCount)
         assertEquals(4_200_000L, restoredUser.appUsage!!.totalListenMs)
     }

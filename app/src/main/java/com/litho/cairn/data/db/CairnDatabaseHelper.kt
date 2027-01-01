@@ -6,6 +6,7 @@ import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import android.database.sqlite.SQLiteStatement
+import com.litho.cairn.data.local.CairnOnlineMarker
 import com.litho.cairn.data.local.LocalOnlineLink
 import com.litho.cairn.data.model.AppUsageStats
 import com.litho.cairn.data.model.InstalledPlugin
@@ -67,7 +68,8 @@ class CairnDatabaseHelper(context: Context) : SQLiteOpenHelper(
                 bitrate_kbps INTEGER NOT NULL DEFAULT 0,
                 mime_type TEXT,
                 extra_json TEXT,
-                date_added_sec INTEGER NOT NULL DEFAULT 0
+                date_added_sec INTEGER NOT NULL DEFAULT 0,
+                is_missing INTEGER NOT NULL DEFAULT 0
             )
             """.trimIndent()
         )
@@ -101,6 +103,7 @@ class CairnDatabaseHelper(context: Context) : SQLiteOpenHelper(
             """.trimIndent()
         )
         db.execSQL("CREATE INDEX idx_playlist_tracks_order ON playlist_tracks(playlist_id, position)")
+        db.execSQL(CREATE_PLAYLIST_TRACK_INDEX)
 
         db.execSQL(
             """
@@ -154,7 +157,8 @@ class CairnDatabaseHelper(context: Context) : SQLiteOpenHelper(
                 skip_count INTEGER NOT NULL DEFAULT 0,
                 last_played_at INTEGER NOT NULL DEFAULT 0,
                 play_count INTEGER NOT NULL DEFAULT 0,
-                total_listen_ms INTEGER NOT NULL DEFAULT 0
+                total_listen_ms INTEGER NOT NULL DEFAULT 0,
+                first_listen_at INTEGER NOT NULL DEFAULT 0
             )
             """.trimIndent()
         )
@@ -236,6 +240,13 @@ class CairnDatabaseHelper(context: Context) : SQLiteOpenHelper(
             if (oldVersion < 9) {
                 createTrackLoudnessCacheTable(db)
             }
+            if (oldVersion < 11) {
+                addColumnIfMissing(db, "track_play_stats", "first_listen_at", "INTEGER NOT NULL DEFAULT 0")
+            }
+            if (oldVersion < 12) {
+                addColumnIfMissing(db, "tracks", "is_missing", "INTEGER NOT NULL DEFAULT 0")
+                db.execSQL(CREATE_PLAYLIST_TRACK_INDEX)
+            }
         } catch (e: Exception) {
             CairnLogger.e(
                 "CairnDatabaseHelper",
@@ -282,19 +293,11 @@ class CairnDatabaseHelper(context: Context) : SQLiteOpenHelper(
         val db = writableDatabase
         db.beginTransaction()
         try {
-            val newIds = HashSet<String>(tracks.size * 2 + 1)
-            val upsertStmt = db.compileStatement(UPSERT_TRACK_SQL)
-            try {
-                for (track in tracks) {
-                    newIds.add(track.id)
-                    bindTrackStatement(upsertStmt, track)
-                    upsertStmt.executeInsert()
-                }
-            } finally {
-                upsertStmt.close()
-            }
+            writeTracks(db, tracks, scanned = true)
+            val newIds = tracks.mapTo(HashSet(tracks.size * 2 + 1)) { it.id }
 
-            // Remove stale local tracks that are no longer on disk
+            // An exclusion rule or a temporarily unavailable volume can hide a playlist song.
+            // Keep its snapshot and original position until the same MediaStore ID returns.
             val staleIds = ArrayList<String>()
             db.rawQuery(
                 "SELECT id FROM tracks WHERE source_type = ?",
@@ -307,11 +310,13 @@ class CairnDatabaseHelper(context: Context) : SQLiteOpenHelper(
                     }
                 }
             }
-            if (staleIds.isNotEmpty()) {
-                for (chunk in staleIds.chunked(DELETE_CHUNK_SIZE)) {
-                    val placeholders = buildPlaceholders(chunk.size)
-                    db.delete("tracks", "id IN ($placeholders)", chunk.toTypedArray())
-                }
+            val missing = ContentValues(1).apply { put("is_missing", 1) }
+            for (chunk in staleIds.chunked(DELETE_CHUNK_SIZE)) {
+                val selection = "id IN (${buildPlaceholders(chunk.size)})"
+                val ids = chunk.toTypedArray()
+                db.delete("tracks", "$selection AND NOT EXISTS " +
+                    "(SELECT 1 FROM playlist_tracks WHERE track_id = tracks.id)", ids)
+                db.update("tracks", missing, "$selection AND is_missing = 0", ids)
             }
 
             db.setTransactionSuccessful()
@@ -320,38 +325,41 @@ class CairnDatabaseHelper(context: Context) : SQLiteOpenHelper(
         }
     }
 
-    fun upsertTrack(track: Track) {
-        writableDatabase.insertWithOnConflict(
-            "tracks",
-            null,
-            track.toContentValues(),
-            SQLiteDatabase.CONFLICT_REPLACE
-        )
-    }
+    fun upsertTrack(track: Track) = upsertTracks(listOf(track))
 
     fun upsertTracks(tracks: List<Track>) {
         if (tracks.isEmpty()) return
         val db = writableDatabase
         db.beginTransaction()
         try {
-            val upsertStmt = db.compileStatement(UPSERT_TRACK_SQL)
-            try {
-                for (track in tracks) {
-                    bindTrackStatement(upsertStmt, track)
-                    upsertStmt.executeInsert()
-                }
-            } finally {
-                upsertStmt.close()
-            }
+            writeTracks(db, tracks)
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()
         }
     }
 
+    // Call inside a write transaction. REPLACE deletes the parent row and cascades to all
+    // playlist memberships. UPDATE followed by INSERT also works on pre-UPSERT SQLite.
+    private fun writeTracks(db: SQLiteDatabase, tracks: List<Track>, scanned: Boolean = false) {
+        if (tracks.isEmpty()) return
+        val updateSql = UPDATE_TRACK_SQL + (if (scanned) ", is_missing = 0" else "") + " WHERE id = ?1"
+        db.compileStatement(updateSql).use { update ->
+            db.compileStatement(INSERT_TRACK_SQL).use { insert ->
+                for (track in tracks) {
+                    bindTrackStatement(update, track)
+                    if (update.executeUpdateDelete() == 0) {
+                        bindTrackStatement(insert, track)
+                        insert.executeInsert()
+                    }
+                }
+            }
+        }
+    }
+
     fun getTrackById(trackId: String): Track? {
         return readableDatabase.rawQuery(
-            "SELECT * FROM tracks WHERE id = ? LIMIT 1",
+            "SELECT * FROM tracks WHERE id = ? AND is_missing = 0 LIMIT 1",
             arrayOf(trackId)
         ).use { cursor ->
             if (cursor.moveToFirst()) TrackColumns(cursor).readTrack(cursor) else null
@@ -361,7 +369,7 @@ class CairnDatabaseHelper(context: Context) : SQLiteOpenHelper(
     fun getLocalTracks(): List<Track> {
         val result = ArrayList<Track>(256)
         readableDatabase.rawQuery(
-            "SELECT * FROM tracks WHERE source_type = ? ORDER BY title COLLATE NOCASE ASC",
+            "SELECT * FROM tracks WHERE source_type = ? AND is_missing = 0 ORDER BY title COLLATE NOCASE ASC",
             arrayOf(TrackSourceType.LOCAL.value.toString())
         ).use { cursor ->
             if (cursor.moveToFirst()) {
@@ -421,14 +429,10 @@ class CairnDatabaseHelper(context: Context) : SQLiteOpenHelper(
             }
             val playlistId = db.insert("playlists", null, values)
             if (playlistId > 0L && tracks.isNotEmpty()) {
-                val trackStmt = db.compileStatement(UPSERT_TRACK_SQL)
-                val linkStmt = db.compileStatement(INSERT_PLAYLIST_TRACK_SQL)
-                try {
+                writeTracks(db, tracks)
+                db.compileStatement(INSERT_PLAYLIST_TRACK_SQL).use { linkStmt ->
                     var pos = 0L
                     for (track in tracks) {
-                        bindTrackStatement(trackStmt, track)
-                        trackStmt.executeInsert()
-
                         linkStmt.clearBindings()
                         linkStmt.bindLong(1, playlistId)
                         linkStmt.bindString(2, track.id)
@@ -436,9 +440,6 @@ class CairnDatabaseHelper(context: Context) : SQLiteOpenHelper(
                         linkStmt.bindLong(4, now)
                         linkStmt.executeInsert()
                     }
-                } finally {
-                    trackStmt.close()
-                    linkStmt.close()
                 }
             }
             db.setTransactionSuccessful()
@@ -463,13 +464,7 @@ class CairnDatabaseHelper(context: Context) : SQLiteOpenHelper(
         val db = writableDatabase
         db.beginTransaction()
         try {
-            // Ensure track metadata snapshot exists in `tracks` (works identically for LOCAL & PLUGIN tracks)
-            db.insertWithOnConflict(
-                "tracks",
-                null,
-                track.toContentValues(),
-                SQLiteDatabase.CONFLICT_REPLACE
-            )
+            writeTracks(db, listOf(track))
             val nextPosition = db.rawQuery(
                 "SELECT COALESCE(MAX(position), -1) + 1 FROM playlist_tracks WHERE playlist_id = ?",
                 arrayOf(playlistId.toString())
@@ -537,7 +532,7 @@ class CairnDatabaseHelper(context: Context) : SQLiteOpenHelper(
         val db = readableDatabase
         val playStats = ArrayList<PlayStatsBackupEntry>()
         db.rawQuery(
-            "SELECT track_id, complete_count, skip_count, last_played_at, play_count, total_listen_ms FROM track_play_stats",
+            "SELECT track_id, complete_count, skip_count, last_played_at, play_count, total_listen_ms, first_listen_at FROM track_play_stats",
             null
         ).use { cursor ->
             while (cursor.moveToNext()) {
@@ -548,7 +543,8 @@ class CairnDatabaseHelper(context: Context) : SQLiteOpenHelper(
                         skipCount = cursor.getInt(2),
                         lastPlayedAt = cursor.getLong(3),
                         playCount = cursor.getInt(4),
-                        totalListenMs = cursor.getLong(5)
+                        totalListenMs = cursor.getLong(5),
+                        firstListenAt = cursor.getLong(6)
                     )
                 )
             }
@@ -649,7 +645,10 @@ class CairnDatabaseHelper(context: Context) : SQLiteOpenHelper(
                 db.insertWithOnConflict(
                     "tracks",
                     null,
-                    track.toContentValues(),
+                    track.toContentValues().apply {
+                        // A backup carries metadata, not the local file. Existing rows win.
+                        if (track.isLocal) put("is_missing", 1)
+                    },
                     SQLiteDatabase.CONFLICT_IGNORE
                 )
             }
@@ -659,13 +658,18 @@ class CairnDatabaseHelper(context: Context) : SQLiteOpenHelper(
                 if (stat.trackId.isBlank()) continue
                 db.execSQL(
                     """
-                    INSERT INTO track_play_stats (track_id, complete_count, skip_count, last_played_at, play_count, total_listen_ms)
-                    VALUES (?, ?, ?, ?, ?, ?)
+                    INSERT INTO track_play_stats (track_id, complete_count, skip_count, last_played_at, play_count, total_listen_ms, first_listen_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
                     ON CONFLICT(track_id) DO UPDATE SET
                         complete_count = MAX(complete_count, excluded.complete_count),
                         skip_count = MAX(skip_count, excluded.skip_count),
                         last_played_at = MAX(last_played_at, excluded.last_played_at),
                         play_count = MAX(play_count, excluded.play_count),
+                        first_listen_at = CASE
+                            WHEN first_listen_at <= 0 THEN excluded.first_listen_at
+                            WHEN excluded.first_listen_at <= 0 THEN first_listen_at
+                            ELSE MIN(first_listen_at, excluded.first_listen_at)
+                        END,
                         total_listen_ms = MAX(total_listen_ms, excluded.total_listen_ms)
                     """.trimIndent(),
                     arrayOf<Any>(
@@ -674,7 +678,8 @@ class CairnDatabaseHelper(context: Context) : SQLiteOpenHelper(
                         stat.skipCount,
                         stat.lastPlayedAt,
                         stat.playCount,
-                        stat.totalListenMs
+                        stat.totalListenMs,
+                        stat.firstListenAt
                     )
                 )
                 mergedStats++
@@ -783,7 +788,7 @@ class CairnDatabaseHelper(context: Context) : SQLiteOpenHelper(
             val chunk = idList.subList(offset, end)
             val placeholders = chunk.joinToString(",") { "?" }
             readableDatabase.rawQuery(
-                "SELECT track_id, complete_count, skip_count, last_played_at, play_count, total_listen_ms FROM track_play_stats WHERE track_id IN ($placeholders)",
+                "SELECT track_id, complete_count, skip_count, last_played_at, play_count, total_listen_ms, first_listen_at FROM track_play_stats WHERE track_id IN ($placeholders)",
                 chunk.toTypedArray()
             ).use { cursor ->
                 while (cursor.moveToNext()) {
@@ -794,7 +799,8 @@ class CairnDatabaseHelper(context: Context) : SQLiteOpenHelper(
                         skipCount = cursor.getInt(2),
                         lastPlayedAtMs = cursor.getLong(3),
                         playCount = cursor.getInt(4),
-                        totalListenMs = cursor.getLong(5)
+                        totalListenMs = cursor.getLong(5),
+                        firstListenAtMs = cursor.getLong(6)
                     )
                 }
             }
@@ -806,7 +812,7 @@ class CairnDatabaseHelper(context: Context) : SQLiteOpenHelper(
     fun getAllTrackPlayStats(): List<TrackPlayStats> {
         val result = ArrayList<TrackPlayStats>()
         readableDatabase.rawQuery(
-            "SELECT track_id, complete_count, skip_count, last_played_at, play_count, total_listen_ms FROM track_play_stats",
+            "SELECT track_id, complete_count, skip_count, last_played_at, play_count, total_listen_ms, first_listen_at FROM track_play_stats",
             null
         ).use { cursor ->
             while (cursor.moveToNext()) {
@@ -817,7 +823,8 @@ class CairnDatabaseHelper(context: Context) : SQLiteOpenHelper(
                         skipCount = cursor.getInt(2),
                         lastPlayedAtMs = cursor.getLong(3),
                         playCount = cursor.getInt(4),
-                        totalListenMs = cursor.getLong(5)
+                        totalListenMs = cursor.getLong(5),
+                        firstListenAtMs = cursor.getLong(6)
                     )
                 )
             }
@@ -831,7 +838,7 @@ class CairnDatabaseHelper(context: Context) : SQLiteOpenHelper(
         for (chunk in trackIds.distinct().chunked(DELETE_CHUNK_SIZE)) {
             val placeholders = buildPlaceholders(chunk.size)
             readableDatabase.rawQuery(
-                "SELECT * FROM tracks WHERE id IN ($placeholders)",
+                "SELECT * FROM tracks WHERE is_missing = 0 AND id IN ($placeholders)",
                 chunk.toTypedArray()
             ).use { cursor ->
                 if (cursor.moveToFirst()) {
@@ -944,6 +951,18 @@ class CairnDatabaseHelper(context: Context) : SQLiteOpenHelper(
             uniqueTracksPlayed = uniquePlayed,
             firstOpenAtMs = usage.firstOpenAtMs,
             lastOpenAtMs = usage.lastOpenAtMs
+        )
+    }
+
+    fun recordFirstListen(trackId: String, startedAtMs: Long) {
+        if (trackId.isBlank() || startedAtMs <= 0L) return
+        writableDatabase.execSQL(
+            """
+            INSERT INTO track_play_stats (track_id, first_listen_at) VALUES (?, ?)
+            ON CONFLICT(track_id) DO UPDATE SET first_listen_at = excluded.first_listen_at
+            WHERE first_listen_at = 0 OR excluded.first_listen_at < first_listen_at
+            """.trimIndent(),
+            arrayOf<Any>(trackId, startedAtMs)
         )
     }
 
@@ -1294,10 +1313,11 @@ class CairnDatabaseHelper(context: Context) : SQLiteOpenHelper(
         val result = ArrayList<LocalOnlineLink>()
         readableDatabase.rawQuery(
             """
-            SELECT local_track_id, file_path, online_track_id, platform, source_track_id,
-                   quality, title, artist, album, artwork_uri, linked_at
-            FROM local_online_links
-            ORDER BY linked_at DESC
+            SELECT l.local_track_id, l.file_path, l.online_track_id, l.platform, l.source_track_id,
+                   l.quality, l.title, l.artist, l.album, l.artwork_uri, l.linked_at, t.extra_json
+            FROM local_online_links l
+            LEFT JOIN tracks t ON t.id = l.online_track_id
+            ORDER BY l.linked_at DESC
             """.trimIndent(),
             null
         ).use { cursor ->
@@ -1314,7 +1334,8 @@ class CairnDatabaseHelper(context: Context) : SQLiteOpenHelper(
                         artist = cursor.getString(7),
                         album = cursor.getString(8),
                         artworkUri = if (cursor.isNull(9)) null else cursor.getString(9),
-                        linkedAt = cursor.getLong(10)
+                        linkedAt = cursor.getLong(10),
+                        isOriginal = CairnOnlineMarker.parseOriginalFlagFromExtraJson(cursor.getString(11))
                     )
                 )
             }
@@ -1511,6 +1532,7 @@ class CairnDatabaseHelper(context: Context) : SQLiteOpenHelper(
         private val mimeTypeCol = cursor.getColumnIndexOrThrow("mime_type")
         private val extraJsonCol = cursor.getColumnIndexOrThrow("extra_json")
         private val dateAddedSecCol = cursor.getColumnIndexOrThrow("date_added_sec")
+        private val missingCol = cursor.getColumnIndexOrThrow("is_missing")
 
         fun readTrack(cursor: Cursor): Track = Track(
             id = cursor.getString(idCol),
@@ -1529,18 +1551,27 @@ class CairnDatabaseHelper(context: Context) : SQLiteOpenHelper(
             bitrateKbps = cursor.getInt(bitrateKbpsCol),
             mimeType = if (cursor.isNull(mimeTypeCol)) null else cursor.getString(mimeTypeCol),
             extraJson = if (cursor.isNull(extraJsonCol)) null else cursor.getString(extraJsonCol),
-            dateAddedSec = cursor.getLong(dateAddedSecCol)
+            dateAddedSec = cursor.getLong(dateAddedSecCol),
+            isUnavailable = cursor.getInt(missingCol) != 0
         )
     }
 
     companion object {
         private const val DB_NAME = "cairn_music.db"
-        private const val DB_VERSION = 9
+        private const val DB_VERSION = 12
         private const val MAX_LYRIC_CACHE_ROWS = 500
         private const val MAX_LISTEN_DELTA_MS = 30L * 60L * 1000L
         private const val DELETE_CHUNK_SIZE = 500
-        private const val UPSERT_TRACK_SQL =
-            "INSERT OR REPLACE INTO tracks (id, source_type, plugin_id, source_track_id, title, artist, album, album_id, duration_ms, file_path, folder_path, content_uri, artwork_uri, bitrate_kbps, mime_type, extra_json, date_added_sec) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+        private const val CREATE_PLAYLIST_TRACK_INDEX =
+            "CREATE INDEX IF NOT EXISTS idx_playlist_tracks_track ON playlist_tracks(track_id)"
+        // Numbered parameters share the same binding order as INSERT_TRACK_SQL (id = ?1).
+        private const val UPDATE_TRACK_SQL =
+            "UPDATE tracks SET source_type = ?2, plugin_id = ?3, source_track_id = ?4, title = ?5, " +
+                "artist = ?6, album = ?7, album_id = ?8, duration_ms = ?9, file_path = ?10, " +
+                "folder_path = ?11, content_uri = ?12, artwork_uri = ?13, bitrate_kbps = ?14, " +
+                "mime_type = ?15, extra_json = ?16, date_added_sec = ?17"
+        private const val INSERT_TRACK_SQL =
+            "INSERT INTO tracks (id, source_type, plugin_id, source_track_id, title, artist, album, album_id, duration_ms, file_path, folder_path, content_uri, artwork_uri, bitrate_kbps, mime_type, extra_json, date_added_sec) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
         private const val INSERT_PLAYLIST_TRACK_SQL =
             "INSERT OR IGNORE INTO playlist_tracks (playlist_id, track_id, position, added_at) VALUES (?, ?, ?, ?)"
     }

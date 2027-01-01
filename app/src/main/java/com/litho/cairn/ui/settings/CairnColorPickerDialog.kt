@@ -26,6 +26,7 @@ import com.google.android.material.textfield.TextInputLayout
 import com.litho.cairn.R
 import com.litho.cairn.theme.CairnAlertDialogBuilder
 import com.litho.cairn.theme.CairnTheme
+import com.litho.cairn.ui.common.CairnThemeControls
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
@@ -115,6 +116,7 @@ object CairnColorPickerDialog {
             setText(formatHex(currentColor))
         }
         inputLayout.addView(hexInput)
+        CairnThemeControls.applyTextInputStyle(inputLayout, hexInput, context)
 
         previewRow.addView(swatchCard)
         previewRow.addView(inputLayout)
@@ -255,6 +257,7 @@ object CairnColorPickerDialog {
             .create()
 
         dialog.setOnShowListener {
+            CairnThemeControls.applyTextInputStyle(inputLayout, hexInput, context)
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 val raw = hexInput.text?.toString()?.trim().orEmpty()
                 val normalized = if (raw.startsWith("#")) raw else "#$raw"

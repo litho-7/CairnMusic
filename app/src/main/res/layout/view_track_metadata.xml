@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<com.litho.cairn.ui.common.TrackMetadataLayout
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:layout_marginTop="4dp">
+
+    <TextView
+        android:id="@+id/tagTrackResolving"
+        style="@style/CairnTrackTag"
+        android:text="@string/track_resolving" />
+
+    <ImageView
+        android:id="@+id/iconDownloadedCheck"
+        android:layout_width="16dp"
+        android:layout_height="16dp"
+        android:contentDescription="@string/cd_download_done"
+        android:src="@drawable/ic_downloaded_check"
+        android:visibility="gone" />
+
+    <TextView
+        android:id="@+id/tagTrackSource"
+        style="@style/CairnTrackTag" />
+
+    <TextView
+        android:id="@+id/tagTrackOriginal"
+        style="@style/CairnTrackTag"
+        android:text="@string/track_original" />
+
+    <TextView
+        android:id="@+id/trackSubtitle"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:ellipsize="end"
+        android:maxLines="1"
+        android:textAppearance="?attr/textAppearanceCaption"
+        android:textColor="@color/cairn_text_secondary" />
+</com.litho.cairn.ui.common.TrackMetadataLayout>

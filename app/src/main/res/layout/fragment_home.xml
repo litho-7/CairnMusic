@@ -11,151 +11,183 @@
         android:orientation="vertical"
         android:paddingBottom="24dp">
 
-        <!-- Greeting in Home content area -->
-        <com.litho.cairn.ui.common.CairnBlockRevealTextView
-            android:id="@+id/textGreeting"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:maxLines="1"
-            android:paddingHorizontal="16dp"
-            android:paddingTop="16dp"
-            android:paddingBottom="8dp"
-            android:textAppearance="?attr/textAppearanceHeadline6"
-            android:textColor="@color/cairn_text_primary" />
-
-        <!-- MD2 Quick Action Buttons Row (Standard MD2 Outlined Buttons) -->
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal"
-            android:paddingHorizontal="16dp"
-            android:paddingBottom="8dp">
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnFavorites"
-                style="@style/Widget.MaterialComponents.Button.OutlinedButton"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_marginEnd="4dp"
-                android:layout_weight="1"
-                android:ellipsize="end"
-                android:maxLines="1"
-                android:text="@string/home_favorites"
-                android:textColor="@color/cairn_text_primary"
-                app:icon="@drawable/ic_favorite"
-                app:iconGravity="textStart"
-                app:iconPadding="8dp"
-                app:iconSize="18dp"
-                app:iconTint="@color/cairn_favorite_active"
-                app:strokeColor="@color/cairn_divider"
-                app:strokeWidth="1dp" />
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnShuffleAll"
-                style="@style/Widget.MaterialComponents.Button.OutlinedButton"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="4dp"
-                android:layout_weight="1"
-                android:ellipsize="end"
-                android:maxLines="1"
-                android:text="@string/home_shuffle_all"
-                android:textColor="@color/cairn_text_primary"
-                app:icon="@drawable/ic_shuffle"
-                app:iconGravity="textStart"
-                app:iconPadding="8dp"
-                app:iconSize="18dp"
-                app:iconTint="@color/cairn_primary"
-                app:strokeColor="@color/cairn_divider"
-                app:strokeWidth="1dp" />
-        </LinearLayout>
-
-        <!-- Recommended Section Header -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:gravity="center_vertical"
             android:orientation="horizontal"
-            android:paddingStart="16dp"
-            android:paddingTop="8dp"
-            android:paddingEnd="8dp"
-            android:paddingBottom="4dp">
+            android:paddingHorizontal="16dp"
+            android:paddingTop="20dp">
 
             <TextView
-                android:id="@+id/textRecommendedHeader"
+                android:id="@+id/textEditionDate"
+                style="@style/HomeCaption"
                 android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:maxLines="1"
-                android:text="@string/home_recommended"
-                android:textAppearance="?attr/textAppearanceSubtitle2"
-                android:textColor="@color/cairn_text_primary" />
+                android:layout_weight="1" />
 
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnRefreshRecommend"
-                style="@style/Widget.MaterialComponents.Button.TextButton"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:minWidth="0dp"
-                android:paddingHorizontal="12dp"
-                android:text="@string/home_refresh"
-                android:textColor="@color/cairn_secondary_text" />
+            <TextView
+                android:id="@+id/textIssue"
+                style="@style/HomeKicker"
+                android:layout_marginStart="8dp"
+                android:letterSpacing="0.08" />
         </LinearLayout>
 
-        <TextView
-            android:id="@+id/textEmptyRecommend"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:gravity="center"
-            android:paddingHorizontal="24dp"
-            android:paddingVertical="32dp"
-            android:text="@string/home_empty_recommend"
-            android:textAppearance="?attr/textAppearanceBody2"
-            android:textColor="@color/cairn_text_secondary"
-            android:visibility="gone" />
-
-        <androidx.recyclerview.widget.RecyclerView
-            android:id="@+id/recyclerRecommend"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:nestedScrollingEnabled="false" />
-
-        <!-- Plugin Charts Section (shown only when plugins provide charts) -->
         <LinearLayout
-            android:id="@+id/chartsSection"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:gravity="bottom"
+            android:orientation="horizontal"
+            android:paddingHorizontal="16dp"
+            android:paddingTop="4dp"
+            android:paddingBottom="12dp">
+
+            <com.litho.cairn.ui.common.CairnBlockRevealTextView
+                android:id="@+id/textGreeting"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:textAppearance="?attr/textAppearanceHeadline4"
+                android:textColor="@color/cairn_text_primary" />
+
+            <TextView
+                android:id="@+id/textEditionName"
+                style="@style/HomeCaption"
+                android:layout_width="0dp"
+                android:layout_weight="1"
+                android:gravity="end"
+                android:letterSpacing="0.12"
+                android:paddingBottom="4dp"
+                android:textAppearance="?attr/textAppearanceSubtitle1" />
+        </LinearLayout>
+
+        <View
+            style="@style/HomeRule"
+            android:layout_height="2dp"
+            android:background="@color/cairn_primary" />
+
+        <View
+            style="@style/HomeRule"
+            android:layout_marginTop="4dp"
+            android:background="@color/cairn_primary" />
+
+        <LinearLayout
+            android:id="@+id/emptyEdition"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_horizontal"
             android:orientation="vertical"
-            android:paddingTop="16dp"
+            android:padding="24dp"
             android:visibility="gone">
 
             <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:paddingHorizontal="16dp"
-                android:paddingBottom="8dp"
-                android:text="@string/home_charts"
-                android:textAppearance="?attr/textAppearanceSubtitle2"
-                android:textColor="@color/cairn_text_primary" />
+                style="@style/HomeCaption"
+                android:gravity="center"
+                android:text="@string/home_empty_recommend"
+                android:textAppearance="?attr/textAppearanceBody2" />
 
-            <androidx.recyclerview.widget.RecyclerView
-                android:id="@+id/recyclerCharts"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:clipToPadding="false"
-                android:paddingHorizontal="12dp" />
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnScan"
+                style="@style/HomeTextButton"
+                android:contentDescription="@string/action_scan"
+                android:text="@string/action_scan" />
         </LinearLayout>
 
-        <!-- Centered Plugin Source Footer (full flavor with enabled plugins only) -->
-        <TextView
-            android:id="@+id/textSourceFooter"
+        <LinearLayout
+            android:id="@+id/edition"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:gravity="center"
-            android:paddingHorizontal="16dp"
-            android:paddingTop="24dp"
-            android:textAppearance="?attr/textAppearanceCaption"
-            android:textColor="@color/cairn_text_secondary"
-            android:visibility="gone" />
+            android:orientation="vertical"
+            android:visibility="gone">
+
+            <include
+                android:id="@+id/lead"
+                layout="@layout/home_lead" />
+
+            <View style="@style/HomeRule" />
+
+            <com.litho.cairn.ui.home.HomeActionsLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:minHeight="56dp"
+                android:paddingStart="16dp"
+                android:paddingEnd="4dp">
+
+                <TextView
+                    android:id="@+id/textRecommendedHeader"
+                    style="@style/HomeSectionTitle"
+                    android:text="@string/home_recommended" />
+
+                <LinearLayout
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="end|center_vertical"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnPlayEdition"
+                        style="@style/HomeTextButton"
+                        android:contentDescription="@string/home_play_edition"
+                        android:text="@string/home_play_edition" />
+
+                    <ImageButton
+                        android:id="@+id/btnRefreshRecommend"
+                        style="@style/HomeIconButton"
+                        android:contentDescription="@string/home_refresh"
+                        android:src="@drawable/ic_refresh" />
+                </LinearLayout>
+            </com.litho.cairn.ui.home.HomeActionsLayout>
+
+            <LinearLayout
+                android:id="@+id/songs"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical" />
+        </LinearLayout>
+
+        <include
+            android:id="@+id/memory"
+            layout="@layout/home_memory" />
+
+        <include
+            android:id="@+id/album"
+            layout="@layout/home_album" />
+
+        <include
+            android:id="@+id/charts"
+            layout="@layout/item_chart_card" />
+
+        <LinearLayout
+            android:id="@+id/footer"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:visibility="gone">
+
+            <View
+                style="@style/HomeRule"
+                android:layout_marginBottom="16dp" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/textLibraryCount"
+                style="@style/HomeTextButton"
+                android:layout_gravity="center_horizontal"
+                android:contentDescription="@string/home_shuffle_library"
+                android:textAppearance="?attr/textAppearanceCaption"
+                android:textColor="@color/cairn_text_secondary"
+                android:visibility="gone"
+                app:icon="@drawable/ic_shuffle"
+                app:iconGravity="textStart"
+                app:iconTint="@color/cairn_text_secondary" />
+
+            <TextView
+                android:id="@+id/textSourceFooter"
+                style="@style/HomeCaption"
+                android:layout_gravity="center_horizontal"
+                android:gravity="center"
+                android:paddingHorizontal="16dp"
+                android:paddingTop="4dp"
+                android:visibility="gone" />
+        </LinearLayout>
     </LinearLayout>
 </androidx.core.widget.NestedScrollView>

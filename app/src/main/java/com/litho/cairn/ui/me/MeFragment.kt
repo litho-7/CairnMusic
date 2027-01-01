@@ -23,6 +23,7 @@ import com.litho.cairn.databinding.FragmentMeBinding
 import com.litho.cairn.flavor.PluginExecutionException
 import com.litho.cairn.ui.common.CairnFeedback
 import com.litho.cairn.ui.common.CairnMotion
+import com.litho.cairn.ui.common.CairnThemeControls
 import com.litho.cairn.ui.common.GroupAdapter
 import com.litho.cairn.ui.common.GroupRow
 import com.litho.cairn.ui.common.TrackActionsHelper
@@ -173,16 +174,27 @@ class MeFragment : Fragment() {
     }
 
     private fun showImportOnlinePlaylistDialog(locator: CairnServiceLocator) {
-        val (container, input) = TrackActionsHelper.createOutlinedInputView(
+        val (container, input, inputLayout) = TrackActionsHelper.createOutlinedInputView(
             context = requireContext(),
-            hint = "粘贴网易云 / QQ音乐 / 酷我歌单链接（或 wy:ID）"
+            hint = "粘贴歌单链接或 ID",
+            singleLine = false,
+            helperText = "支持网易云 / QQ音乐 / 酷我歌单链接，或 wy:ID / qq:ID / kw:ID"
         )
-        CairnAlertDialogBuilder(requireContext())
+        val dialog = CairnAlertDialogBuilder(requireContext())
             .setTitle("导入平台歌单")
             .setView(container)
-            .setPositiveButton(R.string.action_confirm) { _, _ ->
+            .setPositiveButton(R.string.action_confirm, null)
+            .setNegativeButton(R.string.action_cancel, null)
+            .create()
+        dialog.setOnShowListener {
+            CairnThemeControls.applyTextInputStyle(inputLayout, input, requireContext())
+            dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 val raw = input.text?.toString()?.trim().orEmpty()
-                if (raw.isEmpty()) return@setPositiveButton
+                if (raw.isEmpty()) {
+                    inputLayout.error = "请输入歌单链接或 ID"
+                    return@setOnClickListener
+                }
+                inputLayout.error = null
                 CairnFeedback.show(requireContext(), "正在解析歌单…")
                 viewLifecycleOwner.lifecycleScope.launch {
                     val imported = locator.flavorCapabilities.onlineSourceEngine.importPlaylist(raw)
@@ -190,12 +202,13 @@ class MeFragment : Fragment() {
                     if (imported == null) {
                         CairnFeedback.show(requireContext(), "未识别或无法导入该歌单")
                     } else {
+                        dialog.dismiss()
                         openOnlinePlaylist(imported, locator)
                     }
                 }
             }
-            .setNegativeButton(R.string.action_cancel, null)
-            .show()
+        }
+        dialog.show()
     }
 
     override fun onPause() {
@@ -224,24 +237,32 @@ class MeFragment : Fragment() {
     private fun showPlaylistMenu(anchor: View, playlist: Playlist, locator: CairnServiceLocator) {
         TrackActionsHelper.createOverflowMenu(requireContext(), anchor)
             .addItem("重命名", iconRes = R.drawable.ic_edit) {
-                val (container, input) = TrackActionsHelper.createOutlinedInputView(
+                val (container, input, inputLayout) = TrackActionsHelper.createOutlinedInputView(
                     context = requireContext(),
                     hint = "输入歌单名称",
                     initialText = playlist.name
                 )
-                CairnAlertDialogBuilder(requireContext())
+                val dialog = CairnAlertDialogBuilder(requireContext())
                     .setTitle("重命名歌单")
                     .setView(container)
-                    .setPositiveButton(R.string.action_confirm) { _, _ ->
-                        val next = input.text?.toString()?.trim().orEmpty()
-                        if (next.isNotEmpty()) {
-                            viewLifecycleOwner.lifecycleScope.launch {
-                                locator.repository.renamePlaylist(playlist.id, next)
-                            }
-                        }
-                    }
+                    .setPositiveButton(R.string.action_confirm, null)
                     .setNegativeButton(R.string.action_cancel, null)
-                    .show()
+                    .create()
+                dialog.setOnShowListener {
+                    CairnThemeControls.applyTextInputStyle(inputLayout, input, requireContext())
+                    dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                        val next = input.text?.toString()?.trim().orEmpty()
+                        if (next.isEmpty()) {
+                            inputLayout.error = "请输入歌单名称"
+                            return@setOnClickListener
+                        }
+                        viewLifecycleOwner.lifecycleScope.launch {
+                            locator.repository.renamePlaylist(playlist.id, next)
+                        }
+                        dialog.dismiss()
+                    }
+                }
+                dialog.show()
             }
             .addDivider()
             .addItem(R.string.action_delete, iconRes = R.drawable.ic_delete, destructive = true) {

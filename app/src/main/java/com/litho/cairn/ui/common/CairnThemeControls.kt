@@ -8,6 +8,7 @@ import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
+import android.view.View
 import android.widget.EditText
 import androidx.core.graphics.ColorUtils
 import androidx.interpolator.view.animation.FastOutSlowInInterpolator
@@ -230,6 +231,21 @@ object CairnThemeControls {
         editText: EditText,
         context: Context
     ) {
+        // Material owns the EditText background and several internal labels. Give them one
+        // palette owner so the generic window pass cannot replace the contrast-aware stroke.
+        if (inputLayout.getTag(R.id.cairn_theme_skip) != true) {
+            inputLayout.setTag(R.id.cairn_theme_skip, true)
+            val listener = CairnTheme.Listener { applyTextInputStyle(inputLayout, editText, context) }
+            inputLayout.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+                override fun onViewAttachedToWindow(v: View) {
+                    CairnTheme.addListener(listener)
+                    listener.onThemeChanged()
+                }
+
+                override fun onViewDetachedFromWindow(v: View) = CairnTheme.removeListener(listener)
+            })
+            if (inputLayout.isAttachedToWindow) CairnTheme.addListener(listener)
+        }
         val primary = CairnTheme.color(context, R.color.cairn_primary)
         val surface = CairnTheme.color(context, R.color.cairn_surface)
         val textPrimary = CairnTheme.color(context, R.color.cairn_text_primary)
@@ -248,15 +264,24 @@ object CairnThemeControls {
             arrayOf(FOCUSED_STATE, HOVERED_STATE, DISABLED_STATE, DEFAULT_STATE),
             intArrayOf(primary, primary, disabledStroke, unfocusedStroke)
         )
+        if (inputLayout.boxBackgroundMode == TextInputLayout.BOX_BACKGROUND_OUTLINE) {
+            inputLayout.boxBackgroundColor = Color.TRANSPARENT
+        }
         inputLayout.setBoxStrokeColorStateList(strokeCsl)
         inputLayout.defaultHintTextColor = ColorStateList.valueOf(textSecondary)
         inputLayout.hintTextColor = ColorStateList.valueOf(primary)
         inputLayout.setHelperTextColor(ColorStateList.valueOf(textSecondary))
+        inputLayout.placeholderTextColor = ColorStateList.valueOf(textSecondary)
+        inputLayout.setCounterTextColor(ColorStateList.valueOf(textSecondary))
+        inputLayout.setCounterOverflowTextColor(ColorStateList.valueOf(error))
         inputLayout.setErrorTextColor(ColorStateList.valueOf(error))
+        inputLayout.setErrorIconTintList(ColorStateList.valueOf(error))
         inputLayout.boxStrokeErrorColor = ColorStateList.valueOf(error)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             inputLayout.cursorColor = ColorStateList.valueOf(primary)
+            inputLayout.cursorErrorColor = ColorStateList.valueOf(error)
         }
+        inputLayout.setStartIconTintList(ColorStateList.valueOf(textSecondary))
         inputLayout.setEndIconTintList(ColorStateList.valueOf(textSecondary))
 
         editText.setTextColor(textPrimary)

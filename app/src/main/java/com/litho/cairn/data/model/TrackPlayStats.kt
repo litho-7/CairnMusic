@@ -10,5 +10,6 @@ data class TrackPlayStats(
     val skipCount: Int = 0,
     val lastPlayedAtMs: Long = 0L,
     val playCount: Int = 0,
-    val totalListenMs: Long = 0L
+    val totalListenMs: Long = 0L,
+    val firstListenAtMs: Long = 0L
 )

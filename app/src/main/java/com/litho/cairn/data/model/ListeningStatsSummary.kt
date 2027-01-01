@@ -1,5 +1,7 @@
 package com.litho.cairn.data.model
 
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 
 data class AppUsageStats(
@@ -40,6 +42,9 @@ data class ListeningStatsDetail(
 )
 
 object ListeningStatsFormatter {
+
+    fun formatTimestamp(timeMs: Long): String =
+        SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date(timeMs))
 
     /**
      * Compact duration string for dense summary cards (e.g. "0m", "42m", "3.5h", "128h").

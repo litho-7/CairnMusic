@@ -18,7 +18,6 @@ import android.widget.LinearLayout
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import androidx.recyclerview.widget.SimpleItemAnimator
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.textfield.TextInputEditText
 import com.google.android.material.textfield.TextInputLayout
 import com.litho.cairn.R
@@ -35,6 +34,9 @@ import com.litho.cairn.databinding.SheetLinkLocalTrackBinding
 import com.litho.cairn.databinding.SheetTrackListBinding
 import com.litho.cairn.ui.player.PlayerActivity
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 
 object TrackActionsHelper {
@@ -60,11 +62,19 @@ object TrackActionsHelper {
         )
     }
 
+    data class OutlinedInput(
+        val container: View,
+        val editText: TextInputEditText,
+        val inputLayout: TextInputLayout
+    )
+
     fun createOutlinedInputView(
         context: Context,
         hint: CharSequence,
-        initialText: CharSequence? = null
-    ): Pair<View, TextInputEditText> {
+        initialText: CharSequence? = null,
+        singleLine: Boolean = true,
+        helperText: CharSequence? = null
+    ): OutlinedInput {
         val density = context.resources.displayMetrics.density
         val hPad = (24 * density).toInt()
         val topPad = (16 * density).toInt()
@@ -72,7 +82,10 @@ object TrackActionsHelper {
         val container = FrameLayout(context).apply {
             setPadding(hPad, topPad, hPad, bottomPad)
         }
-        val (til, editText) = createOutlinedTextField(context, hint, initialText)
+        val (til, editText) = createOutlinedTextField(context, hint, initialText, singleLine)
+        if (!helperText.isNullOrBlank()) {
+            til.helperText = helperText
+        }
         container.addView(
             til,
             FrameLayout.LayoutParams(
@@ -80,7 +93,7 @@ object TrackActionsHelper {
                 FrameLayout.LayoutParams.WRAP_CONTENT
             )
         )
-        return container to editText
+        return OutlinedInput(container, editText, til)
     }
 
     fun createOutlinedTextField(
@@ -113,6 +126,7 @@ object TrackActionsHelper {
                 LinearLayout.LayoutParams.WRAP_CONTENT
             )
         )
+        CairnThemeControls.applyTextInputStyle(til, editText, context)
         return til to editText
     }
 
@@ -133,6 +147,31 @@ object TrackActionsHelper {
         )
     }
 
+    fun playNext(context: Context, track: Track, feedbackHostView: View? = null) {
+        CairnServiceLocator.get(context).playbackController.playNext(track)
+        showScopedFeedback(context, feedbackHostView, "已加入下一首播放")
+    }
+
+    fun toggleFavorite(context: Context, scope: CoroutineScope, track: Track, feedbackHostView: View? = null) {
+        val repository = CairnServiceLocator.get(context).repository
+        scope.launch {
+            val nowFav = repository.toggleFavorite(track)
+            showScopedFeedback(
+                context = context,
+                hostView = feedbackHostView,
+                message = if (nowFav) "已添加到我喜欢的音乐" else "已取消喜欢",
+                actionLabel = if (!nowFav) context.getString(R.string.action_undo) else null,
+                onAction = if (!nowFav) {
+                    {
+                        scope.launch {
+                            if (!repository.isFavoriteTrack(track)) repository.toggleFavorite(track)
+                        }
+                    }
+                } else null
+            )
+        }
+    }
+
     fun showTrackOverflowMenu(
         context: Context,
         anchor: View,
@@ -144,6 +183,24 @@ object TrackActionsHelper {
         onLinkStateChanged: (() -> Unit)? = null
     ) {
         val locator = CairnServiceLocator.get(context)
+        fun CairnOverflowMenu.addRemoveAction() {
+            if (removablePlaylistId != null) {
+                addItem(R.string.action_remove_from_playlist, iconRes = R.drawable.ic_close, destructive = true) {
+                    scope.launch {
+                        locator.repository.removeTrackFromPlaylist(removablePlaylistId, track.id)
+                        onRemovedFromPlaylist?.invoke()
+                        showScopedFeedback(context, feedbackHostView, "已从歌单移除")
+                    }
+                }
+            }
+        }
+        if (track.isUnavailable) {
+            createOverflowMenu(context, anchor).apply {
+                addRemoveAction()
+                show()
+            }
+            return
+        }
         val isFav = locator.repository.isFavoriteTrack(track)
         val onlineEnabled = locator.flavorCapabilities.isOnlineEnabled
         val matchedLocalForOnline = if (onlineEnabled && track.isOnline) {
@@ -159,27 +216,13 @@ object TrackActionsHelper {
 
         createOverflowMenu(context, anchor).apply {
             addItem(R.string.action_play_next, iconRes = R.drawable.ic_queue_music) {
-                locator.playbackController.playNext(track)
-                showScopedFeedback(context, feedbackHostView, "已加入下一首播放")
+                playNext(context, track, feedbackHostView)
             }
             addItem(
                 title = if (isFav) "取消喜欢" else "加入我喜欢",
                 iconRes = if (isFav) R.drawable.ic_favorite else R.drawable.ic_favorite_border
             ) {
-                scope.launch {
-                    val nowFav = locator.repository.toggleFavorite(track)
-                    showScopedFeedback(
-                        context = context,
-                        hostView = feedbackHostView,
-                        message = if (nowFav) "已添加到我喜欢的音乐" else "已取消喜欢",
-                        actionLabel = if (!nowFav) context.getString(R.string.action_undo) else null,
-                        onAction = if (!nowFav) {
-                            {
-                                scope.launch { locator.repository.toggleFavorite(track) }
-                            }
-                        } else null
-                    )
-                }
+                toggleFavorite(context, scope, track, feedbackHostView)
             }
             addItem(R.string.action_add_to_playlist, iconRes = R.drawable.ic_add_box) {
                 showAddToPlaylistDialog(context, scope, track, feedbackHostView)
@@ -256,15 +299,7 @@ object TrackActionsHelper {
                     }
                 }
             }
-            if (removablePlaylistId != null) {
-                addItem(R.string.action_remove_from_playlist, iconRes = R.drawable.ic_close, destructive = true) {
-                    scope.launch {
-                        locator.repository.removeTrackFromPlaylist(removablePlaylistId, track.id)
-                        onRemovedFromPlaylist?.invoke()
-                        showScopedFeedback(context, feedbackHostView, "已从歌单移除")
-                    }
-                }
-            }
+            addRemoveAction()
             if (track.isLocal) {
                 addItem(R.string.action_delete_track, iconRes = R.drawable.ic_delete, destructive = true) {
                     showDeleteTrackConfirmDialog(
@@ -363,6 +398,9 @@ object TrackActionsHelper {
             }
         }
         renderCandidates("")
+        sheet.setOnShowListener {
+            CairnThemeControls.applyTextInputStyle(binding.tilFilterLocal, binding.editFilterLocal, context)
+        }
         sheet.show()
     }
 
@@ -514,21 +552,29 @@ object TrackActionsHelper {
         onCreated: ((Long) -> Unit)? = null
     ) {
         val locator = CairnServiceLocator.get(context)
-        val (container, input) = createOutlinedInputView(context, "输入歌单名称")
-        CairnAlertDialogBuilder(context)
+        val (container, input, inputLayout) = createOutlinedInputView(context, "输入歌单名称")
+        val dialog = CairnAlertDialogBuilder(context)
             .setTitle(R.string.action_create_playlist)
             .setView(container)
-            .setPositiveButton(R.string.action_confirm) { _, _ ->
-                val name = input.text?.toString()?.trim().orEmpty()
-                if (name.isNotEmpty()) {
-                    scope.launch {
-                        val id = locator.repository.createPlaylist(name)
-                        onCreated?.invoke(id)
-                    }
-                }
-            }
+            .setPositiveButton(R.string.action_confirm, null)
             .setNegativeButton(R.string.action_cancel, null)
-            .show()
+            .create()
+        dialog.setOnShowListener {
+            CairnThemeControls.applyTextInputStyle(inputLayout, input, context)
+            dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val name = input.text?.toString()?.trim().orEmpty()
+                if (name.isEmpty()) {
+                    inputLayout.error = "请输入歌单名称"
+                    return@setOnClickListener
+                }
+                scope.launch {
+                    val id = locator.repository.createPlaylist(name)
+                    onCreated?.invoke(id)
+                }
+                dialog.dismiss()
+            }
+        }
+        dialog.show()
     }
 
     fun showTrackListSheet(
@@ -549,23 +595,53 @@ object TrackActionsHelper {
         CairnTypography.applyToHierarchy(binding.root)
 
         var currentTracks = tracks
-        binding.sheetTitle.text = "$title (${tracks.size})"
+        var playableTracks = tracks
+        lateinit var adapter: TrackAdapter
 
-        fun computeDownloadedIds(): Set<String> = currentTracks.mapNotNullTo(HashSet()) { t ->
-            when {
-                t.isPairedOnlineLocal() -> t.id
-                t.isOnline && locator.repository.findMatchedLocalTrack(t) != null -> t.id
-                else -> null
+        fun updatePlayAll() {
+            binding.btnPlayAll.visibility =
+                if (showPlayAll && playableTracks.isNotEmpty() && !locator.playbackController.state.value.isResolving) {
+                    View.VISIBLE
+                } else View.GONE
+        }
+
+        fun updateTracks(items: List<Track>) {
+            currentTracks = items
+            playableTracks = if (items.any { it.isUnavailable }) items.filterNot { it.isUnavailable } else items
+            val downloadedIds = items.mapNotNullTo(HashSet()) { track ->
+                when {
+                    track.isUnavailable -> null
+                    track.isPairedOnlineLocal() -> track.id
+                    track.isOnline && locator.repository.findMatchedLocalTrack(track) != null -> track.id
+                    else -> null
+                }
+            }
+            adapter.submitResults(items, downloadedIds)
+            binding.sheetTitle.text = "$title (${items.size})"
+            binding.sheetEmpty.visibility = if (items.isEmpty()) View.VISIBLE else View.GONE
+            updatePlayAll()
+        }
+
+        fun refreshTransientList(removedId: String? = null) {
+            if (playlistId != null) return // Saved playlists follow repository updates below.
+            if (context is PlayerActivity && onPlayAll != null) {
+                updateTracks(locator.playbackController.state.value.queue)
+            } else {
+                val locals = locator.repository.localTracks.value.associateBy { it.id }
+                updateTracks(currentTracks.filterNot { it.id == removedId }.map { locals[it.id] ?: it })
             }
         }
 
-        lateinit var adapter: TrackAdapter
         adapter = TrackAdapter(
             artworkLoader = locator.artworkLoader,
-            onTrackClick = { track, index, coverView ->
+            onlineEnabled = locator.flavorCapabilities.isOnlineEnabled,
+            onTrackClick = click@{ track, position, coverView ->
+                // Preserve duplicate queue positions. Only playlists may contain unavailable rows.
+                val index = if (playlistId == null) position else playableTracks.indexOfFirst { it.id == track.id }
+                if (index < 0) return@click
                 val origin = CairnMotion.resolvePlayerOrigin(context, coverView)
                 if (onPlayAll != null) {
-                    onPlayAll(currentTracks, index)
+                    onPlayAll(playableTracks, index)
                     if (context is PlayerActivity) {
                         dialog.dismiss()
                     } else {
@@ -573,7 +649,7 @@ object TrackActionsHelper {
                         CairnMotion.registerOriginDialog(dialog)
                     }
                 } else if (track.isLocal || locator.repository.findMatchedLocalTrack(track) != null) {
-                    locator.playbackController.playTracks(currentTracks, index)
+                    locator.playbackController.playTracks(playableTracks, index)
                     openPlayerFromRect(context = context, origin = origin)
                     CairnMotion.registerOriginDialog(dialog)
                 } else {
@@ -582,7 +658,7 @@ object TrackActionsHelper {
                         openPlayerFromRect(context = context, origin = origin)
                         CairnMotion.registerOriginDialog(dialog)
                     } else {
-                        locator.playbackController.playTracks(currentTracks, index) {
+                        locator.playbackController.playTracks(playableTracks, index) {
                             if (dialog.isShowing) dialog.dismiss()
                         }
                     }
@@ -596,16 +672,8 @@ object TrackActionsHelper {
                     track = track,
                     removablePlaylistId = playlistId,
                     feedbackHostView = binding.root,
-                    onRemovedFromPlaylist = {
-                        currentTracks = currentTracks.filterNot { it.id == track.id }
-                        adapter.submitList(currentTracks)
-                        adapter.setDownloadedTrackIds(computeDownloadedIds())
-                        binding.sheetTitle.text = "$title (${currentTracks.size})"
-                        binding.sheetEmpty.visibility = if (currentTracks.isEmpty()) View.VISIBLE else View.GONE
-                    },
-                    onLinkStateChanged = {
-                        adapter.setDownloadedTrackIds(computeDownloadedIds())
-                    }
+                    onRemovedFromPlaylist = { refreshTransientList(track.id) },
+                    onLinkStateChanged = { refreshTransientList() }
                 )
             },
             onCancelResolving = {
@@ -614,13 +682,19 @@ object TrackActionsHelper {
         )
         adapter.setActiveTrackId(locator.playbackController.state.value.currentTrack?.id)
         adapter.setResolvingTrackId(locator.playbackController.state.value.resolvingTrack?.id)
-        adapter.setDownloadedTrackIds(computeDownloadedIds())
 
         binding.btnCancelResolve.setOnClickListener {
             locator.playbackController.cancelResolving()
         }
 
         val observerJob = scope.launch {
+            if (playlistId != null) launch {
+                // Include undo, rescans and link changes while the sheet is open.
+                val repository = locator.repository
+                combine(repository.playlists, repository.localTracks) { _, _ -> Unit }
+                    .drop(1)
+                    .collectLatest { updateTracks(repository.getTracksInPlaylist(playlistId)) }
+            }
             locator.playbackController.state.collect { state ->
                 adapter.setActiveTrackId(state.currentTrack?.id)
                 adapter.setResolvingTrackId(state.resolvingTrack?.id)
@@ -628,8 +702,7 @@ object TrackActionsHelper {
                     if (state.isResolving) View.VISIBLE else View.GONE
                 binding.btnCancelResolve.visibility =
                     if (state.isResolving) View.VISIBLE else View.GONE
-                binding.btnPlayAll.visibility =
-                    if (!showPlayAll || state.isResolving || currentTracks.isEmpty()) View.GONE else View.VISIBLE
+                updatePlayAll()
                 state.lastError?.let { error ->
                     CairnFeedback.showOnView(binding.root, error, longDuration = true)
                     locator.playbackController.clearError()
@@ -641,8 +714,7 @@ object TrackActionsHelper {
         binding.sheetRecyclerView.layoutManager = LinearLayoutManager(context)
         (binding.sheetRecyclerView.itemAnimator as? SimpleItemAnimator)?.supportsChangeAnimations = false
         binding.sheetRecyclerView.adapter = adapter
-        adapter.submitList(currentTracks)
-        binding.sheetEmpty.visibility = if (currentTracks.isEmpty()) View.VISIBLE else View.GONE
+        updateTracks(tracks)
 
         binding.btnSaveAsPlaylist.visibility =
             if (allowSaveAsLocalPlaylist && playlistId == null && currentTracks.isNotEmpty()) {
@@ -654,25 +726,19 @@ object TrackActionsHelper {
             showSaveTracksAsPlaylistDialog(context, scope, title, currentTracks, binding.root)
         }
 
-        binding.btnPlayAll.visibility =
-            if (!showPlayAll || currentTracks.isEmpty() || locator.playbackController.state.value.isResolving) {
-                View.GONE
-            } else {
-                View.VISIBLE
-            }
         binding.btnPlayAll.setOnClickListener {
-            if (currentTracks.isNotEmpty()) {
-                val first = currentTracks.first()
+            if (playableTracks.isNotEmpty()) {
+                val first = playableTracks.first()
                 if (onPlayAll != null) {
-                    onPlayAll(currentTracks, 0)
+                    onPlayAll(playableTracks, 0)
                     dialog.dismiss()
                     openPlayer(context)
                 } else if (first.isLocal || locator.repository.findMatchedLocalTrack(first) != null) {
-                    locator.playbackController.playTracks(currentTracks, 0)
+                    locator.playbackController.playTracks(playableTracks, 0)
                     dialog.dismiss()
                     openPlayer(context)
                 } else {
-                    locator.playbackController.playTracks(currentTracks, 0) {
+                    locator.playbackController.playTracks(playableTracks, 0) {
                         if (dialog.isShowing) dialog.dismiss()
                     }
                 }
@@ -691,12 +757,12 @@ object TrackActionsHelper {
     ) {
         if (tracks.isEmpty()) return
         val locator = CairnServiceLocator.get(context)
-        val (container, input) = createOutlinedInputView(
+        val (container, input, inputLayout) = createOutlinedInputView(
             context = context,
             hint = "输入本地歌单名称",
             initialText = defaultName
         )
-        CairnAlertDialogBuilder(context)
+        val dialog = CairnAlertDialogBuilder(context)
             .setTitle("存为本地歌单")
             .setView(container)
             .setPositiveButton(R.string.action_confirm) { _, _ ->
@@ -707,7 +773,11 @@ object TrackActionsHelper {
                 }
             }
             .setNegativeButton(R.string.action_cancel, null)
-            .show()
+            .create()
+        dialog.setOnShowListener {
+            CairnThemeControls.applyTextInputStyle(inputLayout, input, context)
+        }
+        dialog.show()
     }
 
     fun showTrashDialog(

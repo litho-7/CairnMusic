@@ -328,6 +328,15 @@ class CairnPlaybackService : MediaSessionService() {
                 syncBufferingWatchdog(player)
             }
 
+            override fun onEvents(player: Player, events: Player.Events) {
+                // A gapless transition can change the track without toggling isPlaying.
+                if (!player.isPlaying) return
+                if (!events.containsAny(Player.EVENT_MEDIA_ITEM_TRANSITION, Player.EVENT_IS_PLAYING_CHANGED)) return
+                val trackId = player.currentMediaItem?.mediaId ?: return
+                val startedAt = System.currentTimeMillis()
+                serviceScope.launch { locator.repository.recordFirstListen(trackId, startedAt) }
+            }
+
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 if (isPlaying) {
                     playingTrackId = player.currentMediaItem?.mediaId ?: currentTrackId

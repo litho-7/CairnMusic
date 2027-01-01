@@ -38,6 +38,7 @@ import com.litho.cairn.theme.CairnAlertDialogBuilder
 import com.litho.cairn.theme.CairnTheme
 import com.litho.cairn.ui.common.CairnFeedback
 import com.litho.cairn.ui.common.CairnMotion
+import com.litho.cairn.ui.common.CairnThemeControls
 import com.litho.cairn.ui.common.TrackActionsHelper
 import com.litho.cairn.ui.common.enableSeamlessEdgeToEdge
 import kotlinx.coroutines.Dispatchers
@@ -353,7 +354,7 @@ class MetadataServiceActivity : AppCompatActivity() {
         updateEditorNavSummary(headersRow, formatHeadersSummary(headersJson))
         updateEditorNavSummary(scriptRow, formatScriptSummary(scriptText))
 
-        CairnAlertDialogBuilder(this)
+        val dialog = CairnAlertDialogBuilder(this)
             .setTitle(if (existing == null) "添加服务" else "编辑服务")
             .setView(root)
             .setPositiveButton(R.string.action_confirm) { _, _ ->
@@ -374,7 +375,13 @@ class MetadataServiceActivity : AppCompatActivity() {
                     }
             }
             .setNegativeButton(R.string.action_cancel, null)
-            .show()
+            .create()
+        dialog.setOnShowListener {
+            CairnThemeControls.applyTextInputStyle(nameTil, nameInput, this)
+            CairnThemeControls.applyTextInputStyle(providerTil, providerInput, this)
+            CairnThemeControls.applyTextInputStyle(urlTil, urlInput, this)
+        }
+        dialog.show()
     }
 
     private fun addEditorNavRow(

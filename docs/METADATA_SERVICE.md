@@ -108,7 +108,7 @@
 | `album` | `string` | `albumName` | 专辑名称。 |
 | `albumId` | `string` | — | 专辑 ID。 |
 | `durationMs` | `number` | `duration` | 时长（毫秒）；若 `duration` 落在 `1..10000` 区间，客户端会自动按秒乘以 `1000` 转换。 |
-| `artworkUrl` | `string` | `cover`、`img` | 封面图地址（`http://` 会自动规范为 `https://`，并经安全校验）。 |
+| `artworkUrl` | `string` | `cover`、`img`、`picUrl`、`coverUrl`、`coverImgUrl` | 封面图地址（`http://` 会自动规范为 `https://`，并经安全校验）。 |
 | `songId` | `string` | — | 透传给 LX 音源 `musicInfo` 的辅助歌曲 ID（缺省同 `id`）。 |
 | `strMediaMid` | `string` | — | 透传给 LX 音源 `musicInfo` 的媒体标识（可选）。 |
 | `hash` | `string` | — | 透传给 LX 音源 `musicInfo` 的文件哈希（可选）。 |
@@ -154,7 +154,7 @@ Cairn 客户端**不在本地写死原唱关键词猜测逻辑**，搜索列表�
 
 ### 4.4 榜单对象（`ChartItem`）与歌单对象（`PlaylistResult`）
 
-- **`ChartItem`**：`id`（必填）、`title`（兼容 `name`，必填）、`platform`、`platformName`、`description`、可选内联 `tracks`。
+- **`ChartItem`**：`id`（必填）、`title`（兼容 `name`，必填）、`platform`、`platformName`、`description`、可选榜单封面 `coverUrl`（也支持曲目封面字段）与可选内联 `tracks`。每首歌的封面取自对应的 `TrackItem`。
 - **`PlaylistResult`**：`id`、`title`（兼容 `name`，必填）、`platform`、`platformName`、`coverUrl`（兼容 `cover`）、`creator`、`description`、`tracks`（`TrackItem[]`）。
 
 ---

@@ -113,6 +113,16 @@ class CairnBlockRevealTextView @JvmOverloads constructor(
         invalidate()
     }
 
+    /** Starts a held reveal after a transition, without replaying if the fallback already ran. */
+    fun revealHeldEntrance(
+        durationMs: Long,
+        tone: BlockTone = BlockTone.ACCENT,
+        startDelayMs: Long = 0L
+    ) {
+        if (revealState != RevealState.PENDING_ENTRANCE_HIDDEN || pendingEntrance != null) return
+        prepareEntranceReveal(tone = tone, startDelayMs = startDelayMs, durationMs = durationMs)
+    }
+
     /**
      * Arms a zero-flash entrance wipe synchronously before Frame 0, then starts on the exact
      * pre-draw frame once laid out and visible.

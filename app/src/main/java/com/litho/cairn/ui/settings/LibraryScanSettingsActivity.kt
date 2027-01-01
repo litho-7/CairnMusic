@@ -387,7 +387,7 @@ class LibraryScanSettingsActivity : AppCompatActivity() {
         CairnThemeControls.applyTextInputStyle(inputLayout, editText, this)
         container.addView(inputLayout)
 
-        CairnAlertDialogBuilder(this)
+        val dialog = CairnAlertDialogBuilder(this)
             .setTitle("添加排除文件夹")
             .setView(container)
             .setNegativeButton(R.string.action_cancel, null)
@@ -400,7 +400,11 @@ class LibraryScanSettingsActivity : AppCompatActivity() {
                     CairnFeedback.show(this, "路径为空或已存在于排除列表")
                 }
             }
-            .show()
+            .create()
+        dialog.setOnShowListener {
+            CairnThemeControls.applyTextInputStyle(inputLayout, editText, this)
+        }
+        dialog.show()
     }
 
     private fun confirmResetRules() {

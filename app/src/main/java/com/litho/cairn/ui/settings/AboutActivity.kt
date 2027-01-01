@@ -4,6 +4,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.graphics.Rect
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -16,7 +17,6 @@ import com.litho.cairn.R
 import com.litho.cairn.databinding.ActivityAboutBinding
 import com.litho.cairn.theme.CairnTheme
 import com.litho.cairn.theme.CairnTypography
-import com.litho.cairn.ui.common.CairnBlockRevealTextView
 import com.litho.cairn.ui.common.CairnFeedback
 import com.litho.cairn.ui.common.CairnMotion
 import com.litho.cairn.ui.common.enableSeamlessEdgeToEdge
@@ -48,11 +48,7 @@ class AboutActivity : AppCompatActivity() {
         binding.dividerAboutTop.setBackgroundColor(CairnTheme.color(this, R.color.cairn_divider))
         CairnTypography.markRole(binding.textAboutAppName, CairnTypography.Role.SERIF_DISPLAY)
         if (savedInstanceState == null) {
-            binding.textAboutAppName.prepareEntranceReveal(
-                tone = CairnBlockRevealTextView.BlockTone.ACCENT,
-                startDelayMs = 140L,
-                durationMs = 420L
-            )
+            binding.textAboutAppName.holdHiddenForEntrance()
         }
 
         val edition = if (BuildConfig.IS_FULL) "Full" else "Store"
@@ -60,6 +56,21 @@ class AboutActivity : AppCompatActivity() {
         binding.textAboutVersion.text = "版本 ${BuildConfig.VERSION_NAME} ($edition$channelLabel)"
 
         buildInfoRows(edition)
+    }
+
+    override fun onEnterAnimationComplete() {
+        super.onEnterAnimationComplete()
+        val title = binding.textAboutAppName
+        if (title.getLocalVisibleRect(Rect())) {
+            title.revealHeldEntrance(durationMs = 420L)
+        } else {
+            title.cancelReveal()
+        }
+    }
+
+    override fun onStop() {
+        binding.textAboutAppName.cancelReveal()
+        super.onStop()
     }
 
     private fun buildInfoRows(edition: String) {

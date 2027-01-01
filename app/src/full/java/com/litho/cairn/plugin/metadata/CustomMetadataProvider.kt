@@ -542,6 +542,9 @@ class CustomMetadataProvider(
                         platform = platform,
                         platformName = platformName,
                         description = desc,
+                        coverUrl = NativeMetadataUtils.validateArtworkUrl(
+                            obj.str("coverUrl")?.takeIf { it.isNotBlank() } ?: obj.artworkUrl()
+                        ),
                         tracks = tracks
                     )
                 )
@@ -580,6 +583,10 @@ class CustomMetadataProvider(
             )
         }
 
+        private fun MiniJson.JsonObj.artworkUrl(): String? =
+            sequenceOf("artworkUrl", "cover", "img", "picUrl", "coverUrl", "coverImgUrl")
+                .firstNotNullOfOrNull { key -> str(key)?.takeIf { it.isNotBlank() } }
+
         private fun parseTracksArray(arr: MiniJson.JsonArr, fallbackPlatform: String): List<Track> {
             val defaultCode = fallbackPlatform.trim().lowercase().ifEmpty { DEFAULT_PLATFORM }
             val out = ArrayList<Track>(arr.size)
@@ -596,7 +603,6 @@ class CustomMetadataProvider(
                 val durationMs = item.long("durationMs") ?: item.long("duration")?.let {
                     if (it in 1..10_000L) it * 1000L else it
                 } ?: 0L
-                val artworkUrl = item.str("artworkUrl") ?: item.str("cover") ?: item.str("img")
                 val strMediaMid = item.str("strMediaMid")?.trim().orEmpty()
                 val hash = item.str("hash")?.trim().orEmpty()
                 val copyrightId = item.str("copyrightId")?.trim().orEmpty()
@@ -623,7 +629,7 @@ class CustomMetadataProvider(
                         album = album,
                         albumId = albumId,
                         durationMs = durationMs.coerceAtLeast(0L),
-                        artworkUrl = artworkUrl,
+                        artworkUrl = item.artworkUrl(),
                         songId = item.str("songId")?.trim()?.takeIf { it.isNotEmpty() } ?: id,
                         strMediaMid = strMediaMid,
                         hash = hash,

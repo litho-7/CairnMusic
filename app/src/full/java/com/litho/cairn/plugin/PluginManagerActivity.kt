@@ -549,12 +549,12 @@ class PluginManagerActivity : AppCompatActivity() {
     }
 
     private fun showImportDirectUrlDialog(engine: OnlineSourceEngine) {
-        val (container, input) = TrackActionsHelper.createOutlinedInputView(
+        val (container, input, inputLayout) = TrackActionsHelper.createOutlinedInputView(
             context = this,
             hint = "LX 2.0 音源 .js 直链"
         )
         input.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
-        CairnAlertDialogBuilder(this)
+        val dialog = CairnAlertDialogBuilder(this)
             .setTitle("从直链导入 .js 音源")
             .setView(container)
             .setPositiveButton("导入") { _, _ ->
@@ -576,7 +576,11 @@ class PluginManagerActivity : AppCompatActivity() {
                 }
             }
             .setNegativeButton(R.string.action_cancel, null)
-            .show()
+            .create()
+        dialog.setOnShowListener {
+            CairnThemeControls.applyTextInputStyle(inputLayout, input, this)
+        }
+        dialog.show()
     }
 
     override fun onResume() {

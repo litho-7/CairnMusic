@@ -57,6 +57,8 @@ class LibraryTabFragment : Fragment() {
 
     private fun bindSongs(locator: CairnServiceLocator) {
         val adapter = TrackAdapter(
+            surface = TrackAdapter.Surface.LIBRARY,
+            onlineEnabled = locator.flavorCapabilities.isOnlineEnabled,
             artworkLoader = locator.artworkLoader,
             onTrackClick = { _, index, coverView ->
                 val tracks = locator.repository.localTracks.value

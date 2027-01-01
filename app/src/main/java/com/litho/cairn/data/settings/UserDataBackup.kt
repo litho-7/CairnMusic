@@ -12,7 +12,8 @@ data class PlayStatsBackupEntry(
     val skipCount: Int,
     val lastPlayedAt: Long,
     val playCount: Int = 0,
-    val totalListenMs: Long = 0L
+    val totalListenMs: Long = 0L,
+    val firstListenAt: Long = 0L
 )
 
 data class PlaylistTrackBackupEntry(
@@ -70,7 +71,7 @@ object UserDataBackupCodec {
         append("  \"playStats\": [\n")
         append(
             data.playStats.joinToString(",\n") { s ->
-                "    {\"trackId\": ${quote(s.trackId)}, \"playCount\": ${s.playCount}, \"completeCount\": ${s.completeCount}, \"skipCount\": ${s.skipCount}, \"totalListenMs\": ${s.totalListenMs}, \"lastPlayedAt\": ${s.lastPlayedAt}}"
+                "    {\"trackId\": ${quote(s.trackId)}, \"playCount\": ${s.playCount}, \"completeCount\": ${s.completeCount}, \"skipCount\": ${s.skipCount}, \"totalListenMs\": ${s.totalListenMs}, \"firstListenAt\": ${s.firstListenAt}, \"lastPlayedAt\": ${s.lastPlayedAt}}"
             }
         )
         append("\n  ],\n")
@@ -160,6 +161,7 @@ object UserDataBackupCodec {
                 trackId = trackId,
                 completeCount = (m.intVal("completeCount") ?: 0).coerceAtLeast(0),
                 skipCount = (m.intVal("skipCount") ?: 0).coerceAtLeast(0),
+                firstListenAt = (m.longVal("firstListenAt") ?: 0L).coerceAtLeast(0L),
                 lastPlayedAt = (m.longVal("lastPlayedAt") ?: 0L).coerceAtLeast(0L),
                 playCount = (m.intVal("playCount") ?: 0).coerceAtLeast(0),
                 totalListenMs = (m.longVal("totalListenMs") ?: 0L).coerceAtLeast(0L)

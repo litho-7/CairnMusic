@@ -26,6 +26,7 @@ import com.litho.cairn.data.local.pairedOnlineMarker
 import com.litho.cairn.data.local.resolvedOnlinePlatformCode
 import com.litho.cairn.data.local.toOnlineTrackIdentity
 import com.litho.cairn.data.local.usesOnlinePlaybackStyle
+import com.litho.cairn.data.model.ListeningStatsFormatter
 import com.litho.cairn.data.model.MusicPlatform
 import com.litho.cairn.data.model.Track
 import com.litho.cairn.data.model.TrackPlayStats
@@ -43,9 +44,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 /**
  * Standalone MD2 screen displaying sectioned track metadata, technical audio specs,
@@ -200,8 +198,15 @@ class TrackInfoActivity : AppCompatActivity() {
         }
         addInfoRow(binding.containerStatsRows, "播放次数", countSummary)
 
+        val firstListenText = if (stats.firstListenAtMs > 0L) {
+            ListeningStatsFormatter.formatTimestamp(stats.firstListenAtMs)
+        } else {
+            getString(R.string.stats_first_listen_unknown)
+        }
+        addInfoRow(binding.containerStatsRows, getString(R.string.stats_first_listen), firstListenText)
+
         val lastPlayedText = if (stats.lastPlayedAtMs > 0L) {
-            formatTimestamp(stats.lastPlayedAtMs)
+            ListeningStatsFormatter.formatTimestamp(stats.lastPlayedAtMs)
         } else {
             "暂无播放记录"
         }
@@ -487,11 +492,6 @@ class TrackInfoActivity : AppCompatActivity() {
             true
         }
         container.addView(row)
-    }
-
-    private fun formatTimestamp(timeMs: Long): String {
-        val formatter = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault())
-        return formatter.format(Date(timeMs))
     }
 
     override fun finish() {

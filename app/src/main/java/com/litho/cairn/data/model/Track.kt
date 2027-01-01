@@ -31,7 +31,9 @@ data class Track(
     val bitrateKbps: Int = 0,
     val mimeType: String? = null,
     val extraJson: String? = null,
-    val dateAddedSec: Long = 0L
+    val dateAddedSec: Long = 0L,
+    // Preserve a playlist entry while its local file is missing from the scan.
+    val isUnavailable: Boolean = false
 ) {
     val isLocal: Boolean get() = sourceType == TrackSourceType.LOCAL
     val isOnline: Boolean get() = sourceType == TrackSourceType.PLUGIN

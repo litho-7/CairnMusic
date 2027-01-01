@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="HomeRule">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">1dp</item>
+        <item name="android:layout_marginHorizontal">16dp</item>
+        <item name="android:background">@color/cairn_divider</item>
+    </style>
+
+    <style name="HomeSectionTitle">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:textAppearance">?attr/textAppearanceHeadline6</item>
+        <item name="android:textColor">@color/cairn_text_primary</item>
+    </style>
+
+    <style name="HomeCaption">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:textAppearance">?attr/textAppearanceCaption</item>
+        <item name="android:textColor">@color/cairn_text_secondary</item>
+        <item name="android:fontFeatureSettings">tnum</item>
+    </style>
+
+    <style name="HomeKicker" parent="HomeCaption">
+        <item name="android:textColor">@color/cairn_secondary_text</item>
+        <item name="android:textAppearance">?attr/textAppearanceSubtitle2</item>
+    </style>
+
+    <style name="HomeIconButton">
+        <item name="android:layout_width">48dp</item>
+        <item name="android:layout_height">48dp</item>
+        <item name="android:background">@drawable/ripple_circle_bounded</item>
+        <item name="tint">@color/cairn_text_secondary</item>
+    </style>
+
+    <style name="HomeTextButton" parent="Widget.MaterialComponents.Button.TextButton">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:minHeight">48dp</item>
+        <item name="android:minWidth">48dp</item>
+        <item name="android:paddingHorizontal">8dp</item>
+        <item name="android:textColor">@color/cairn_secondary_text</item>
+        <item name="iconSize">20dp</item>
+        <item name="iconTint">@color/cairn_secondary_text</item>
+    </style>
+</resources>
