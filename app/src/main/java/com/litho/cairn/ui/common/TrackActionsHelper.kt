@@ -215,7 +215,7 @@ object TrackActionsHelper {
         }
 
         createOverflowMenu(context, anchor).apply {
-            addItem(R.string.action_play_next, iconRes = R.drawable.ic_queue_music) {
+            addItem(R.string.action_play_next, iconRes = R.drawable.ic_playlist_add) {
                 playNext(context, track, feedbackHostView)
             }
             addItem(
@@ -585,6 +585,7 @@ object TrackActionsHelper {
         playlistId: Long? = null,
         allowSaveAsLocalPlaylist: Boolean = false,
         showPlayAll: Boolean = true,
+        showRank: Boolean = false,
         onPlayAll: ((List<Track>, Int) -> Unit)? = null
     ) {
         val locator = CairnServiceLocator.get(context)
@@ -635,6 +636,7 @@ object TrackActionsHelper {
         adapter = TrackAdapter(
             artworkLoader = locator.artworkLoader,
             onlineEnabled = locator.flavorCapabilities.isOnlineEnabled,
+            showRank = showRank,
             onTrackClick = click@{ track, position, coverView ->
                 // Preserve duplicate queue positions. Only playlists may contain unavailable rows.
                 val index = if (playlistId == null) position else playableTracks.indexOfFirst { it.id == track.id }

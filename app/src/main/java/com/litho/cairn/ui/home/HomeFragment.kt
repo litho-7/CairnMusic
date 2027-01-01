@@ -24,7 +24,9 @@ import com.litho.cairn.theme.CairnTheme
 import com.litho.cairn.theme.CairnTypography
 import com.litho.cairn.ui.common.CairnFeedback
 import com.litho.cairn.ui.common.CairnMotion
+import com.litho.cairn.ui.common.CairnThemeControls
 import com.litho.cairn.ui.common.TrackActionsHelper
+import com.litho.cairn.ui.common.TrackTagResolver
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -66,16 +68,20 @@ class HomeFragment : Fragment(R.layout.fragment_home) {
             charts = HomeCharts(binding.charts, locator, scope)
         }
         with(binding) {
-            listOf(textGreeting, textRecommendedHeader, lead.title, memory.header, album.header,
-                charts.header).forEach {
+            listOf(
+                textGreeting, textRecommendedHeader, lead.title, memory.header, album.header,
+                charts.header
+            ).forEach {
                 CairnTypography.markRole(it, CairnTypography.Role.SERIF_DISPLAY)
                 ViewCompat.setAccessibilityHeading(it, true)
             }
             listOf(memory.title, album.title).forEach {
                 CairnTypography.markRole(it, CairnTypography.Role.SERIF_DISPLAY)
             }
-            listOf(textIssue, textEditionName, lead.kicker,
-                btnPlayEdition, btnScan, charts.chartTitle, charts.open).forEach {
+            listOf(
+                textIssue, textEditionName, lead.kicker, lead.btnPlayLead,
+                btnPlayEdition, btnToggleSongs, btnScan, album.btnPlayAlbum, charts.open
+            ).forEach {
                 CairnTypography.markRole(it, CairnTypography.Role.SANS_MEDIUM)
             }
             CairnTypography.applyToHierarchy(root)
@@ -97,7 +103,8 @@ class HomeFragment : Fragment(R.layout.fragment_home) {
                     repository.favoriteIds.collect { editionSongs?.updateFavorite() }
                 }
                 launch {
-                    locator.playbackController.state.map { it.currentTrack?.id to it.resolvingTrack?.id }
+                    locator.playbackController.state
+                        .map { Triple(it.currentTrack?.id, it.resolvingTrack?.id, it.isPlaying) }
                         .distinctUntilChanged().collect { updatePlayback() }
                 }
                 launch {
@@ -149,6 +156,25 @@ class HomeFragment : Fragment(R.layout.fragment_home) {
         TooltipCompat.setTooltipText(binding.btnRefreshRecommend, getString(R.string.home_refresh))
         binding.btnRefreshRecommend.setOnClickListener { refreshRequests.tryEmit(Unit) }
         binding.btnScan.setOnClickListener { (activity as? MainActivity)?.requestScanFromChild() }
+        binding.btnToggleSongs.setOnClickListener {
+            val songs = editionSongs ?: return@setOnClickListener
+            songs.isExpanded = !songs.isExpanded
+            updateToggleSongsButton()
+        }
+    }
+
+    private fun updateToggleSongsButton() = with(binding) {
+        val songs = editionSongs ?: return@with
+        val hidden = songs.hiddenPickCount
+        btnToggleSongs.isVisible = hidden > 0
+        if (hidden > 0) {
+            btnToggleSongs.text = if (songs.isExpanded) {
+                getString(R.string.home_collapse_songs)
+            } else {
+                getString(R.string.home_expand_songs, hidden)
+            }
+            btnToggleSongs.contentDescription = btnToggleSongs.text
+        }
     }
 
     private fun renderEdition(edition: HomeEdition) = with(binding) {
@@ -156,6 +182,7 @@ class HomeFragment : Fragment(R.layout.fragment_home) {
         emptyEdition.isVisible = picks.isEmpty()
         binding.edition.isVisible = picks.isNotEmpty()
         editionSongs?.bind(picks, lead)
+        updateToggleSongsButton()
         if (picks.isNotEmpty()) {
             btnPlayEdition.setOnClickListener {
                 locator.playbackController.playTracks(picks, 0)
@@ -167,21 +194,23 @@ class HomeFragment : Fragment(R.layout.fragment_home) {
         memory.root.isVisible = recall != null && stats != null
         if (recall != null && stats != null) {
             memory.title.text = recall.title
-            memory.artist.text = listOfNotNull(
-                recall.artist.takeIf { it.isNotBlank() },
-                homeSourceLabel(root.context, recall, locator.flavorCapabilities.isOnlineEnabled)
-            ).joinToString(" · ")
+            val recallTags = TrackTagResolver.resolveTags(recall, emptySet(), locator.flavorCapabilities.isOnlineEnabled)
+            memory.trackMetadata.root.bind(recallTags, recall.artist)
+            locator.artworkLoader.loadInto(memory.cover, recall, sizePx = 160)
             val gap = edition.day - localDay(stats.lastPlayedAtMs)
-            memory.gap.text = if (gap > 0) getString(R.string.home_memory_gap, gap)
-                else getString(R.string.home_memory_today)
+            memory.gap.text = if (gap > 0) {
+                getString(R.string.home_memory_gap, gap)
+            } else {
+                getString(R.string.home_memory_today)
+            }
             memory.date.text = if (stats.firstListenAtMs > 0L) {
                 getString(R.string.home_memory_first, formatDate(stats.firstListenAtMs))
             } else {
                 getString(R.string.home_memory_last, formatDate(stats.lastPlayedAtMs))
             }
-            memory.root.setOnClickListener {
+            memory.memoryCard.setOnClickListener {
                 locator.playbackController.playTracks(listOf(recall))
-                TrackActionsHelper.openPlayer(requireContext())
+                TrackActionsHelper.openPlayer(requireContext(), memory.cover)
             }
         }
 
@@ -195,11 +224,20 @@ class HomeFragment : Fragment(R.layout.fragment_home) {
                 if (tracks.size == 2) R.string.home_album_pair else R.string.home_album_tracks,
                 first.title, tracks[1].title
             )
-            locator.artworkLoader.loadInto(album.cover, tracks.firstOrNull { !it.artworkUri.isNullOrBlank() }
-                ?: first, sizePx = 320)
-            album.root.setOnClickListener {
-                TrackActionsHelper.showTrackListSheet(requireContext(), viewLifecycleOwner.lifecycleScope,
-                    first.album, tracks)
+            locator.artworkLoader.loadInto(
+                album.cover,
+                tracks.firstOrNull { !it.artworkUri.isNullOrBlank() } ?: first,
+                sizePx = 320
+            )
+            album.albumCard.setOnClickListener {
+                TrackActionsHelper.showTrackListSheet(
+                    requireContext(), viewLifecycleOwner.lifecycleScope,
+                    first.album, tracks
+                )
+            }
+            album.btnPlayAlbum.setOnClickListener {
+                locator.playbackController.playTracks(tracks, 0)
+                TrackActionsHelper.openPlayer(requireContext(), album.cover)
             }
         }
         val localCount = locator.repository.localTracks.value.size
@@ -225,17 +263,24 @@ class HomeFragment : Fragment(R.layout.fragment_home) {
         val ctx = root.context
         val accent = CairnTheme.colorStateList(ctx, R.color.cairn_secondary_text)
         val secondary = CairnTheme.colorStateList(ctx, R.color.cairn_text_secondary)
-        val ripple = ColorStateList.valueOf(ColorUtils.setAlphaComponent(
-            CairnTheme.color(ctx, R.color.cairn_primary), 0x24
-        ))
-        listOf(btnPlayEdition, btnScan, charts.open, textLibraryCount).forEach {
+        val ripple = ColorStateList.valueOf(
+            ColorUtils.setAlphaComponent(CairnTheme.color(ctx, R.color.cairn_primary), 0x24)
+        )
+        listOf(btnPlayEdition, btnScan, textLibraryCount).forEach {
             val tint = if (it == textLibraryCount) secondary else accent
             it.setTextColor(tint)
             it.iconTint = tint
             it.rippleColor = ripple
         }
+        CairnThemeControls.applyContainedButtonStyle(lead.btnPlayLead, ctx)
+        CairnThemeControls.applyContainedButtonStyle(album.btnPlayAlbum, ctx)
+        CairnThemeControls.applyOutlinedButtonStyle(btnToggleSongs, ctx)
+        CairnThemeControls.applyOutlinedButtonStyle(charts.open, ctx)
         btnRefreshRecommend.imageTintList = accent
-        listOf(charts.previous, charts.next, lead.playNext).forEach { it.imageTintList = secondary }
+        lead.playNext.imageTintList = secondary
+        memory.playIcon.imageTintList = accent
+        memory.date.setTextColor(accent)
+        this@HomeFragment.charts?.restyleTabs()
         editionSongs?.updateFavorite()
         updatePlayback()
     }
@@ -243,6 +288,7 @@ class HomeFragment : Fragment(R.layout.fragment_home) {
     override fun onStart() {
         super.onStart()
         updateMasthead()
+        updatePlayback()
         val filter = IntentFilter().apply {
             addAction(Intent.ACTION_TIME_TICK)
             addAction(Intent.ACTION_TIME_CHANGED)
@@ -253,6 +299,7 @@ class HomeFragment : Fragment(R.layout.fragment_home) {
     }
 
     override fun onStop() {
+        editionSongs?.stopAnimations()
         requireContext().unregisterReceiver(clockReceiver)
         super.onStop()
     }
@@ -270,12 +317,14 @@ class HomeFragment : Fragment(R.layout.fragment_home) {
             else -> "夜深了"
         }
         if (binding.textGreeting.text.toString() != greeting) binding.textGreeting.setTextImmediate(greeting)
-        binding.textEditionName.setText(when (hour) {
-            in 5..11 -> R.string.home_morning
-            in 12..17 -> R.string.home_day
-            in 18..22 -> R.string.home_evening
-            else -> R.string.home_night
-        })
+        binding.textEditionName.setText(
+            when (hour) {
+                in 5..11 -> R.string.home_morning
+                in 12..17 -> R.string.home_day
+                in 18..22 -> R.string.home_evening
+                else -> R.string.home_night
+            }
+        )
         binding.textEditionDate.text = SimpleDateFormat("yyyy年M月d日  EEEE", Locale.CHINA).format(now.time)
         updateIssue(locator.repository.statsOverview.value.firstOpenAtMs)
     }
@@ -287,11 +336,10 @@ class HomeFragment : Fragment(R.layout.fragment_home) {
     }
 
     override fun onDestroyView() {
+        editionSongs?.stopAnimations()
         CairnTheme.removeListener(themeListener)
         binding.textGreeting.cancelReveal()
         binding.edition.animate().cancel()
-        editionSongs?.bind(emptyList())
-        charts?.clear()
         editionSongs = null
         charts = null
         _binding = null

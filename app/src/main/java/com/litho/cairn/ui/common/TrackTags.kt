@@ -70,7 +70,7 @@ object TrackTagResolver {
         val online = onlineEnabled && (track.isOnline || paired)
         return SearchTrackDisplayTags(
             isDownloaded = onlineEnabled && (track.id in downloadedTrackIds || paired),
-            sourceLabel = if (online) MusicPlatform.displayName(track.resolvedOnlinePlatformCode()) else "本地",
+            sourceLabel = if (online) MusicPlatform.displayName(track.resolvedOnlinePlatformCode()) else null,
             isOriginal = online && (explicitOriginal ?: parseExplicitOriginalFlag(track.extraJson)) == true
         )
     }

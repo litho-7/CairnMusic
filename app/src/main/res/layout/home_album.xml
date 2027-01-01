@@ -3,11 +3,10 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:background="?attr/selectableItemBackground"
-    android:clickable="true"
-    android:focusable="true"
+    android:clipChildren="false"
+    android:clipToPadding="false"
     android:orientation="vertical"
-    android:paddingBottom="20dp"
+    android:paddingBottom="16dp"
     android:visibility="gone">
 
     <View style="@style/HomeRule" />
@@ -18,7 +17,8 @@
         android:gravity="center_vertical"
         android:orientation="horizontal"
         android:paddingHorizontal="16dp"
-        android:paddingTop="20dp">
+        android:paddingTop="16dp"
+        android:paddingBottom="12dp">
 
         <TextView
             android:id="@+id/header"
@@ -33,53 +33,121 @@
             app:tint="@color/cairn_text_secondary" />
     </LinearLayout>
 
-    <LinearLayout
+    <com.google.android.material.card.MaterialCardView
+        android:id="@+id/albumCard"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:paddingHorizontal="16dp"
-        android:paddingTop="16dp">
+        android:layout_marginHorizontal="16dp"
+        android:clickable="true"
+        android:focusable="true"
+        app:cardCornerRadius="4dp"
+        app:cardElevation="2dp"
+        app:strokeWidth="0dp">
 
         <LinearLayout
-            android:layout_width="0dp"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginEnd="16dp"
-            android:layout_weight="1"
-            android:orientation="vertical">
+            android:orientation="vertical"
+            android:padding="16dp">
 
-            <TextView
-                android:id="@+id/title"
+            <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:ellipsize="end"
-                android:maxLines="3"
-                android:textAppearance="?attr/textAppearanceHeadline5"
-                android:textColor="@color/cairn_text_primary" />
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
 
-            <TextView
-                android:id="@+id/artist"
-                style="@style/HomeCaption"
-                android:layout_marginTop="4dp"
-                android:textAppearance="?attr/textAppearanceBody2" />
+                <FrameLayout
+                    android:layout_width="96dp"
+                    android:layout_height="88dp"
+                    android:layout_marginEnd="16dp">
+
+                    <ImageView
+                        android:id="@+id/vinylDisc"
+                        android:layout_width="80dp"
+                        android:layout_height="80dp"
+                        android:layout_gravity="end|center_vertical"
+                        android:alpha="0.85"
+                        android:contentDescription="@null"
+                        android:src="@drawable/bg_vinyl_disc" />
+
+                    <com.google.android.material.imageview.ShapeableImageView
+                        android:id="@+id/cover"
+                        android:layout_width="84dp"
+                        android:layout_height="84dp"
+                        android:layout_gravity="start|center_vertical"
+                        android:contentDescription="@null"
+                        android:scaleType="centerCrop"
+                        android:src="@drawable/ic_album_placeholder"
+                        app:shapeAppearanceOverlay="@style/ShapeAppearanceOverlay.Cairn.CoverSmall" />
+                </FrameLayout>
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:id="@+id/title"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:ellipsize="end"
+                        android:maxLines="2"
+                        android:textAppearance="?attr/textAppearanceHeadline6"
+                        android:textColor="@color/cairn_text_primary" />
+
+                    <TextView
+                        android:id="@+id/artist"
+                        style="@style/HomeCaption"
+                        android:layout_marginTop="4dp"
+                        android:ellipsize="end"
+                        android:maxLines="1"
+                        android:textAppearance="?attr/textAppearanceBody2" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnPlayAlbum"
+                        style="@style/Widget.MaterialComponents.Button"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:contentDescription="@string/home_album_play"
+                        android:text="@string/home_album_play"
+                        app:icon="@drawable/ic_play"
+                        app:iconGravity="textStart"
+                        app:iconSize="18dp" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:layout_marginTop="12dp"
+                android:background="@color/cairn_divider" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/selection"
+                    style="@style/HomeCaption"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:textAppearance="?attr/textAppearanceBody2" />
+
+                <ImageView
+                    android:layout_width="20dp"
+                    android:layout_height="20dp"
+                    android:layout_marginStart="8dp"
+                    android:contentDescription="@null"
+                    android:src="@drawable/ic_chevron_right"
+                    app:tint="@color/cairn_secondary_text" />
+            </LinearLayout>
         </LinearLayout>
-
-        <com.google.android.material.imageview.ShapeableImageView
-            android:id="@+id/cover"
-            android:layout_width="104dp"
-            android:layout_height="104dp"
-            android:contentDescription="@null"
-            android:scaleType="centerCrop"
-            android:src="@drawable/ic_album_placeholder"
-            app:shapeAppearanceOverlay="@style/ShapeAppearanceOverlay.Cairn.CoverSmall" />
-    </LinearLayout>
-
-    <TextView
-        android:id="@+id/selection"
-        style="@style/HomeCaption"
-        android:layout_marginHorizontal="16dp"
-        android:layout_marginTop="12dp"
-        android:ellipsize="end"
-        android:maxLines="2"
-        android:textAppearance="?attr/textAppearanceBody2" />
+    </com.google.android.material.card.MaterialCardView>
 </LinearLayout>

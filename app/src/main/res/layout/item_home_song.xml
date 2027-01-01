@@ -7,21 +7,24 @@
     android:clickable="true"
     android:focusable="true"
     android:gravity="center_vertical"
-    android:minHeight="72dp"
+    android:minHeight="64dp"
     android:orientation="horizontal"
     android:paddingStart="16dp"
     android:paddingEnd="4dp">
 
     <TextView
         android:id="@+id/chartRank"
-        style="@style/HomeKicker"
-        android:minWidth="24dp"
+        style="@style/HomeCaption"
+        android:layout_width="28dp"
+        android:gravity="start|center_vertical"
+        android:textAppearance="?attr/textAppearanceSubtitle2"
         android:visibility="gone" />
 
     <com.google.android.material.imageview.ShapeableImageView
         android:id="@+id/cover"
         android:layout_width="40dp"
         android:layout_height="40dp"
+        android:layout_marginEnd="12dp"
         android:contentDescription="@null"
         android:scaleType="centerCrop"
         android:src="@drawable/ic_album_placeholder"
@@ -30,7 +33,6 @@
     <LinearLayout
         android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:layout_marginStart="16dp"
         android:layout_marginEnd="8dp"
         android:layout_weight="1"
         android:orientation="vertical"

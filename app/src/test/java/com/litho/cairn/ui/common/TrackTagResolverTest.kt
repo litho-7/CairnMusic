@@ -119,20 +119,20 @@ class TrackTagResolverTest {
         // 5. QQ Music explicit non-original
         assertFalse(resolved[txExplicitCover.id]!!.isOriginal)
 
-        // 6. Pure local track: [本地], not downloaded-check, not original
+        // 6. Pure local track: no redundant source badge, not downloaded-check, not original
         val pureLocalTags = resolved[pureLocal.id]!!
         assertFalse(pureLocalTags.isDownloaded)
-        assertEquals("本地", pureLocalTags.sourceLabel)
+        assertNull(pureLocalTags.sourceLabel)
         assertFalse(pureLocalTags.isOriginal)
 
-        // 7. Store flavor (onlineEnabled = false): everything renders cleanly as local
+        // 7. Store flavor (onlineEnabled = false): everything renders cleanly without online badges
         val storeTags = TrackTagResolver.resolveBatchTags(
             tracks = listOf(downloadedLinked, pureLocal),
             downloadedTrackIds = emptySet(),
             onlineEnabled = false
         )
         assertFalse(storeTags[downloadedLinked.id]!!.isDownloaded)
-        assertEquals("本地", storeTags[downloadedLinked.id]!!.sourceLabel)
+        assertNull(storeTags[downloadedLinked.id]!!.sourceLabel)
         assertFalse(storeTags[downloadedLinked.id]!!.isOriginal)
     }
 

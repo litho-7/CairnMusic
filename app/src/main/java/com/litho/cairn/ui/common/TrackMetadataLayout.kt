@@ -51,7 +51,7 @@ class TrackMetadataLayout(context: Context, attrs: AttributeSet?) : ViewGroup(co
         downloaded.isVisible = showTags && tags.isDownloaded
         source.isVisible = unavailable || (showTags && !tags.sourceLabel.isNullOrBlank())
         source.text = if (unavailable) context.getString(R.string.track_unavailable) else tags.sourceLabel
-        neutralSource = unavailable || tags.sourceLabel == "本地"
+        neutralSource = unavailable
         original.isVisible = showTags && tags.isOriginal
         artist.isVisible = !subtitle.isNullOrBlank()
         artist.text = subtitle

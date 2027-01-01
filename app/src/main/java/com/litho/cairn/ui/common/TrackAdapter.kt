@@ -18,6 +18,7 @@ class TrackAdapter(
     private val artworkLoader: ArtworkLoader,
     private val onlineEnabled: Boolean,
     private val surface: Surface = Surface.LIST,
+    private val showRank: Boolean = false,
     private val onTrackClick: (Track, Int, View) -> Unit,
     private val onTrackMoreClick: (View, Track) -> Unit,
     private val onCancelResolving: (() -> Unit)? = null
@@ -69,7 +70,7 @@ class TrackAdapter(
     }
 
     override fun onBindViewHolder(holder: TrackViewHolder, position: Int) {
-        holder.bind(getItem(position))
+        holder.bind(getItem(position), position)
     }
 
     inner class TrackViewHolder(
@@ -93,12 +94,27 @@ class TrackAdapter(
             }
         }
 
-        fun bind(track: Track) {
+        fun bind(track: Track, position: Int) {
             boundTrack = track
             val ctx = binding.root.context
             binding.root.isClickable = !track.isUnavailable
             val isActive = !track.isUnavailable && track.id == activeTrackId
             val isResolving = !track.isUnavailable && track.id == resolvingTrackId
+            binding.trackRank.isVisible = showRank
+            if (showRank) {
+                binding.trackRank.text = ctx.getString(R.string.home_pick_index, position + 1)
+                CairnTypography.markRole(binding.trackRank, CairnTypography.Role.SERIF_DISPLAY)
+                binding.trackRank.setTextColor(
+                    CairnTheme.color(
+                        ctx,
+                        if (position < 3 || isActive || isResolving) {
+                            R.color.cairn_secondary_text
+                        } else {
+                            R.color.cairn_text_secondary
+                        }
+                    )
+                )
+            }
             CairnTypography.markRole(
                 binding.trackTitle,
                 if (isActive || isResolving) CairnTypography.Role.SANS_MEDIUM else CairnTypography.Role.SANS_REGULAR
@@ -125,10 +141,8 @@ class TrackAdapter(
                     append("k")
                 }
             }
-            // The library is already local-only. Keep that redundant label out of its song tab.
-            val hideLocal = surface == Surface.LIBRARY && tags.sourceLabel == "本地"
             binding.trackMetadata.root.bind(
-                tags.copy(sourceLabel = tags.sourceLabel.takeUnless { hideLocal }, isResolving = isResolving),
+                tags.copy(isResolving = isResolving),
                 subtitle, track.isUnavailable
             )
             binding.trackResolvingProgress.isVisible = isResolving

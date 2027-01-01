@@ -1,12 +1,16 @@
 package com.litho.cairn.ui.home
 
-import android.view.View
+import android.content.res.ColorStateList
+import androidx.core.graphics.ColorUtils
 import androidx.core.view.isVisible
+import com.google.android.material.tabs.TabLayout
 import com.litho.cairn.R
 import com.litho.cairn.core.CairnServiceLocator
 import com.litho.cairn.data.model.PluginChart
 import com.litho.cairn.databinding.ItemChartCardBinding
 import com.litho.cairn.flavor.PluginExecutionException
+import com.litho.cairn.theme.CairnTheme
+import com.litho.cairn.theme.CairnTypography
 import com.litho.cairn.ui.common.TrackActionsHelper
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -28,10 +32,24 @@ internal class HomeCharts(
     private var index = 0
     private var loadedDay: Long? = null
     private var detailJob: Job? = null
+    private var suppressingTabEvents = false
+
+    private val tabListener = object : TabLayout.OnTabSelectedListener {
+        override fun onTabSelected(tab: TabLayout.Tab) {
+            if (suppressingTabEvents) return
+            val pos = tab.position
+            if (pos in charts.indices && pos != index) {
+                select(pos)
+            }
+        }
+
+        override fun onTabUnselected(tab: TabLayout.Tab) = Unit
+        override fun onTabReselected(tab: TabLayout.Tab) = Unit
+    }
 
     init {
-        binding.previous.setOnClickListener { select((index + charts.size - 1) % charts.size) }
-        binding.next.setOnClickListener { select((index + 1) % charts.size) }
+        binding.chartTabLayout.addOnTabSelectedListener(tabListener)
+        restyleTabs()
     }
 
     suspend fun refresh(day: Long) {
@@ -51,16 +69,41 @@ internal class HomeCharts(
         binding.root.isVisible = charts.isNotEmpty()
         if (charts.isEmpty()) {
             clear()
+            suppressingTabEvents = true
+            binding.chartTabLayout.removeAllTabs()
+            suppressingTabEvents = false
             return
         }
         val savedIndex = charts.indexOfFirst { it.platform == previous?.platform && it.id == previous.id }
-        select(savedIndex.coerceAtLeast(0))
+            .coerceAtLeast(0)
+        rebuildTabs(savedIndex)
+        select(savedIndex)
+    }
+
+    private fun rebuildTabs(selectedPosition: Int) {
+        val tabs = binding.chartTabLayout
+        suppressingTabEvents = true
+        tabs.removeAllTabs()
+        charts.forEachIndexed { pos, chart ->
+            tabs.addTab(tabs.newTab().setText(chart.title), pos == selectedPosition)
+        }
+        suppressingTabEvents = false
+        tabs.isVisible = charts.isNotEmpty()
+        restyleTabs()
+        CairnTypography.applyToHierarchy(tabs)
+    }
+
+    fun restyleTabs() {
+        val tabs = binding.chartTabLayout
+        val primary = CairnTheme.color(context, R.color.cairn_primary)
+        val secondary = CairnTheme.color(context, R.color.cairn_text_secondary)
+        tabs.setSelectedTabIndicatorColor(primary)
+        tabs.setTabTextColors(secondary, primary)
+        tabs.tabRippleColor = ColorStateList.valueOf(ColorUtils.setAlphaComponent(primary, 0x24))
     }
 
     fun clear() {
         detailJob?.cancel()
-        locator.artworkLoader.cancelLoad(binding.chartCover)
-        binding.chartCover.isVisible = false
         songs.bind(emptyList())
     }
 
@@ -68,19 +111,12 @@ internal class HomeCharts(
         clear()
         index = position
         val chart = charts[position]
-        previous.isVisible = charts.size > 1
-        next.isVisible = charts.size > 1
-        binding.position.isVisible = charts.size > 1
-        binding.position.text = context.getString(R.string.home_chart_position, index + 1, charts.size)
-        chartTitle.text = chart.title
-        chartSubtitle.text = chart.platformName
-        if (!chart.coverUrl.isNullOrBlank()) {
-            chartCover.isVisible = true
-            locator.artworkLoader.loadInto(chartCover, chart.coverUrl, sizePx = 128, onBitmapLoaded = {
-                chartCover.isVisible = it != null
-            })
+        if (chartTabLayout.selectedTabPosition != position) {
+            suppressingTabEvents = true
+            chartTabLayout.getTabAt(position)?.select()
+            suppressingTabEvents = false
         }
-        open.visibility = View.INVISIBLE
+        open.isVisible = false
         status.setText(R.string.home_chart_loading)
         status.isVisible = true
         detailJob = scope.launch {
@@ -103,8 +139,11 @@ internal class HomeCharts(
                 if (tracks.isEmpty()) {
                     select(position)
                 } else {
-                    TrackActionsHelper.showTrackListSheet(context, scope, chart.title, tracks,
-                        allowSaveAsLocalPlaylist = true)
+                    TrackActionsHelper.showTrackListSheet(
+                        context, scope, chart.title, tracks,
+                        allowSaveAsLocalPlaylist = true,
+                        showRank = true
+                    )
                 }
             }
             songs.bind(tracks, limit = 3)

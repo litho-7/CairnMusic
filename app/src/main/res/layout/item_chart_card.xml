@@ -12,76 +12,38 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:gravity="center_vertical"
-        android:minHeight="64dp"
+        android:minHeight="52dp"
         android:orientation="horizontal"
-        android:paddingStart="16dp"
-        android:paddingEnd="4dp">
+        android:paddingHorizontal="16dp"
+        android:paddingTop="8dp">
 
         <TextView
             android:id="@+id/header"
             style="@style/HomeSectionTitle"
             android:text="@string/home_charts" />
-
-        <ImageButton
-            android:id="@+id/previous"
-            style="@style/HomeIconButton"
-            android:contentDescription="@string/home_chart_previous"
-            android:rotation="180"
-            android:src="@drawable/ic_chevron_right" />
-
-        <TextView
-            android:id="@+id/position"
-            style="@style/HomeCaption" />
-
-        <ImageButton
-            android:id="@+id/next"
-            style="@style/HomeIconButton"
-            android:contentDescription="@string/home_chart_next"
-            android:src="@drawable/ic_chevron_right" />
     </LinearLayout>
 
-    <LinearLayout
+    <com.google.android.material.tabs.TabLayout
+        android:id="@+id/chartTabLayout"
+        style="@style/Widget.MaterialComponents.TabLayout"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:paddingStart="16dp"
-        android:paddingEnd="8dp">
+        android:layout_height="48dp"
+        android:background="@android:color/transparent"
+        android:paddingHorizontal="8dp"
+        app:tabGravity="start"
+        app:tabIndicatorColor="@color/cairn_primary"
+        app:tabIndicatorFullWidth="true"
+        app:tabIndicatorHeight="2dp"
+        app:tabMode="scrollable"
+        app:tabRippleColor="?attr/colorControlHighlight"
+        app:tabSelectedTextColor="@color/cairn_primary"
+        app:tabTextColor="@color/cairn_text_secondary"
+        app:tabUnboundedRipple="false" />
 
-        <com.google.android.material.imageview.ShapeableImageView
-            android:id="@+id/chartCover"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
-            android:layout_marginEnd="16dp"
-            android:contentDescription="@null"
-            android:scaleType="centerCrop"
-            android:visibility="gone"
-            app:shapeAppearanceOverlay="@style/ShapeAppearanceOverlay.Cairn.CoverSmall" />
-
-        <LinearLayout
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:orientation="vertical">
-
-            <TextView
-                android:id="@+id/chartTitle"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:textAppearance="?attr/textAppearanceSubtitle1"
-                android:textColor="@color/cairn_text_primary" />
-
-            <TextView
-                android:id="@+id/chartSubtitle"
-                style="@style/HomeCaption" />
-        </LinearLayout>
-
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/open"
-            style="@style/HomeTextButton"
-            android:contentDescription="@string/home_chart_open"
-            android:text="@string/home_chart_open" />
-    </LinearLayout>
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:background="@color/cairn_divider" />
 
     <TextView
         android:id="@+id/status"
@@ -95,4 +57,17 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical" />
+
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/open"
+        style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginHorizontal="16dp"
+        android:layout_marginTop="4dp"
+        android:layout_marginBottom="12dp"
+        android:contentDescription="@string/home_chart_open"
+        android:text="@string/home_chart_open"
+        android:visibility="gone"
+        app:cornerRadius="4dp" />
 </LinearLayout>

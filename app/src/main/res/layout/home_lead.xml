@@ -1,103 +1,141 @@
 <?xml version="1.0" encoding="utf-8"?>
-<com.litho.cairn.ui.home.HomeLeadLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:background="?attr/selectableItemBackground"
-    android:clickable="true"
-    android:focusable="true"
-    android:gravity="center"
-    android:orientation="horizontal"
+    android:clipChildren="false"
+    android:clipToPadding="false"
     android:paddingHorizontal="16dp"
-    android:paddingVertical="20dp">
+    android:paddingTop="16dp"
+    android:paddingBottom="16dp">
 
-    <com.google.android.material.imageview.ShapeableImageView
-        android:id="@+id/cover"
-        android:layout_width="0dp"
-        android:layout_height="0dp"
-        android:contentDescription="@null"
-        android:scaleType="centerCrop"
-        android:src="@drawable/ic_album_placeholder"
-        app:shapeAppearanceOverlay="@style/ShapeAppearanceOverlay.Cairn.CoverSmall" />
-
-    <LinearLayout
-        android:layout_width="0dp"
+    <com.google.android.material.card.MaterialCardView
+        android:id="@+id/leadCard"
+        android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_weight="1"
-        android:orientation="vertical">
-
-        <com.litho.cairn.ui.home.HomeActionsLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:gravity="center_vertical">
-
-            <TextView
-                android:id="@+id/kicker"
-                style="@style/HomeKicker"
-                android:letterSpacing="0.08"
-                android:text="@string/home_lead" />
-
-            <TextView
-                android:id="@+id/duration"
-                style="@style/HomeCaption" />
-        </com.litho.cairn.ui.home.HomeActionsLayout>
-
-        <TextView
-            android:id="@+id/title"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:ellipsize="end"
-            android:maxLines="1"
-            android:textAppearance="?attr/textAppearanceHeadline5"
-            android:textColor="@color/cairn_text_primary" />
-
-        <TextView
-            android:id="@+id/artist"
-            style="@style/HomeCaption"
-            android:layout_marginTop="4dp"
-            android:ellipsize="end"
-            android:maxLines="1"
-            android:textAppearance="?attr/textAppearanceBody2" />
-
-        <include
-            android:id="@+id/trackMetadata"
-            layout="@layout/view_track_metadata" />
+        android:clickable="true"
+        android:focusable="true"
+        app:cardCornerRadius="4dp"
+        app:cardElevation="2dp"
+        app:strokeWidth="0dp">
 
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:gravity="center_vertical"
-            android:orientation="horizontal">
+            android:orientation="vertical"
+            android:paddingHorizontal="16dp"
+            android:paddingTop="16dp"
+            android:paddingBottom="8dp">
 
-            <ImageButton
-                android:id="@+id/favorite"
-                style="@style/HomeIconButton"
-                android:contentDescription="@string/cd_favorite"
-                android:src="@drawable/ic_favorite_border" />
+            <com.litho.cairn.ui.home.HomeActionsLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical">
 
-            <Space
-                android:layout_width="0dp"
-                android:layout_height="0dp"
-                android:layout_weight="1" />
+                <TextView
+                    android:id="@+id/kicker"
+                    style="@style/HomeKicker"
+                    android:letterSpacing="0.08"
+                    android:text="@string/home_lead" />
 
-            <ImageButton
-                android:id="@+id/playNext"
-                style="@style/HomeIconButton"
-                android:contentDescription="@string/action_play_next"
-                android:src="@drawable/ic_queue_music" />
+                <TextView
+                    android:id="@+id/duration"
+                    style="@style/HomeCaption" />
+            </com.litho.cairn.ui.home.HomeActionsLayout>
 
-            <Space
-                android:layout_width="0dp"
-                android:layout_height="0dp"
-                android:layout_weight="1" />
+            <com.litho.cairn.ui.home.HomeLeadLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
 
-            <ImageButton
-                android:id="@+id/more"
-                style="@style/HomeIconButton"
-                android:contentDescription="@string/cd_more_options"
-                android:src="@drawable/ic_more_horiz" />
+                <com.google.android.material.imageview.ShapeableImageView
+                    android:id="@+id/cover"
+                    android:layout_width="0dp"
+                    android:layout_height="0dp"
+                    android:contentDescription="@null"
+                    android:scaleType="centerCrop"
+                    android:src="@drawable/ic_album_placeholder"
+                    app:shapeAppearanceOverlay="@style/ShapeAppearanceOverlay.Cairn.CoverSmall" />
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:id="@+id/title"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:ellipsize="end"
+                        android:maxLines="2"
+                        android:textAppearance="?attr/textAppearanceHeadline5"
+                        android:textColor="@color/cairn_text_primary" />
+
+                    <TextView
+                        android:id="@+id/artist"
+                        style="@style/HomeCaption"
+                        android:layout_marginTop="4dp"
+                        android:ellipsize="end"
+                        android:maxLines="2"
+                        android:textAppearance="?attr/textAppearanceBody2" />
+
+                    <include
+                        android:id="@+id/trackMetadata"
+                        layout="@layout/view_track_metadata" />
+                </LinearLayout>
+            </com.litho.cairn.ui.home.HomeLeadLayout>
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:layout_marginTop="12dp"
+                android:background="@color/cairn_divider" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnPlayLead"
+                    style="@style/Widget.MaterialComponents.Button"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:contentDescription="@string/home_lead_play"
+                    android:text="@string/home_lead_play"
+                    app:icon="@drawable/ic_play"
+                    app:iconGravity="textStart"
+                    app:iconSize="18dp" />
+
+                <Space
+                    android:layout_width="0dp"
+                    android:layout_height="0dp"
+                    android:layout_weight="1" />
+
+                <ImageButton
+                    android:id="@+id/favorite"
+                    style="@style/HomeIconButton"
+                    android:contentDescription="@string/cd_favorite"
+                    android:src="@drawable/ic_favorite_border" />
+
+                <ImageButton
+                    android:id="@+id/playNext"
+                    style="@style/HomeIconButton"
+                    android:contentDescription="@string/action_play_next"
+                    android:src="@drawable/ic_playlist_add" />
+
+                <ImageButton
+                    android:id="@+id/more"
+                    style="@style/HomeIconButton"
+                    android:layout_marginEnd="-8dp"
+                    android:contentDescription="@string/cd_more_options"
+                    android:src="@drawable/ic_more_horiz" />
+            </LinearLayout>
         </LinearLayout>
-    </LinearLayout>
-</com.litho.cairn.ui.home.HomeLeadLayout>
+    </com.google.android.material.card.MaterialCardView>
+</FrameLayout>

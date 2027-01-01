@@ -51,7 +51,13 @@
     <string name="home_evening">晚刊</string>
     <string name="home_night">夜刊</string>
     <string name="home_lead">头版单曲</string>
+    <string name="home_lead_play">立即播放</string>
+    <string name="home_lead_playing">正在播放</string>
     <string name="home_play_edition">播放本期</string>
+    <string name="home_expand_songs">展开其余 %1$d 首选曲</string>
+    <string name="home_collapse_songs">收起其余曲目</string>
+    <string name="home_pick_index">%1$02d</string>
+    <string name="home_album_play">播放整张</string>
     <string name="home_play_song">播放《%1$s》，%2$s</string>
     <string name="track_resolving">解析中…</string>
     <string name="home_chart_rank">%1$d</string>
