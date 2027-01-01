@@ -12,10 +12,11 @@
         android:paddingBottom="24dp">
 
         <!-- Greeting in Home content area -->
-        <TextView
+        <com.litho.cairn.ui.common.CairnBlockRevealTextView
             android:id="@+id/textGreeting"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:maxLines="1"
             android:paddingHorizontal="16dp"
             android:paddingTop="16dp"
             android:paddingBottom="8dp"
@@ -81,9 +82,11 @@
             android:paddingBottom="4dp">
 
             <TextView
+                android:id="@+id/textRecommendedHeader"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
+                android:maxLines="1"
                 android:text="@string/home_recommended"
                 android:textAppearance="?attr/textAppearanceSubtitle2"
                 android:textColor="@color/cairn_text_primary" />

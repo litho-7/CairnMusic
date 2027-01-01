@@ -13,6 +13,9 @@ import com.litho.cairn.data.local.pairedOnlineMarker
 import com.litho.cairn.data.model.AlbumGroup
 import com.litho.cairn.data.model.ArtistGroup
 import com.litho.cairn.data.model.FolderGroup
+import com.litho.cairn.data.model.ListeningStatsDetail
+import com.litho.cairn.data.model.ListeningStatsFormatter
+import com.litho.cairn.data.model.ListeningStatsOverview
 import com.litho.cairn.data.model.MusicPlatform
 import com.litho.cairn.data.model.Playlist
 import com.litho.cairn.data.model.Track
@@ -62,6 +65,9 @@ class MusicRepository(
 
     private val _favoriteIds = MutableStateFlow<Set<String>>(emptySet())
     val favoriteIds: StateFlow<Set<String>> = _favoriteIds.asStateFlow()
+
+    private val _statsOverview = MutableStateFlow(ListeningStatsOverview())
+    val statsOverview: StateFlow<ListeningStatsOverview> = _statsOverview.asStateFlow()
 
     private val _isScanning = MutableStateFlow(false)
     val isScanning: StateFlow<Boolean> = _isScanning.asStateFlow()
@@ -292,17 +298,114 @@ class MusicRepository(
             db.getTrackPlayStats(trackIds)
         }
 
+    suspend fun getAllTrackPlayStats(): Map<String, TrackPlayStats> =
+        withContext(Dispatchers.IO) {
+            db.getAllTrackPlayStats().associateBy { it.trackId }
+        }
+
+    suspend fun getAllPlaylistTrackIds(): Set<String> =
+        withContext(Dispatchers.IO) {
+            db.getAllPlaylistTrackIds()
+        }
+
+    suspend fun getRecommendationCandidates(includeOnline: Boolean): List<Track> =
+        withContext(Dispatchers.IO) {
+            val locals = _localTracks.value
+            if (!includeOnline) return@withContext locals
+            val cachedOnline = runCatching { db.getCachedOnlineRecommendationTracks() }.getOrDefault(emptyList())
+            if (cachedOnline.isEmpty()) return@withContext locals
+            val merged = ArrayList<Track>(locals.size + cachedOnline.size)
+            val seenIds = HashSet<String>(locals.size + cachedOnline.size)
+            for (local in locals) {
+                if (seenIds.add(local.id)) {
+                    merged.add(local)
+                }
+            }
+            for (online in cachedOnline) {
+                if (online.id in seenIds) continue
+                if (findMatchedLocalTrack(online) != null) continue
+                if (seenIds.add(online.id)) {
+                    merged.add(online)
+                }
+            }
+            merged
+        }
+
+    suspend fun refreshStatsOverview(): ListeningStatsOverview = withContext(Dispatchers.IO) {
+        val overview = runCatching { db.getListeningStatsOverview() }.getOrDefault(ListeningStatsOverview())
+        _statsOverview.value = overview
+        overview
+    }
+
+    suspend fun recordAppOpen() = withContext(Dispatchers.IO) {
+        runCatching {
+            db.recordAppOpen()
+            _statsOverview.value = db.getListeningStatsOverview()
+        }
+    }
+
     suspend fun recordTrackPlayed(trackId: String) = withContext(Dispatchers.IO) {
-        runCatching { db.recordTrackPlayed(trackId) }
+        runCatching {
+            db.recordTrackPlayed(trackId)
+            _statsOverview.value = db.getListeningStatsOverview()
+        }
     }
 
     suspend fun recordTrackComplete(trackId: String) = withContext(Dispatchers.IO) {
-        runCatching { db.incrementTrackComplete(trackId) }
+        runCatching {
+            db.incrementTrackComplete(trackId)
+            _statsOverview.value = db.getListeningStatsOverview()
+        }
+    }
+
+    suspend fun recordListeningDuration(trackId: String, deltaMs: Long) = withContext(Dispatchers.IO) {
+        if (deltaMs < 1_500L) return@withContext
+        runCatching {
+            db.addTrackListenDuration(trackId, deltaMs)
+            _statsOverview.value = db.getListeningStatsOverview()
+        }
     }
 
     suspend fun recordTrackSkip(trackId: String) = withContext(Dispatchers.IO) {
         runCatching { db.incrementTrackSkip(trackId) }
     }
+
+    suspend fun loadListeningStatsDetail(): ListeningStatsDetail = withContext(Dispatchers.IO) {
+        val overview = db.getListeningStatsOverview()
+        _statsOverview.value = overview
+        val allStats = db.getAllTrackPlayStats()
+        val tracksById = HashMap<String, Track>(_localTracks.value.size + allStats.size)
+        for (local in _localTracks.value) {
+            tracksById[local.id] = local
+        }
+        val missingIds = allStats.map { it.trackId }.filter { it !in tracksById }
+        if (missingIds.isNotEmpty()) {
+            tracksById.putAll(db.getTracksByIds(missingIds))
+        }
+        val (topTracks, topArtists) = ListeningStatsFormatter.buildRankings(
+            statsList = allStats,
+            tracksById = tracksById
+        )
+        ListeningStatsDetail(
+            overview = overview,
+            topTracks = topTracks,
+            topArtists = topArtists
+        )
+    }
+
+    suspend fun resetListeningStats() = withContext(Dispatchers.IO) {
+        db.resetListeningStats()
+        _statsOverview.value = db.getListeningStatsOverview()
+    }
+
+    suspend fun getCachedTrackLoudness(trackId: String): Pair<Float, Float>? = withContext(Dispatchers.IO) {
+        runCatching { db.getCachedTrackLoudness(trackId) }.getOrNull()
+    }
+
+    suspend fun saveCachedTrackLoudness(trackId: String, integratedLufs: Float, observedPeak: Float) =
+        withContext(Dispatchers.IO) {
+            runCatching { db.upsertTrackLoudness(trackId, integratedLufs, observedPeak) }
+        }
 
     suspend fun toggleFavorite(track: Track): Boolean = withContext(Dispatchers.IO) {
         val currentlyFav = isFavoriteTrack(track)
@@ -335,6 +438,7 @@ class MusicRepository(
     suspend fun importUserDataBackup(backup: UserDataBackup): UserDataImportSummary = withContext(Dispatchers.IO) {
         val summary = db.importUserDataBackup(backup)
         refreshPlaylistsLocked()
+        _statsOverview.value = db.getListeningStatsOverview()
         if (backup.localOnlineLinks.isNotEmpty() && rawLocalTracks.isNotEmpty()) {
             publishLocalTracks(mergeStoredLinks(rawLocalTracks))
         }

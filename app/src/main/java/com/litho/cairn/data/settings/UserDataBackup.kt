@@ -1,6 +1,7 @@
 package com.litho.cairn.data.settings
 
 import com.litho.cairn.data.local.LocalOnlineLink
+import com.litho.cairn.data.model.AppUsageStats
 import com.litho.cairn.data.model.Track
 import com.litho.cairn.data.model.TrackSourceType
 import java.util.Locale
@@ -9,7 +10,9 @@ data class PlayStatsBackupEntry(
     val trackId: String,
     val completeCount: Int,
     val skipCount: Int,
-    val lastPlayedAt: Long
+    val lastPlayedAt: Long,
+    val playCount: Int = 0,
+    val totalListenMs: Long = 0L
 )
 
 data class PlaylistTrackBackupEntry(
@@ -30,13 +33,21 @@ data class UserDataBackup(
     val playStats: List<PlayStatsBackupEntry> = emptyList(),
     val playlists: List<PlaylistBackupItem> = emptyList(),
     val tracks: List<Track> = emptyList(),
-    val localOnlineLinks: List<LocalOnlineLink> = emptyList()
+    val localOnlineLinks: List<LocalOnlineLink> = emptyList(),
+    val appUsage: AppUsageStats? = null
 ) {
+    val hasAppUsage: Boolean
+        get() = appUsage != null && (appUsage.appOpenCount > 0 || appUsage.totalListenMs > 0L)
+
     val isEmpty: Boolean
-        get() = playStats.isEmpty() && playlists.isEmpty() && tracks.isEmpty() && localOnlineLinks.isEmpty()
+        get() = playStats.isEmpty() &&
+            playlists.isEmpty() &&
+            tracks.isEmpty() &&
+            localOnlineLinks.isEmpty() &&
+            !hasAppUsage
 
     companion object {
-        const val CURRENT_FORMAT_VERSION = 2
+        const val CURRENT_FORMAT_VERSION = 3
     }
 }
 
@@ -48,7 +59,7 @@ data class UserDataImportSummary(
 )
 
 /**
- * Dependency-free JSON codec for Cairn listening stats, favorites, playlists, and local-online links.
+ * Dependency-free JSON codec for Cairn listening stats, app usage, favorites, playlists, and local-online links.
  */
 object UserDataBackupCodec {
 
@@ -59,7 +70,7 @@ object UserDataBackupCodec {
         append("  \"playStats\": [\n")
         append(
             data.playStats.joinToString(",\n") { s ->
-                "    {\"trackId\": ${quote(s.trackId)}, \"completeCount\": ${s.completeCount}, \"skipCount\": ${s.skipCount}, \"lastPlayedAt\": ${s.lastPlayedAt}}"
+                "    {\"trackId\": ${quote(s.trackId)}, \"playCount\": ${s.playCount}, \"completeCount\": ${s.completeCount}, \"skipCount\": ${s.skipCount}, \"totalListenMs\": ${s.totalListenMs}, \"lastPlayedAt\": ${s.lastPlayedAt}}"
             }
         )
         append("\n  ],\n")
@@ -124,6 +135,16 @@ object UserDataBackupCodec {
             )
             append("\n  ]")
         }
+
+        if (data.hasAppUsage) {
+            val u = data.appUsage!!
+            append(",\n  \"appUsage\": {")
+            append("\"appOpenCount\": ${u.appOpenCount}, ")
+            append("\"totalListenMs\": ${u.totalListenMs}, ")
+            append("\"firstOpenAt\": ${u.firstOpenAtMs}, ")
+            append("\"lastOpenAt\": ${u.lastOpenAtMs}")
+            append("}")
+        }
         append("\n}\n")
     }
 
@@ -139,7 +160,9 @@ object UserDataBackupCodec {
                 trackId = trackId,
                 completeCount = (m.intVal("completeCount") ?: 0).coerceAtLeast(0),
                 skipCount = (m.intVal("skipCount") ?: 0).coerceAtLeast(0),
-                lastPlayedAt = (m.longVal("lastPlayedAt") ?: 0L).coerceAtLeast(0L)
+                lastPlayedAt = (m.longVal("lastPlayedAt") ?: 0L).coerceAtLeast(0L),
+                playCount = (m.intVal("playCount") ?: 0).coerceAtLeast(0),
+                totalListenMs = (m.longVal("totalListenMs") ?: 0L).coerceAtLeast(0L)
             )
         }
 
@@ -210,12 +233,22 @@ object UserDataBackupCodec {
             )
         }
 
+        val appUsage = (root["appUsage"] as? Map<*, *>)?.let { m ->
+            AppUsageStats(
+                appOpenCount = (m.intVal("appOpenCount") ?: 0).coerceAtLeast(0),
+                totalListenMs = (m.longVal("totalListenMs") ?: 0L).coerceAtLeast(0L),
+                firstOpenAtMs = (m.longVal("firstOpenAt") ?: 0L).coerceAtLeast(0L),
+                lastOpenAtMs = (m.longVal("lastOpenAt") ?: 0L).coerceAtLeast(0L)
+            )
+        }
+
         UserDataBackup(
             formatVersion = formatVersion,
             playStats = stats,
             playlists = playlists,
             tracks = tracks,
-            localOnlineLinks = localOnlineLinks
+            localOnlineLinks = localOnlineLinks,
+            appUsage = appUsage
         )
     }
 

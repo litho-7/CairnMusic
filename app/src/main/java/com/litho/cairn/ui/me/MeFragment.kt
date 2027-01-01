@@ -16,6 +16,7 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.litho.cairn.R
 import com.litho.cairn.core.CairnServiceLocator
+import com.litho.cairn.data.model.ListeningStatsFormatter
 import com.litho.cairn.data.model.Playlist
 import com.litho.cairn.data.model.PluginPlaylist
 import com.litho.cairn.databinding.FragmentMeBinding
@@ -83,6 +84,10 @@ class MeFragment : Fragment() {
             TrackActionsHelper.showCreatePlaylistDialog(requireContext(), viewLifecycleOwner.lifecycleScope)
         }
 
+        binding.cardListeningStats.setOnClickListener {
+            CairnMotion.startSlidePage(requireContext(), ListeningStatsActivity.createIntent(requireContext()))
+        }
+
         binding.cardOpenSettings.setOnClickListener {
             CairnMotion.startSlidePage(requireContext(), Intent(requireContext(), SettingsActivity::class.java))
         }
@@ -96,6 +101,17 @@ class MeFragment : Fragment() {
 
         viewLifecycleOwner.lifecycleScope.launch {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                launch {
+                    locator.repository.refreshStatsOverview()
+                }
+                launch {
+                    locator.repository.statsOverview.collect { overview ->
+                        binding.tvMeStatOpens.text = overview.appOpenCount.toString()
+                        binding.tvMeStatCompleted.text = overview.totalCompleteCount.toString()
+                        binding.tvMeStatDuration.text =
+                            ListeningStatsFormatter.formatCompactDuration(overview.totalListenMs)
+                    }
+                }
                 launch {
                     locator.repository.playlists.collect { playlists ->
                         currentPlaylists = playlists

@@ -86,6 +86,12 @@ class MainActivity : AppCompatActivity() {
         observePlayback()
         bootstrapLibrary()
         if (savedInstanceState == null) {
+            if (!hasRecordedProcessLaunch) {
+                hasRecordedProcessLaunch = true
+                lifecycleScope.launch {
+                    locator.repository.recordAppOpen()
+                }
+            }
             binding.root.post {
                 ChangelogDialog.showIfUpgraded(this)
                 checkAbnormalPreviousExit()
@@ -421,5 +427,7 @@ class MainActivity : AppCompatActivity() {
         private const val TAG_HOME = "tab_home"
         private const val TAG_LIBRARY = "tab_library"
         private const val TAG_ME = "tab_me"
+        @Volatile
+        private var hasRecordedProcessLaunch = false
     }
 }

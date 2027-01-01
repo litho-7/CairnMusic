@@ -20,12 +20,18 @@ import com.litho.cairn.data.model.Track
 import com.litho.cairn.databinding.FragmentHomeBinding
 import com.litho.cairn.databinding.ItemChartCardBinding
 import com.litho.cairn.flavor.PluginExecutionException
+import com.litho.cairn.player.HomeRecommendationEngine
+import com.litho.cairn.theme.CairnTypography
+import com.litho.cairn.ui.common.CairnBlockRevealTextView
 import com.litho.cairn.ui.common.CairnFeedback
 import com.litho.cairn.ui.common.CairnMotion
 import com.litho.cairn.ui.common.TrackActionsHelper
 import com.litho.cairn.ui.common.TrackAdapter
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.Calendar
 
 /**
@@ -40,6 +46,9 @@ class HomeFragment : Fragment() {
     private lateinit var recommendAdapter: TrackAdapter
     private var recommendedTracks: List<Track> = emptyList()
     private var allLocalTracks: List<Track> = emptyList()
+    private val recentRecommendedIds = LinkedHashSet<String>()
+    private var recommendJob: Job? = null
+    private var playedEntranceReveal = false
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -56,13 +65,9 @@ class HomeFragment : Fragment() {
 
         recommendAdapter = TrackAdapter(
             artworkLoader = locator.artworkLoader,
-            onTrackClick = { track, index, coverView ->
-                val alreadyResolving = locator.playbackController.state.value.resolvingTrack?.id == track.id
-                val hasLocalMatch = track.isOnline && locator.repository.findMatchedLocalTrack(track) != null
+            onTrackClick = { _, index, coverView ->
                 locator.playbackController.playTracks(recommendedTracks, index)
-                if (track.isLocal || hasLocalMatch || alreadyResolving) {
-                    TrackActionsHelper.openPlayer(requireContext(), coverView)
-                }
+                TrackActionsHelper.openPlayer(requireContext(), coverView)
             },
             onTrackMoreClick = { anchor, track ->
                 TrackActionsHelper.showTrackOverflowMenu(
@@ -127,7 +132,19 @@ class HomeFragment : Fragment() {
         )
         binding.recyclerCharts.adapter = chartsAdapter
 
-        binding.textGreeting.text = buildGreeting()
+        CairnTypography.markRole(binding.textGreeting, CairnTypography.Role.SERIF_DISPLAY)
+        val greeting = buildGreeting()
+        if (!playedEntranceReveal && savedInstanceState == null) {
+            playedEntranceReveal = true
+            binding.textGreeting.prepareEntranceReveal(
+                targetText = greeting,
+                tone = CairnBlockRevealTextView.BlockTone.ACCENT,
+                startDelayMs = 80L,
+                durationMs = 440L
+            )
+        } else {
+            binding.textGreeting.setTextImmediate(greeting)
+        }
 
         binding.btnFavorites.setOnClickListener {
             viewLifecycleOwner.lifecycleScope.launch {
@@ -173,7 +190,7 @@ class HomeFragment : Fragment() {
                 launch {
                     locator.repository.localTracks.collect { tracks ->
                         allLocalTracks = tracks
-                        if (recommendedTracks.isEmpty() || tracks.isEmpty()) {
+                        if (recommendedTracks.isEmpty()) {
                             refreshRecommendations()
                         }
                     }
@@ -184,6 +201,9 @@ class HomeFragment : Fragment() {
                             getString(R.string.home_favorites)
                         } else {
                             "${getString(R.string.home_favorites)} (${favIds.size})"
+                        }
+                        if (recommendedTracks.isEmpty() && favIds.isNotEmpty()) {
+                            refreshRecommendations()
                         }
                     }
                 }
@@ -212,17 +232,46 @@ class HomeFragment : Fragment() {
     }
 
     private fun refreshRecommendations(animate: Boolean = false) {
-        recommendedTracks = if (allLocalTracks.isEmpty()) {
-            emptyList()
-        } else {
-            allLocalTracks.shuffled().take(MAX_RECOMMEND_COUNT)
+        val ctx = context ?: return
+        val locator = CairnServiceLocator.get(ctx)
+        val includeOnline = locator.flavorCapabilities.isOnlineEnabled
+        val previousShown = recentRecommendedIds.toSet()
+
+        recommendJob?.cancel()
+        recommendJob = viewLifecycleOwner.lifecycleScope.launch {
+            val nextList = withContext(Dispatchers.Default) {
+                val candidates = locator.repository.getRecommendationCandidates(includeOnline)
+                if (candidates.isEmpty()) return@withContext emptyList()
+                val statsMap = locator.repository.getAllTrackPlayStats()
+                val favoriteIds = locator.repository.favoriteIds.value
+                val playlistTrackIds = locator.repository.getAllPlaylistTrackIds()
+                HomeRecommendationEngine.recommend(
+                    candidates = candidates,
+                    statsMap = statsMap,
+                    favoriteIds = favoriteIds,
+                    playlistTrackIds = playlistTrackIds,
+                    limit = MAX_RECOMMEND_COUNT,
+                    recentShownIds = previousShown
+                )
+            }
+            if (_binding == null) return@launch
+            recommendedTracks = nextList
+            if (nextList.isNotEmpty()) {
+                for (t in nextList) {
+                    recentRecommendedIds.add(t.id)
+                }
+                while (recentRecommendedIds.size > MAX_RECOMMEND_COUNT * 2) {
+                    val first = recentRecommendedIds.firstOrNull() ?: break
+                    recentRecommendedIds.remove(first)
+                }
+            }
+            recommendAdapter.submitList(recommendedTracks)
+            if (animate && recommendedTracks.isNotEmpty()) {
+                CairnMotion.pulseContentCrossfade(binding.recyclerRecommend, fromAlpha = 0.35f, durationMs = 200L)
+            }
+            binding.textEmptyRecommend.visibility =
+                if (recommendedTracks.isEmpty()) View.VISIBLE else View.GONE
         }
-        recommendAdapter.submitList(recommendedTracks)
-        if (animate && recommendedTracks.isNotEmpty()) {
-            CairnMotion.pulseContentCrossfade(binding.recyclerRecommend, fromAlpha = 0.35f, durationMs = 200L)
-        }
-        binding.textEmptyRecommend.visibility =
-            if (recommendedTracks.isEmpty()) View.VISIBLE else View.GONE
     }
 
     private fun buildGreeting(): String {
@@ -263,6 +312,7 @@ class HomeFragment : Fragment() {
 
         override fun onBindViewHolder(holder: VH, position: Int) {
             val chart = items[position]
+            CairnTypography.applyToHierarchy(holder.binding.root)
             holder.binding.chartTitle.text = chart.title
             holder.binding.chartSubtitle.text = when {
                 chart.tracks.isNotEmpty() -> "${chart.platformName} · ${chart.tracks.size} 首"

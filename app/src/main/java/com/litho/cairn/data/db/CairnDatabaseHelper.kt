@@ -7,7 +7,9 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import android.database.sqlite.SQLiteStatement
 import com.litho.cairn.data.local.LocalOnlineLink
+import com.litho.cairn.data.model.AppUsageStats
 import com.litho.cairn.data.model.InstalledPlugin
+import com.litho.cairn.data.model.ListeningStatsOverview
 import com.litho.cairn.data.model.LxPlatformSupport
 import com.litho.cairn.data.model.Playlist
 import com.litho.cairn.data.model.PluginLyricResult
@@ -150,13 +152,17 @@ class CairnDatabaseHelper(context: Context) : SQLiteOpenHelper(
                 track_id TEXT PRIMARY KEY NOT NULL,
                 complete_count INTEGER NOT NULL DEFAULT 0,
                 skip_count INTEGER NOT NULL DEFAULT 0,
-                last_played_at INTEGER NOT NULL DEFAULT 0
+                last_played_at INTEGER NOT NULL DEFAULT 0,
+                play_count INTEGER NOT NULL DEFAULT 0,
+                total_listen_ms INTEGER NOT NULL DEFAULT 0
             )
             """.trimIndent()
         )
         db.execSQL("CREATE INDEX idx_track_play_stats_last_played ON track_play_stats(last_played_at)")
 
+        createAppUsageStatsTable(db)
         createLocalOnlineLinksTable(db)
+        createTrackLoudnessCacheTable(db)
 
         // Seed built-in Favorites playlist (id = 1)
         val favValues = ContentValues().apply {
@@ -221,6 +227,14 @@ class CairnDatabaseHelper(context: Context) : SQLiteOpenHelper(
             }
             if (oldVersion < 7) {
                 createLocalOnlineLinksTable(db)
+            }
+            if (oldVersion < 8) {
+                addColumnIfMissing(db, "track_play_stats", "play_count", "INTEGER NOT NULL DEFAULT 0")
+                addColumnIfMissing(db, "track_play_stats", "total_listen_ms", "INTEGER NOT NULL DEFAULT 0")
+                createAppUsageStatsTable(db)
+            }
+            if (oldVersion < 9) {
+                createTrackLoudnessCacheTable(db)
             }
         } catch (e: Exception) {
             CairnLogger.e(
@@ -523,7 +537,7 @@ class CairnDatabaseHelper(context: Context) : SQLiteOpenHelper(
         val db = readableDatabase
         val playStats = ArrayList<PlayStatsBackupEntry>()
         db.rawQuery(
-            "SELECT track_id, complete_count, skip_count, last_played_at FROM track_play_stats",
+            "SELECT track_id, complete_count, skip_count, last_played_at, play_count, total_listen_ms FROM track_play_stats",
             null
         ).use { cursor ->
             while (cursor.moveToNext()) {
@@ -532,7 +546,9 @@ class CairnDatabaseHelper(context: Context) : SQLiteOpenHelper(
                         trackId = cursor.getString(0),
                         completeCount = cursor.getInt(1),
                         skipCount = cursor.getInt(2),
-                        lastPlayedAt = cursor.getLong(3)
+                        lastPlayedAt = cursor.getLong(3),
+                        playCount = cursor.getInt(4),
+                        totalListenMs = cursor.getLong(5)
                     )
                 )
             }
@@ -605,13 +621,16 @@ class CairnDatabaseHelper(context: Context) : SQLiteOpenHelper(
         }
 
         val localOnlineLinks = runCatching { getLocalOnlineLinks() }.getOrDefault(emptyList())
+        val appUsage = runCatching { getAppUsageStats() }.getOrNull()
+            ?.takeIf { it.appOpenCount > 0 || it.totalListenMs > 0L }
 
         return UserDataBackup(
             formatVersion = UserDataBackup.CURRENT_FORMAT_VERSION,
             playStats = playStats,
             playlists = playlists,
             tracks = tracks,
-            localOnlineLinks = localOnlineLinks
+            localOnlineLinks = localOnlineLinks,
+            appUsage = appUsage
         )
     }
 
@@ -635,21 +654,49 @@ class CairnDatabaseHelper(context: Context) : SQLiteOpenHelper(
                 )
             }
 
-            // 2. Merge listening statistics using max() to avoid losing plays or skips.
+            // 2. Merge listening statistics using max() to avoid losing plays, completions, or skips.
             for (stat in backup.playStats) {
                 if (stat.trackId.isBlank()) continue
                 db.execSQL(
                     """
-                    INSERT INTO track_play_stats (track_id, complete_count, skip_count, last_played_at)
-                    VALUES (?, ?, ?, ?)
+                    INSERT INTO track_play_stats (track_id, complete_count, skip_count, last_played_at, play_count, total_listen_ms)
+                    VALUES (?, ?, ?, ?, ?, ?)
                     ON CONFLICT(track_id) DO UPDATE SET
                         complete_count = MAX(complete_count, excluded.complete_count),
                         skip_count = MAX(skip_count, excluded.skip_count),
-                        last_played_at = MAX(last_played_at, excluded.last_played_at)
+                        last_played_at = MAX(last_played_at, excluded.last_played_at),
+                        play_count = MAX(play_count, excluded.play_count),
+                        total_listen_ms = MAX(total_listen_ms, excluded.total_listen_ms)
                     """.trimIndent(),
-                    arrayOf<Any>(stat.trackId, stat.completeCount, stat.skipCount, stat.lastPlayedAt)
+                    arrayOf<Any>(
+                        stat.trackId,
+                        stat.completeCount,
+                        stat.skipCount,
+                        stat.lastPlayedAt,
+                        stat.playCount,
+                        stat.totalListenMs
+                    )
                 )
                 mergedStats++
+            }
+
+            backup.appUsage?.takeIf { it.appOpenCount > 0 || it.totalListenMs > 0L }?.let { usage ->
+                db.execSQL(
+                    """
+                    INSERT INTO app_usage_stats (id, app_open_count, total_listen_ms, first_open_at, last_open_at)
+                    VALUES (1, ?, ?, ?, ?)
+                    ON CONFLICT(id) DO UPDATE SET
+                        app_open_count = MAX(app_open_count, excluded.app_open_count),
+                        total_listen_ms = MAX(total_listen_ms, excluded.total_listen_ms),
+                        first_open_at = CASE
+                            WHEN first_open_at <= 0 THEN excluded.first_open_at
+                            WHEN excluded.first_open_at <= 0 THEN first_open_at
+                            ELSE MIN(first_open_at, excluded.first_open_at)
+                        END,
+                        last_open_at = MAX(last_open_at, excluded.last_open_at)
+                    """.trimIndent(),
+                    arrayOf<Any>(usage.appOpenCount, usage.totalListenMs, usage.firstOpenAtMs, usage.lastOpenAtMs)
+                )
             }
 
             // 3. Build existing track ID lookup so foreign key constraints are always satisfied.
@@ -736,7 +783,7 @@ class CairnDatabaseHelper(context: Context) : SQLiteOpenHelper(
             val chunk = idList.subList(offset, end)
             val placeholders = chunk.joinToString(",") { "?" }
             readableDatabase.rawQuery(
-                "SELECT track_id, complete_count, skip_count, last_played_at FROM track_play_stats WHERE track_id IN ($placeholders)",
+                "SELECT track_id, complete_count, skip_count, last_played_at, play_count, total_listen_ms FROM track_play_stats WHERE track_id IN ($placeholders)",
                 chunk.toTypedArray()
             ).use { cursor ->
                 while (cursor.moveToNext()) {
@@ -745,7 +792,9 @@ class CairnDatabaseHelper(context: Context) : SQLiteOpenHelper(
                         trackId = id,
                         completeCount = cursor.getInt(1),
                         skipCount = cursor.getInt(2),
-                        lastPlayedAtMs = cursor.getLong(3)
+                        lastPlayedAtMs = cursor.getLong(3),
+                        playCount = cursor.getInt(4),
+                        totalListenMs = cursor.getLong(5)
                     )
                 }
             }
@@ -754,26 +803,207 @@ class CairnDatabaseHelper(context: Context) : SQLiteOpenHelper(
         return result
     }
 
+    fun getAllTrackPlayStats(): List<TrackPlayStats> {
+        val result = ArrayList<TrackPlayStats>()
+        readableDatabase.rawQuery(
+            "SELECT track_id, complete_count, skip_count, last_played_at, play_count, total_listen_ms FROM track_play_stats",
+            null
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                result.add(
+                    TrackPlayStats(
+                        trackId = cursor.getString(0),
+                        completeCount = cursor.getInt(1),
+                        skipCount = cursor.getInt(2),
+                        lastPlayedAtMs = cursor.getLong(3),
+                        playCount = cursor.getInt(4),
+                        totalListenMs = cursor.getLong(5)
+                    )
+                )
+            }
+        }
+        return result
+    }
+
+    fun getTracksByIds(trackIds: Collection<String>): Map<String, Track> {
+        if (trackIds.isEmpty()) return emptyMap()
+        val result = HashMap<String, Track>(trackIds.size)
+        for (chunk in trackIds.distinct().chunked(DELETE_CHUNK_SIZE)) {
+            val placeholders = buildPlaceholders(chunk.size)
+            readableDatabase.rawQuery(
+                "SELECT * FROM tracks WHERE id IN ($placeholders)",
+                chunk.toTypedArray()
+            ).use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val cols = TrackColumns(cursor)
+                    do {
+                        val track = cols.readTrack(cursor)
+                        result[track.id] = track
+                    } while (cursor.moveToNext())
+                }
+            }
+        }
+        return result
+    }
+
+    fun getAllPlaylistTrackIds(): Set<String> {
+        val ids = HashSet<String>()
+        readableDatabase.rawQuery("SELECT DISTINCT track_id FROM playlist_tracks", null).use { cursor ->
+            while (cursor.moveToNext()) {
+                ids.add(cursor.getString(0))
+            }
+        }
+        return ids
+    }
+
+    fun getCachedOnlineRecommendationTracks(limit: Int = 200): List<Track> {
+        val result = ArrayList<Track>()
+        readableDatabase.rawQuery(
+            """
+            SELECT DISTINCT t.*
+            FROM tracks t
+            LEFT JOIN playlist_tracks pt ON pt.track_id = t.id
+            LEFT JOIN track_play_stats s ON s.track_id = t.id
+            WHERE t.source_type = ?
+              AND (pt.track_id IS NOT NULL OR s.complete_count > 0 OR s.play_count > 0)
+            ORDER BY COALESCE(s.complete_count, 0) DESC, COALESCE(s.last_played_at, 0) DESC, t.date_added_sec DESC
+            LIMIT ?
+            """.trimIndent(),
+            arrayOf(TrackSourceType.PLUGIN.value.toString(), limit.toString())
+        ).use { cursor ->
+            if (cursor.moveToFirst()) {
+                val cols = TrackColumns(cursor)
+                do {
+                    result.add(cols.readTrack(cursor))
+                } while (cursor.moveToNext())
+            }
+        }
+        return result
+    }
+
+    fun recordAppOpen(nowMs: Long = System.currentTimeMillis()) {
+        writableDatabase.execSQL(
+            """
+            INSERT INTO app_usage_stats (id, app_open_count, total_listen_ms, first_open_at, last_open_at)
+            VALUES (1, 1, 0, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET
+                app_open_count = app_open_count + 1,
+                first_open_at = CASE WHEN first_open_at <= 0 THEN excluded.first_open_at ELSE first_open_at END,
+                last_open_at = MAX(last_open_at, excluded.last_open_at)
+            """.trimIndent(),
+            arrayOf<Any>(nowMs, nowMs)
+        )
+    }
+
+    fun getAppUsageStats(): AppUsageStats {
+        readableDatabase.rawQuery(
+            "SELECT app_open_count, total_listen_ms, first_open_at, last_open_at FROM app_usage_stats WHERE id = 1",
+            null
+        ).use { cursor ->
+            if (cursor.moveToFirst()) {
+                return AppUsageStats(
+                    appOpenCount = cursor.getInt(0),
+                    totalListenMs = cursor.getLong(1),
+                    firstOpenAtMs = cursor.getLong(2),
+                    lastOpenAtMs = cursor.getLong(3)
+                )
+            }
+        }
+        return AppUsageStats()
+    }
+
+    fun getListeningStatsOverview(): ListeningStatsOverview {
+        val usage = getAppUsageStats()
+        var totalComplete = 0
+        var totalPlay = 0
+        var sumTrackListenMs = 0L
+        var uniquePlayed = 0
+        readableDatabase.rawQuery(
+            """
+            SELECT
+                COALESCE(SUM(complete_count), 0),
+                COALESCE(SUM(MAX(play_count, complete_count)), 0),
+                COALESCE(SUM(total_listen_ms), 0),
+                COUNT(CASE WHEN complete_count > 0 OR play_count > 0 OR total_listen_ms > 0 THEN 1 END)
+            FROM track_play_stats
+            """.trimIndent(),
+            null
+        ).use { cursor ->
+            if (cursor.moveToFirst()) {
+                totalComplete = cursor.getInt(0)
+                totalPlay = cursor.getInt(1)
+                sumTrackListenMs = cursor.getLong(2)
+                uniquePlayed = cursor.getInt(3)
+            }
+        }
+        return ListeningStatsOverview(
+            appOpenCount = usage.appOpenCount,
+            totalCompleteCount = totalComplete,
+            totalPlayCount = totalPlay,
+            totalListenMs = maxOf(usage.totalListenMs, sumTrackListenMs),
+            uniqueTracksPlayed = uniquePlayed,
+            firstOpenAtMs = usage.firstOpenAtMs,
+            lastOpenAtMs = usage.lastOpenAtMs
+        )
+    }
+
     fun recordTrackPlayed(trackId: String, playedAtMs: Long = System.currentTimeMillis()) {
         if (trackId.isBlank()) return
         writableDatabase.execSQL(
             """
-            INSERT INTO track_play_stats (track_id, complete_count, skip_count, last_played_at)
-            VALUES (?, 0, 0, ?)
-            ON CONFLICT(track_id) DO UPDATE SET last_played_at = MAX(last_played_at, excluded.last_played_at)
+            INSERT INTO track_play_stats (track_id, complete_count, skip_count, last_played_at, play_count, total_listen_ms)
+            VALUES (?, 0, 0, ?, 1, 0)
+            ON CONFLICT(track_id) DO UPDATE SET
+                play_count = play_count + 1,
+                last_played_at = MAX(last_played_at, excluded.last_played_at)
             """.trimIndent(),
             arrayOf<Any>(trackId, playedAtMs)
         )
+    }
+
+    fun addTrackListenDuration(trackId: String, deltaMs: Long, nowMs: Long = System.currentTimeMillis()) {
+        val safeDelta = deltaMs.coerceIn(0L, MAX_LISTEN_DELTA_MS)
+        if (safeDelta <= 0L) return
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            if (trackId.isNotBlank()) {
+                db.execSQL(
+                    """
+                    INSERT INTO track_play_stats (track_id, complete_count, skip_count, last_played_at, play_count, total_listen_ms)
+                    VALUES (?, 0, 0, ?, 0, ?)
+                    ON CONFLICT(track_id) DO UPDATE SET
+                        total_listen_ms = total_listen_ms + excluded.total_listen_ms,
+                        last_played_at = MAX(last_played_at, excluded.last_played_at)
+                    """.trimIndent(),
+                    arrayOf<Any>(trackId, nowMs, safeDelta)
+                )
+            }
+            db.execSQL(
+                """
+                INSERT INTO app_usage_stats (id, app_open_count, total_listen_ms, first_open_at, last_open_at)
+                VALUES (1, 0, ?, ?, ?)
+                ON CONFLICT(id) DO UPDATE SET
+                    total_listen_ms = total_listen_ms + excluded.total_listen_ms,
+                    last_open_at = MAX(last_open_at, excluded.last_open_at)
+                """.trimIndent(),
+                arrayOf<Any>(safeDelta, nowMs, nowMs)
+            )
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
     }
 
     fun incrementTrackComplete(trackId: String, playedAtMs: Long = System.currentTimeMillis()) {
         if (trackId.isBlank()) return
         writableDatabase.execSQL(
             """
-            INSERT INTO track_play_stats (track_id, complete_count, skip_count, last_played_at)
-            VALUES (?, 1, 0, ?)
+            INSERT INTO track_play_stats (track_id, complete_count, skip_count, last_played_at, play_count, total_listen_ms)
+            VALUES (?, 1, 0, ?, 1, 0)
             ON CONFLICT(track_id) DO UPDATE SET
                 complete_count = complete_count + 1,
+                play_count = MAX(play_count, complete_count + 1),
                 last_played_at = MAX(last_played_at, excluded.last_played_at)
             """.trimIndent(),
             arrayOf<Any>(trackId, playedAtMs)
@@ -784,14 +1014,77 @@ class CairnDatabaseHelper(context: Context) : SQLiteOpenHelper(
         if (trackId.isBlank()) return
         writableDatabase.execSQL(
             """
-            INSERT INTO track_play_stats (track_id, complete_count, skip_count, last_played_at)
-            VALUES (?, 0, 1, ?)
+            INSERT INTO track_play_stats (track_id, complete_count, skip_count, last_played_at, play_count, total_listen_ms)
+            VALUES (?, 0, 1, ?, 0, 0)
             ON CONFLICT(track_id) DO UPDATE SET
                 skip_count = skip_count + 1,
                 last_played_at = MAX(last_played_at, excluded.last_played_at)
             """.trimIndent(),
             arrayOf<Any>(trackId, playedAtMs)
         )
+    }
+
+    fun resetListeningStats() {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            db.delete("track_play_stats", null, null)
+            db.delete("app_usage_stats", null, null)
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    private fun createAppUsageStatsTable(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS app_usage_stats (
+                id INTEGER PRIMARY KEY CHECK (id = 1),
+                app_open_count INTEGER NOT NULL DEFAULT 0,
+                total_listen_ms INTEGER NOT NULL DEFAULT 0,
+                first_open_at INTEGER NOT NULL DEFAULT 0,
+                last_open_at INTEGER NOT NULL DEFAULT 0
+            )
+            """.trimIndent()
+        )
+    }
+
+    private fun createTrackLoudnessCacheTable(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS track_loudness_cache (
+                track_id TEXT PRIMARY KEY NOT NULL,
+                integrated_lufs REAL NOT NULL,
+                observed_peak REAL NOT NULL,
+                updated_at INTEGER NOT NULL
+            )
+            """.trimIndent()
+        )
+    }
+
+    fun getCachedTrackLoudness(trackId: String): Pair<Float, Float>? {
+        if (trackId.isBlank()) return null
+        readableDatabase.rawQuery(
+            "SELECT integrated_lufs, observed_peak FROM track_loudness_cache WHERE track_id = ?",
+            arrayOf(trackId)
+        ).use { cursor ->
+            if (cursor.moveToFirst()) {
+                return cursor.getFloat(0) to cursor.getFloat(1)
+            }
+        }
+        return null
+    }
+
+    fun upsertTrackLoudness(trackId: String, integratedLufs: Float, observedPeak: Float, nowMs: Long = System.currentTimeMillis()) {
+        if (trackId.isBlank()) return
+        val cv = ContentValues().apply {
+            put("track_id", trackId)
+            put("integrated_lufs", integratedLufs)
+            put("observed_peak", observedPeak)
+            put("updated_at", nowMs)
+        }
+        writableDatabase.insertWithOnConflict("track_loudness_cache", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
     }
 
     // --- Plugin metadata CRUD (used only by `full` flavor) ---
@@ -1242,8 +1535,9 @@ class CairnDatabaseHelper(context: Context) : SQLiteOpenHelper(
 
     companion object {
         private const val DB_NAME = "cairn_music.db"
-        private const val DB_VERSION = 7
+        private const val DB_VERSION = 9
         private const val MAX_LYRIC_CACHE_ROWS = 500
+        private const val MAX_LISTEN_DELTA_MS = 30L * 60L * 1000L
         private const val DELETE_CHUNK_SIZE = 500
         private const val UPSERT_TRACK_SQL =
             "INSERT OR REPLACE INTO tracks (id, source_type, plugin_id, source_track_id, title, artist, album, album_id, duration_ms, file_path, folder_path, content_uri, artwork_uri, bitrate_kbps, mime_type, extra_json, date_added_sec) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
