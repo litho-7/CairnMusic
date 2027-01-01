@@ -3,9 +3,11 @@ package com.litho.cairn.ui.home
 import android.content.Context
 import com.litho.cairn.data.model.Track
 import com.litho.cairn.data.model.TrackPlayStats
+import com.litho.cairn.data.model.TrackSourceType
 import com.litho.cairn.data.repository.MusicRepository
 import com.litho.cairn.player.HomeRecommendationEngine
 import org.json.JSONArray
+import org.json.JSONObject
 import java.util.TimeZone
 import java.util.concurrent.TimeUnit
 
@@ -21,7 +23,16 @@ internal data class HomeEdition(
     val album: List<Track>
 )
 
-/** Store only IDs. Metadata and playback URIs always come from the current library. */
+internal data class HomeEditionSnapshot(
+    val edition: HomeEdition,
+    val localCount: Int
+)
+
+/**
+ * Persists daily selection IDs for recommendation continuity and a lightweight display snapshot
+ * so cold starts can render the previous edition immediately before the SQLite library is ready.
+ * Authoritative metadata and playback URIs are reconciled from the current library once ready.
+ */
 internal class HomeEditionStore(context: Context) {
     private val prefs = context.getSharedPreferences("home_edition", Context.MODE_PRIVATE)
 
@@ -110,17 +121,28 @@ internal class HomeEditionStore(context: Context) {
     }
 
     // Commit only after the caller has checked that the load is still current.
-    fun save(edition: HomeEdition) {
-        if (edition.songs.isEmpty()) return
+    fun save(edition: HomeEdition, localCount: Int = 0) {
+        if (edition.songs.isEmpty()) {
+            prefs.edit().remove(KEY_SNAPSHOT).apply()
+            return
+        }
         val ids = edition.songs.map { it.id }
         val old = readIds("songs")
+        val snapshotJson = runCatching { encodeSnapshot(HomeEditionSnapshot(edition, localCount)).toString() }.getOrNull()
         prefs.edit().apply {
             if (old != ids) putString("prior", JSONArray(old).toString())
             putString("songs", JSONArray(ids).toString())
             putLong("day", edition.day)
             putString("memory", edition.memory?.id)
             putLong("album", edition.album.firstOrNull()?.albumId ?: -1L)
+            if (snapshotJson != null) putString(KEY_SNAPSHOT, snapshotJson)
         }.apply()
+    }
+
+    fun loadSnapshot(): HomeEditionSnapshot? {
+        val raw = prefs.getString(KEY_SNAPSHOT, null) ?: return null
+        return runCatching { decodeSnapshot(JSONObject(raw)) }.getOrNull()
+            ?.takeIf { it.edition.songs.isNotEmpty() }
     }
 
     private fun readIds(key: String): List<String> {
@@ -128,7 +150,106 @@ internal class HomeEditionStore(context: Context) {
         return List(ids.length()) { ids.getString(it) }
     }
 
-    private companion object {
+    internal companion object {
         const val LIMIT = 8
+        private const val KEY_SNAPSHOT = "snapshot"
+
+        internal fun encodeSnapshot(snapshot: HomeEditionSnapshot): JSONObject = JSONObject().apply {
+            val edition = snapshot.edition
+            put("day", edition.day)
+            put("localCount", snapshot.localCount)
+            put("songs", JSONArray().apply { edition.songs.forEach { put(encodeTrack(it)) } })
+            edition.memory?.let { put("memory", encodeTrack(it)) }
+            edition.memoryStats?.let { put("memoryStats", encodeStats(it)) }
+            put("album", JSONArray().apply { edition.album.forEach { put(encodeTrack(it)) } })
+        }
+
+        internal fun decodeSnapshot(json: JSONObject): HomeEditionSnapshot {
+            val songsArray = json.optJSONArray("songs") ?: JSONArray()
+            val songs = List(songsArray.length()) { decodeTrack(songsArray.getJSONObject(it)) }
+            val albumArray = json.optJSONArray("album") ?: JSONArray()
+            val album = List(albumArray.length()) { decodeTrack(albumArray.getJSONObject(it)) }
+            val memory = json.optJSONObject("memory")?.let(::decodeTrack)
+            val memoryStats = json.optJSONObject("memoryStats")?.let(::decodeStats)
+            return HomeEditionSnapshot(
+                edition = HomeEdition(
+                    day = json.getLong("day"),
+                    songs = songs,
+                    memory = memory,
+                    memoryStats = memoryStats,
+                    album = album
+                ),
+                localCount = json.optInt("localCount", 0)
+            )
+        }
+
+        private fun encodeTrack(track: Track): JSONObject = JSONObject().apply {
+            put("id", track.id)
+            put("sourceType", track.sourceType.value)
+            putNullable("pluginId", track.pluginId)
+            put("sourceTrackId", track.sourceTrackId)
+            put("title", track.title)
+            put("artist", track.artist)
+            put("album", track.album)
+            put("albumId", track.albumId)
+            put("durationMs", track.durationMs)
+            putNullable("filePath", track.filePath)
+            putNullable("folderPath", track.folderPath)
+            putNullable("contentUri", track.contentUri)
+            putNullable("artworkUri", track.artworkUri)
+            put("bitrateKbps", track.bitrateKbps)
+            putNullable("mimeType", track.mimeType)
+            putNullable("extraJson", track.extraJson)
+            put("dateAddedSec", track.dateAddedSec)
+            put("isUnavailable", track.isUnavailable)
+        }
+
+        private fun decodeTrack(json: JSONObject): Track = Track(
+            id = json.getString("id"),
+            sourceType = TrackSourceType.fromValue(json.optInt("sourceType", 0)),
+            pluginId = json.optNullableString("pluginId"),
+            sourceTrackId = json.optString("sourceTrackId", ""),
+            title = json.optString("title", ""),
+            artist = json.optString("artist", ""),
+            album = json.optString("album", ""),
+            albumId = json.optLong("albumId", 0L),
+            durationMs = json.optLong("durationMs", 0L),
+            filePath = json.optNullableString("filePath"),
+            folderPath = json.optNullableString("folderPath"),
+            contentUri = json.optNullableString("contentUri"),
+            artworkUri = json.optNullableString("artworkUri"),
+            bitrateKbps = json.optInt("bitrateKbps", 0),
+            mimeType = json.optNullableString("mimeType"),
+            extraJson = json.optNullableString("extraJson"),
+            dateAddedSec = json.optLong("dateAddedSec", 0L),
+            isUnavailable = json.optBoolean("isUnavailable", false)
+        )
+
+        private fun encodeStats(stats: TrackPlayStats): JSONObject = JSONObject().apply {
+            put("trackId", stats.trackId)
+            put("completeCount", stats.completeCount)
+            put("skipCount", stats.skipCount)
+            put("lastPlayedAtMs", stats.lastPlayedAtMs)
+            put("playCount", stats.playCount)
+            put("totalListenMs", stats.totalListenMs)
+            put("firstListenAtMs", stats.firstListenAtMs)
+        }
+
+        private fun decodeStats(json: JSONObject): TrackPlayStats = TrackPlayStats(
+            trackId = json.getString("trackId"),
+            completeCount = json.optInt("completeCount", 0),
+            skipCount = json.optInt("skipCount", 0),
+            lastPlayedAtMs = json.optLong("lastPlayedAtMs", 0L),
+            playCount = json.optInt("playCount", 0),
+            totalListenMs = json.optLong("totalListenMs", 0L),
+            firstListenAtMs = json.optLong("firstListenAtMs", 0L)
+        )
+
+        private fun JSONObject.putNullable(key: String, value: String?) {
+            if (value != null) put(key, value)
+        }
+
+        private fun JSONObject.optNullableString(key: String): String? =
+            if (has(key) && !isNull(key)) getString(key) else null
     }
 }

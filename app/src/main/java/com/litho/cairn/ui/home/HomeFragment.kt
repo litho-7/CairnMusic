@@ -89,6 +89,9 @@ class HomeFragment : Fragment(R.layout.fragment_home) {
         CairnTheme.addListener(themeListener)
         styleActions()
         updateMasthead()
+        store.loadSnapshot()?.let { snapshot ->
+            renderEdition(snapshot.edition, snapshot.localCount)
+        }
         if (savedInstanceState == null) binding.textGreeting.prepareEntranceReveal()
         bindActions()
         scope.launch {
@@ -118,8 +121,9 @@ class HomeFragment : Fragment(R.layout.fragment_home) {
                             store.prepare(repository, locator.flavorCapabilities.isOnlineEnabled, today, refresh)
                         }
                         if (today != day.value) return@collectLatest
-                        store.save(edition)
-                        renderEdition(edition)
+                        val localCount = repository.localTracks.value.size
+                        store.save(edition, localCount)
+                        renderEdition(edition, localCount)
                         if (refresh) CairnMotion.pulseContentCrossfade(binding.edition)
                     }
                 }
@@ -177,7 +181,7 @@ class HomeFragment : Fragment(R.layout.fragment_home) {
         }
     }
 
-    private fun renderEdition(edition: HomeEdition) = with(binding) {
+    private fun renderEdition(edition: HomeEdition, localCount: Int) = with(binding) {
         val picks = edition.songs
         emptyEdition.isVisible = picks.isEmpty()
         binding.edition.isVisible = picks.isNotEmpty()
@@ -240,7 +244,6 @@ class HomeFragment : Fragment(R.layout.fragment_home) {
                 TrackActionsHelper.openPlayer(requireContext(), album.cover)
             }
         }
-        val localCount = locator.repository.localTracks.value.size
         textLibraryCount.isVisible = localCount > 0
         textLibraryCount.text = getString(R.string.home_library_count, localCount)
         textLibraryCount.contentDescription = getString(R.string.home_shuffle_count, localCount)
