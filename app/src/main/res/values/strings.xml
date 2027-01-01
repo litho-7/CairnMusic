@@ -383,7 +383,11 @@
     <string name="audio_effects_eq_save">保存</string>
     <string name="home_sources">音源 · %1$s</string>
     <string name="lyric_depth">歌词景深</string>
-    <string name="lyric_depth_summary">越靠近当前句，歌词越大、颜色越深</string>
+    <string name="lyric_depth_summary">聚焦当前句，远离的歌词按距离逐级淡化</string>
+    <string name="lyric_karaoke_lift">逐字波浪上浮</string>
+    <string name="lyric_karaoke_lift_summary">唱过的歌词随进度连贯抬升，呈现丝绸波浪过渡</string>
+    <string name="lyric_verbatim_gradient">逐字渐变扫光</string>
+    <string name="lyric_verbatim_gradient_summary">开启后逐字高亮呈平滑渐变推进，关闭则清晰直切</string>
     <string name="theme_new_year">新年朱红</string>
     <string name="theme_mid_autumn">中秋桂金</string>
     <string name="welcome_title">欢迎使用 CairnMusic</string>

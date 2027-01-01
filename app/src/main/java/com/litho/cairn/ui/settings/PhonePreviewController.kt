@@ -476,8 +476,10 @@ internal class PhonePreviewController(
         player.phoneLyricsLinesArea.gravity = Gravity.CENTER_VERTICAL or gravity
 
         val depth = prefs.lyricDepth.value
-        val nearHeight = if (depth) inactiveHeightDp + (activeHeightDp - inactiveHeightDp) * 0.48f else inactiveHeightDp
-        val farHeight = if (depth) inactiveHeightDp + (activeHeightDp - inactiveHeightDp) * 0.24f else inactiveHeightDp
+        val karaokeLift = prefs.lyricKaraokeLift.value
+        val verbatimGradient = prefs.lyricVerbatimGradient.value
+        val nearHeight = if (depth) inactiveHeightDp * 0.94f else inactiveHeightDp
+        val farHeight = if (depth) inactiveHeightDp * 0.82f else inactiveHeightDp
         setBarHeight(player.phoneLyricBarPrev2, farHeight, density)
         setBarHeight(player.phoneLyricBarPrev1, nearHeight, density)
         setBarHeight(player.phoneLyricBarActive, activeHeightDp, density)
@@ -486,12 +488,31 @@ internal class PhonePreviewController(
         setBarHeight(player.phoneLyricBarNext2, farHeight, density)
 
         player.phoneLyricBarPrev2.background = rounded(barSoft, 4f)
-        player.phoneLyricBarPrev1.background = rounded(if (depth) barStrong else barSoft, 4f)
-        player.phoneLyricBarActive.background = rounded(primary, 4f)
+        player.phoneLyricBarPrev1.background = rounded(barSoft, 4f)
+        player.phoneLyricBarActive.background = if (verbatimGradient) {
+            GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(
+                    primary,
+                    primary,
+                    ColorUtils.setAlphaComponent(primary, (255 * 0.42f).toInt())
+                )
+            ).apply { cornerRadius = 4f * density }
+        } else {
+            rounded(primary, 4f)
+        }
+        player.phoneLyricBarActive.translationY = if (karaokeLift) -2f * density else 0f
         player.phoneLyricBarTrans.background = rounded(barStrong, 3f)
         player.phoneLyricBarTrans.visibility = if (showTrans) View.VISIBLE else View.GONE
-        player.phoneLyricBarNext1.background = rounded(if (depth) barStrong else barSoft, 4f)
+        player.phoneLyricBarNext1.background = rounded(barSoft, 4f)
         player.phoneLyricBarNext2.background = rounded(barSoft, 4f)
+
+        player.phoneLyricBarActive.alpha = 1f
+        player.phoneLyricBarTrans.alpha = 0.85f
+        player.phoneLyricBarPrev1.alpha = if (depth) 0.56f else 0.72f
+        player.phoneLyricBarNext1.alpha = if (depth) 0.64f else 0.72f
+        player.phoneLyricBarPrev2.alpha = if (depth) 0.28f else 0.72f
+        player.phoneLyricBarNext2.alpha = if (depth) 0.34f else 0.72f
 
         player.phoneLyricExpandIcon.setImageResource(
             if (compactOn) R.drawable.ic_unfold_more else R.drawable.ic_unfold_less

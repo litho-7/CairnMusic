@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:background="?attr/selectableItemBackground"
@@ -7,45 +7,55 @@
     android:clipChildren="false"
     android:clipToPadding="false"
     android:focusable="true"
-    android:gravity="center_vertical"
-    android:minHeight="48dp"
-    android:orientation="vertical"
-    android:paddingHorizontal="24dp"
-    android:paddingVertical="8dp">
+    android:minHeight="48dp">
 
-    <TextView
-        android:id="@+id/lyricSpeaker"
+    <LinearLayout
+        android:id="@+id/lyricContentGroup"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginBottom="4dp"
-        android:fontFamily="sans-serif-medium"
-        android:gravity="start"
-        android:includeFontPadding="false"
-        android:lineSpacingMultiplier="1.08"
-        android:textAppearance="?attr/textAppearanceCaption"
-        android:textColor="@color/cairn_text_secondary"
-        android:visibility="gone" />
+        android:clipChildren="false"
+        android:clipToPadding="false"
+        android:gravity="center_vertical"
+        android:orientation="vertical"
+        android:paddingHorizontal="24dp"
+        android:paddingVertical="8dp">
 
-    <com.litho.cairn.ui.player.VerbatimLyricTextView
-        android:id="@+id/lyricText"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:fontFamily="sans-serif"
-        android:gravity="start"
-        android:includeFontPadding="false"
-        android:lineSpacingMultiplier="1.14"
-        android:textAppearance="?attr/textAppearanceHeadline6"
-        android:textColor="@color/cairn_text_secondary" />
+        <TextView
+            android:id="@+id/lyricSpeaker"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="4dp"
+            android:fontFamily="sans-serif-medium"
+            android:gravity="start"
+            android:includeFontPadding="false"
+            android:lineSpacingMultiplier="1.08"
+            android:textAppearance="?attr/textAppearanceCaption"
+            android:textColor="@color/cairn_text_secondary"
+            android:visibility="gone" />
 
-    <TextView
-        android:id="@+id/lyricTranslation"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="4dp"
-        android:gravity="start"
-        android:includeFontPadding="false"
-        android:lineSpacingMultiplier="1.08"
-        android:textAppearance="?attr/textAppearanceBody2"
-        android:textColor="@color/cairn_text_secondary"
-        android:visibility="gone" />
-</LinearLayout>
+        <com.litho.cairn.ui.player.VerbatimLyricTextView
+            android:id="@+id/lyricText"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:fontFamily="sans-serif"
+            android:gravity="start"
+            android:includeFontPadding="false"
+            android:lineSpacingMultiplier="1.26"
+            android:paddingTop="8dp"
+            android:paddingBottom="2dp"
+            android:textAppearance="?attr/textAppearanceHeadline6"
+            android:textColor="@color/cairn_text_secondary" />
+
+        <TextView
+            android:id="@+id/lyricTranslation"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:gravity="start"
+            android:includeFontPadding="false"
+            android:lineSpacingMultiplier="1.08"
+            android:textAppearance="?attr/textAppearanceBody2"
+            android:textColor="@color/cairn_text_secondary"
+            android:visibility="gone" />
+    </LinearLayout>
+</FrameLayout>

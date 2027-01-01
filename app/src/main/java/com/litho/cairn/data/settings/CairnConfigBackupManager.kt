@@ -43,6 +43,8 @@ data class CairnConfigSnapshot(
     val pullToDismissEnabled: Boolean? = null,
     val tapLyricToSeek: Boolean? = null,
     val lyricDepth: Boolean? = null,
+    val lyricKaraokeLift: Boolean? = null,
+    val lyricVerbatimGradient: Boolean? = null,
     val lyricsCompactControls: Boolean? = null,
     val lyricOffsetMs: Long? = null,
     val playMode: String? = null,
@@ -149,6 +151,8 @@ object CairnConfigBackupManager {
             pullToDismissEnabled = playerPrefs.pullToDismissEnabled.value,
             tapLyricToSeek = playerPrefs.tapLyricToSeek.value,
             lyricDepth = playerPrefs.lyricDepth.value,
+            lyricKaraokeLift = playerPrefs.lyricKaraokeLift.value,
+            lyricVerbatimGradient = playerPrefs.lyricVerbatimGradient.value,
             lyricsCompactControls = playerPrefs.lyricsCompactControls.value,
             lyricOffsetMs = playerPrefs.lyricOffsetMs.value,
             playMode = playerPrefs.playMode.value.name,
@@ -230,6 +234,8 @@ object CairnConfigBackupManager {
             s.pullToDismissEnabled != null ||
             s.tapLyricToSeek != null ||
             s.lyricDepth != null ||
+            s.lyricKaraokeLift != null ||
+            s.lyricVerbatimGradient != null ||
             s.lyricsCompactControls != null ||
             s.lyricOffsetMs != null ||
             s.playMode != null ||
@@ -406,6 +412,8 @@ object CairnConfigBackupManager {
             pullToDismissEnabled = if (keepPlayback) src.pullToDismissEnabled else null,
             tapLyricToSeek = if (keepPlayback) src.tapLyricToSeek else null,
             lyricDepth = if (keepPlayback) src.lyricDepth else null,
+            lyricKaraokeLift = if (keepPlayback) src.lyricKaraokeLift else null,
+            lyricVerbatimGradient = if (keepPlayback) src.lyricVerbatimGradient else null,
             lyricsCompactControls = if (keepPlayback) src.lyricsCompactControls else null,
             lyricOffsetMs = if (keepPlayback) src.lyricOffsetMs else null,
             playMode = if (keepPlayback) src.playMode else null,
@@ -755,6 +763,8 @@ object CairnConfigBackupManager {
         snapshot.pullToDismissEnabled?.let { playerPrefs.setPullToDismissEnabled(it); playerApplied = true }
         snapshot.tapLyricToSeek?.let { playerPrefs.setTapLyricToSeek(it); playerApplied = true }
         snapshot.lyricDepth?.let { playerPrefs.setLyricDepth(it); playerApplied = true }
+        snapshot.lyricKaraokeLift?.let { playerPrefs.setLyricKaraokeLift(it); playerApplied = true }
+        snapshot.lyricVerbatimGradient?.let { playerPrefs.setLyricVerbatimGradient(it); playerApplied = true }
         snapshot.lyricsCompactControls?.let { playerPrefs.setLyricsCompactControls(it); playerApplied = true }
         snapshot.lyricOffsetMs?.let { playerPrefs.setLyricOffsetMs(it); playerApplied = true }
         snapshot.playMode?.let { name ->
@@ -886,6 +896,8 @@ object CairnConfigBackupManager {
             s.pullToDismissEnabled?.let { "    \"pullToDismissEnabled\": $it" },
             s.tapLyricToSeek?.let { "    \"tapLyricToSeek\": $it" },
             s.lyricDepth?.let { "    \"lyricDepth\": $it" },
+            s.lyricKaraokeLift?.let { "    \"lyricKaraokeLift\": $it" },
+            s.lyricVerbatimGradient?.let { "    \"lyricVerbatimGradient\": $it" },
             s.lyricsCompactControls?.let { "    \"lyricsCompactControls\": $it" },
             s.lyricOffsetMs?.let { "    \"lyricOffsetMs\": $it" },
             s.playMode?.let { "    \"playMode\": ${quote(it)}" },
@@ -961,6 +973,8 @@ object CairnConfigBackupManager {
             pullToDismissEnabled = player?.boolValue("pullToDismissEnabled"),
             tapLyricToSeek = player?.boolValue("tapLyricToSeek"),
             lyricDepth = player?.boolValue("lyricDepth"),
+            lyricKaraokeLift = player?.boolValue("lyricKaraokeLift"),
+            lyricVerbatimGradient = player?.boolValue("lyricVerbatimGradient"),
             lyricsCompactControls = player?.boolValue("lyricsCompactControls"),
             lyricOffsetMs = player?.longValue("lyricOffsetMs"),
             playMode = player?.get("playMode") as? String,

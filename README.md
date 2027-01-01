@@ -53,7 +53,7 @@ Cairn 围绕本地听歌体验与干净克制的 Material Design 2 界面展开�
 - **多格式歌词与逐字动效**：
   - 外挂歌词：支持 `.yrc` / `.qrc` / `.krc` / `.elrc` / `.lrcx` / `.ttml` / `.lrc` / `.tlyric` / `.trans.lrc`，自动识别 UTF-8 / UTF-16 / GB18030 编码，支持 SAF 目录授权与手动导入。
   - 内嵌歌词：支持 ID3v2（`USLT` / `SYLT` / `TXXX`）、FLAC Vorbis Comments、Ogg Vorbis/Opus、MP4/M4A（`©lyr` 与 `----`）。
-  - 支持双语译文、长间奏三点倒计时、点击跳转、时间偏移、单句复制/分享，以及 Flyme 协议状态栏歌词。
+  - 支持双语译文、可独立开关的透明度歌词景深、逐字渐变扫光与连续波浪 Y 轴上浮、长间奏三点倒计时、点击跳转、时间偏移、单句复制/分享，以及 Flyme 协议状态栏歌词。
 
 ### 曲库、搜索与维护工具
 

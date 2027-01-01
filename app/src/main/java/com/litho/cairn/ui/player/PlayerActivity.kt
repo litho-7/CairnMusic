@@ -646,6 +646,12 @@ class PlayerActivity : AppCompatActivity() {
                     prefs.lyricDepth.collect { applyPreferences(prefs) }
                 }
                 launch {
+                    prefs.lyricKaraokeLift.collect { applyPreferences(prefs) }
+                }
+                launch {
+                    prefs.lyricVerbatimGradient.collect { applyPreferences(prefs) }
+                }
+                launch {
                     prefs.lyricsCompactControls.collect { enabled ->
                         if (enabled && showingLyrics) {
                             bottomChromeController.scheduleLyricsAutoCompact()

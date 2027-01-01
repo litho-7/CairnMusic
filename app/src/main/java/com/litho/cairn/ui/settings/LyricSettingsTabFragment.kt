@@ -112,12 +112,40 @@ class LyricSettingsTabFragment : Fragment() {
 
         val depthHandle = SettingsUi.addSwitchRow(
             container = list,
-            iconRes = R.drawable.ic_lyrics,
+            iconRes = R.drawable.ic_layers,
             title = getString(R.string.lyric_depth),
             summary = getString(R.string.lyric_depth_summary),
             initialChecked = prefs.lyricDepth.value
-        ) { _, checked, _ ->
+        ) { _, checked, handle ->
             prefs.setLyricDepth(checked)
+            handle.setChecked(checked)
+            host.previewController.onPlayerOrLyricChanged()
+            host.previewController.focusTemporarily(PhonePreviewController.FocusTarget.LYRIC_STYLE)
+        }
+
+        val karaokeLiftHandle = SettingsUi.addSwitchRow(
+            container = list,
+            iconRes = R.drawable.ic_graphic_eq,
+            title = getString(R.string.lyric_karaoke_lift),
+            summary = getString(R.string.lyric_karaoke_lift_summary),
+            initialChecked = prefs.lyricKaraokeLift.value
+        ) { _, checked, handle ->
+            prefs.setLyricKaraokeLift(checked)
+            handle.setChecked(checked)
+            host.previewController.onPlayerOrLyricChanged()
+            host.previewController.focusTemporarily(PhonePreviewController.FocusTarget.LYRIC_STYLE)
+        }
+
+        val verbatimGradientHandle = SettingsUi.addSwitchRow(
+            container = list,
+            iconRes = R.drawable.ic_brightness_medium,
+            title = getString(R.string.lyric_verbatim_gradient),
+            summary = getString(R.string.lyric_verbatim_gradient_summary),
+            initialChecked = prefs.lyricVerbatimGradient.value
+        ) { _, checked, handle ->
+            prefs.setLyricVerbatimGradient(checked)
+            handle.setChecked(checked)
+            host.previewController.onPlayerOrLyricChanged()
             host.previewController.focusTemporarily(PhonePreviewController.FocusTarget.LYRIC_STYLE)
         }
 
@@ -218,6 +246,18 @@ class LyricSettingsTabFragment : Fragment() {
                 launch {
                     prefs.lyricDepth.collect {
                         depthHandle.setChecked(it)
+                        host.previewController.onPlayerOrLyricChanged()
+                    }
+                }
+                launch {
+                    prefs.lyricKaraokeLift.collect {
+                        karaokeLiftHandle.setChecked(it)
+                        host.previewController.onPlayerOrLyricChanged()
+                    }
+                }
+                launch {
+                    prefs.lyricVerbatimGradient.collect {
+                        verbatimGradientHandle.setChecked(it)
                         host.previewController.onPlayerOrLyricChanged()
                     }
                 }

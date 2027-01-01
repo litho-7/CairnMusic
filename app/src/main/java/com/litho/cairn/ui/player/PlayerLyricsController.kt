@@ -214,7 +214,9 @@ internal class PlayerLyricsController(
                 fontSize = fontSize,
                 alignment = alignment,
                 showTranslation = showTranslation,
-                depthEnabled = locator.playerPreferences.lyricDepth.value
+                depthEnabled = locator.playerPreferences.lyricDepth.value,
+                karaokeLiftEnabled = locator.playerPreferences.lyricKaraokeLift.value,
+                verbatimGradientEnabled = locator.playerPreferences.lyricVerbatimGradient.value
             )
         }
     }
@@ -335,6 +337,7 @@ internal class PlayerLyricsController(
         lyricScrollResumeJob?.cancel()
         if (!isUserScrollingLyrics) {
             isUserScrollingLyrics = true
+            lyricsAdapter.setManualScrolling(true)
             binding.lyricSeekOverlay.visibility = View.VISIBLE
             binding.btnReturnCurrentLyric.visibility = View.VISIBLE
         }
@@ -356,6 +359,7 @@ internal class PlayerLyricsController(
             isUserScrollingLyrics = false
             pendingSeekTimestampMs = null
             lyricsAdapter.setPreviewIndex(-1)
+            lyricsAdapter.setManualScrolling(false)
             binding.lyricSeekOverlay.visibility = View.GONE
             binding.btnReturnCurrentLyric.visibility = View.GONE
             if (isShowingLyrics()) {
@@ -505,6 +509,18 @@ internal class PlayerLyricsController(
         lastAppliedActiveIndex = activeIndex
         lyricsAdapter.setActiveIndex(activeIndex)
         scrollLyricToCenterImmediate(activeIndex)
+        if (displayLyrics.hasAnimatedContent) {
+            val state = locator.playbackController.state.value
+            val rawPos = if (isSeeking()) {
+                seekBarPositionMs()
+            } else if (state.isPlaying) {
+                effectivePlaybackPositionMs(locator.playbackController.currentPositionExactMs())
+            } else {
+                effectivePlaybackPositionMs(state.positionMs)
+            }
+            val effectivePos = (rawPos + locator.playerPreferences.lyricOffsetMs.value).coerceAtLeast(0L)
+            lyricsAdapter.updateVerbatimPosition(effectivePos, binding.lyricsRecyclerView)
+        }
     }
 
     fun scrollToCurrentLyric(immediate: Boolean) {

@@ -105,6 +105,12 @@ class PlayerPreferences(context: Context) {
     private val _lyricDepth = MutableStateFlow(prefs.getBoolean(KEY_LYRIC_DEPTH, false))
     val lyricDepth: StateFlow<Boolean> = _lyricDepth.asStateFlow()
 
+    private val _lyricKaraokeLift = MutableStateFlow(prefs.getBoolean(KEY_LYRIC_KARAOKE_LIFT, true))
+    val lyricKaraokeLift: StateFlow<Boolean> = _lyricKaraokeLift.asStateFlow()
+
+    private val _lyricVerbatimGradient = MutableStateFlow(prefs.getBoolean(KEY_LYRIC_VERBATIM_GRADIENT, true))
+    val lyricVerbatimGradient: StateFlow<Boolean> = _lyricVerbatimGradient.asStateFlow()
+
     private val _lyricsCompactControls = MutableStateFlow(prefs.getBoolean(KEY_LYRICS_COMPACT_CONTROLS, false))
     val lyricsCompactControls: StateFlow<Boolean> = _lyricsCompactControls.asStateFlow()
 
@@ -204,8 +210,21 @@ class PlayerPreferences(context: Context) {
     }
 
     fun setLyricDepth(enabled: Boolean) {
+        if (_lyricDepth.value == enabled) return
         prefs.edit().putBoolean(KEY_LYRIC_DEPTH, enabled).apply()
         _lyricDepth.value = enabled
+    }
+
+    fun setLyricKaraokeLift(enabled: Boolean) {
+        if (_lyricKaraokeLift.value == enabled) return
+        prefs.edit().putBoolean(KEY_LYRIC_KARAOKE_LIFT, enabled).apply()
+        _lyricKaraokeLift.value = enabled
+    }
+
+    fun setLyricVerbatimGradient(enabled: Boolean) {
+        if (_lyricVerbatimGradient.value == enabled) return
+        prefs.edit().putBoolean(KEY_LYRIC_VERBATIM_GRADIENT, enabled).apply()
+        _lyricVerbatimGradient.value = enabled
     }
 
     fun setLyricsCompactControls(compact: Boolean) {
@@ -260,6 +279,8 @@ class PlayerPreferences(context: Context) {
         private const val KEY_PULL_TO_DISMISS = "pull_to_dismiss_enabled"
         private const val KEY_TAP_LYRIC_TO_SEEK = "tap_lyric_to_seek"
         private const val KEY_LYRIC_DEPTH = "lyric_depth"
+        private const val KEY_LYRIC_KARAOKE_LIFT = "lyric_karaoke_lift"
+        private const val KEY_LYRIC_VERBATIM_GRADIENT = "lyric_verbatim_gradient"
         private const val KEY_LYRICS_COMPACT_CONTROLS = "lyrics_compact_controls"
         private const val KEY_LYRIC_OFFSET_MS = "lyric_offset_ms"
         private const val KEY_PLAY_MODE = "play_mode"
