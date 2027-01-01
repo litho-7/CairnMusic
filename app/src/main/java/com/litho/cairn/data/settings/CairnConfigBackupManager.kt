@@ -850,8 +850,9 @@ object CairnConfigBackupManager {
                     applied.add("音质偏好")
                 }
                 snapshot.onlineSourceHubJson?.takeIf { it.isNotBlank() }?.let {
-                    engine.importSourceHubBackupJson(it)
-                    applied.add("音源汇总仓库")
+                    if (engine.importSourceHubBackupJson(it)) {
+                        applied.add("音源汇总仓库")
+                    }
                 }
                 snapshot.onlineMetadataServicesJson?.takeIf { it.isNotBlank() }?.let {
                     engine.importMetadataServicesJsonBackup(it)
