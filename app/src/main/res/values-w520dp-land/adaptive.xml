@@ -1,0 +1,4 @@
+<resources>
+    <bool name="player_two_panes">true</bool>
+    <integer name="library_columns">1</integer>
+</resources>

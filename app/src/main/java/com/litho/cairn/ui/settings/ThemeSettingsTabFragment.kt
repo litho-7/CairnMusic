@@ -22,7 +22,7 @@ import com.litho.cairn.ui.me.MeFragment
  */
 class ThemeSettingsTabFragment : Fragment() {
 
-    private enum class ColorMode { BRAND, SYSTEM, COVER, CUSTOM }
+    private enum class ColorMode { BRAND, SYSTEM, COVER, CUSTOM, NEW_YEAR, MID_AUTUMN }
 
     private val host: PersonalizeSettingsActivity
         get() = requireActivity() as PersonalizeSettingsActivity
@@ -95,6 +95,8 @@ class ThemeSettingsTabFragment : Fragment() {
     private fun currentColorMode(): ColorMode = when {
         CairnTheme.coverEnabled -> ColorMode.COVER
         CairnTheme.source == CairnTheme.Source.SYSTEM -> ColorMode.SYSTEM
+        CairnTheme.source == CairnTheme.Source.NEW_YEAR -> ColorMode.NEW_YEAR
+        CairnTheme.source == CairnTheme.Source.MID_AUTUMN -> ColorMode.MID_AUTUMN
         CairnTheme.source == CairnTheme.Source.CUSTOM -> ColorMode.CUSTOM
         else -> ColorMode.BRAND
     }
@@ -143,6 +145,8 @@ class ThemeSettingsTabFragment : Fragment() {
             if (CairnTheme.isSystemSourceAvailable) add(ColorMode.SYSTEM)
             add(ColorMode.COVER)
             add(ColorMode.CUSTOM)
+            add(ColorMode.NEW_YEAR)
+            add(ColorMode.MID_AUTUMN)
         }
         val labels = modes.map { modeLabel(it) }.toTypedArray()
         val checked = modes.indexOf(currentColorMode()).coerceAtLeast(0)
@@ -161,6 +165,10 @@ class ThemeSettingsTabFragment : Fragment() {
                         CairnTheme.setThemeColorMode(requireActivity(), x, y, CairnTheme.Source.SYSTEM, false)
                     ColorMode.COVER ->
                         CairnTheme.setThemeColorMode(requireActivity(), x, y, CairnTheme.source, true)
+                    ColorMode.NEW_YEAR ->
+                        CairnTheme.setThemeColorMode(requireActivity(), x, y, CairnTheme.Source.NEW_YEAR, false)
+                    ColorMode.MID_AUTUMN ->
+                        CairnTheme.setThemeColorMode(requireActivity(), x, y, CairnTheme.Source.MID_AUTUMN, false)
                     ColorMode.CUSTOM -> {
                         CairnColorPickerDialog.show(
                             context = ctx,
@@ -209,6 +217,8 @@ class ThemeSettingsTabFragment : Fragment() {
         ColorMode.BRAND -> getString(R.string.settings_theme_source_brand)
         ColorMode.SYSTEM -> getString(R.string.settings_theme_source_system)
         ColorMode.COVER -> getString(R.string.settings_theme_mode_cover)
+        ColorMode.NEW_YEAR -> getString(R.string.theme_new_year)
+        ColorMode.MID_AUTUMN -> getString(R.string.theme_mid_autumn)
         ColorMode.CUSTOM -> getString(R.string.settings_theme_source_custom)
     }
 

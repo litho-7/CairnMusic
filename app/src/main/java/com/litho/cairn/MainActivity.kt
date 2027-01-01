@@ -23,7 +23,9 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.transition.TransitionManager
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.litho.cairn.core.CairnServiceLocator
+import com.litho.cairn.data.changelog.ChangelogStore
 import com.litho.cairn.data.repository.MusicRepository
+import com.litho.cairn.ui.home.WelcomeActivity
 import com.litho.cairn.databinding.ActivityMainBinding
 import com.litho.cairn.diagnostics.AbnormalExitDetector
 import com.litho.cairn.diagnostics.CrashRecordStore
@@ -50,6 +52,13 @@ class MainActivity : AppCompatActivity() {
     private lateinit var locator: CairnServiceLocator
     private lateinit var miniPlayerBinder: MiniPlayerBinder
     private var currentTabTag: String? = null
+
+    private val welcomeLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        ChangelogStore.markCurrentVersionSeen(this)
+        if (it.resultCode == RESULT_OK && !hasAudioPermission()) {
+            audioPermissionLauncher.launch(arrayOf(requiredAudioPermission()))
+        }
+    }
 
     private val audioPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -92,9 +101,13 @@ class MainActivity : AppCompatActivity() {
                     locator.repository.recordAppOpen()
                 }
             }
-            binding.root.post {
-                ChangelogDialog.showIfUpgraded(this)
-                checkAbnormalPreviousExit()
+            if (!ChangelogStore.hasSeenVersion(this)) {
+                welcomeLauncher.launch(Intent(this, WelcomeActivity::class.java))
+            } else {
+                binding.root.post {
+                    ChangelogDialog.showIfUpgraded(this)
+                    checkAbnormalPreviousExit()
+                }
             }
         }
     }
@@ -132,7 +145,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun applyEdgeToEdgeInsets() {
         ViewCompat.setOnApplyWindowInsetsListener(binding.rootContainer) { _, insets ->
-            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+            binding.rootContainer.updatePadding(left = bars.left, right = bars.right)
             binding.appBarLayout.updatePadding(top = bars.top)
             binding.bottomNav.updatePadding(bottom = bars.bottom)
             insets

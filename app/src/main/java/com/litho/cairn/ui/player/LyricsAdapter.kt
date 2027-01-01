@@ -5,7 +5,6 @@ import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import androidx.core.content.ContextCompat
 import androidx.core.graphics.ColorUtils
 import androidx.recyclerview.widget.RecyclerView
 import com.litho.cairn.R
@@ -27,6 +26,7 @@ class LyricsAdapter(
     private var currentPositionMs: Long = 0L
     private var fontSize: LyricFontSize = LyricFontSize.MEDIUM
     private var alignment: LyricAlignment = LyricAlignment.LEFT
+    private var depthEnabled = false
     private var showTranslation: Boolean = true
 
     fun submitLyrics(newLines: List<LyricLine>) {
@@ -42,8 +42,7 @@ class LyricsAdapter(
         if (index == activeIndex) return false
         val previous = activeIndex
         activeIndex = index
-        if (previous in lines.indices) notifyItemChanged(previous, PAYLOAD_STATE)
-        if (activeIndex in lines.indices) notifyItemChanged(activeIndex, PAYLOAD_STATE)
+        notifyFocusChanged(previous, index)
         return true
     }
 
@@ -51,8 +50,19 @@ class LyricsAdapter(
         if (index == previewIndex) return
         val previous = previewIndex
         previewIndex = index
-        if (previous in lines.indices) notifyItemChanged(previous, PAYLOAD_STATE)
-        if (previewIndex in lines.indices) notifyItemChanged(previewIndex, PAYLOAD_STATE)
+        notifyFocusChanged(previous, index)
+        if (depthEnabled && (previous < 0 || index < 0)) notifyFocusChanged(activeIndex, -1)
+    }
+
+    private fun notifyFocusChanged(previous: Int, next: Int) {
+        // Only the two rows on either side change scale. Keep long seeks independent of song length.
+        val radius = if (depthEnabled) 2 else 0
+        for (center in intArrayOf(previous, next)) {
+            if (center !in lines.indices) continue
+            val first = maxOf(0, center - radius)
+            val last = minOf(lines.lastIndex, center + radius)
+            notifyItemRangeChanged(first, last - first + 1, PAYLOAD_STATE)
+        }
     }
 
     fun updateVerbatimPosition(positionMs: Long, recyclerView: RecyclerView? = null) {
@@ -66,15 +76,17 @@ class LyricsAdapter(
     fun updateDisplayOptions(
         fontSize: LyricFontSize,
         alignment: LyricAlignment,
-        showTranslation: Boolean
+        showTranslation: Boolean,
+        depthEnabled: Boolean
     ) {
         val changed = this.fontSize != fontSize ||
             this.alignment != alignment ||
-            this.showTranslation != showTranslation
+            this.showTranslation != showTranslation || this.depthEnabled != depthEnabled
         if (!changed) return
         this.fontSize = fontSize
         this.alignment = alignment
         this.showTranslation = showTranslation
+        this.depthEnabled = depthEnabled
         if (lines.isNotEmpty()) {
             notifyItemRangeChanged(0, lines.size)
         }
@@ -94,6 +106,7 @@ class LyricsAdapter(
     override fun onBindViewHolder(holder: LyricViewHolder, position: Int) {
         holder.bind(
             line = lines[position],
+            position = position,
             isActive = position == activeIndex,
             isPreview = position == previewIndex,
             animateTransition = false
@@ -104,6 +117,7 @@ class LyricsAdapter(
         val animate = payloads.any { it == PAYLOAD_STATE }
         holder.bind(
             line = lines[position],
+            position = position,
             isActive = position == activeIndex,
             isPreview = position == previewIndex,
             animateTransition = animate
@@ -136,6 +150,7 @@ class LyricsAdapter(
 
         fun bind(
             line: LyricLine,
+            position: Int,
             isActive: Boolean,
             isPreview: Boolean,
             animateTransition: Boolean
@@ -150,7 +165,14 @@ class LyricsAdapter(
 
             val activeColor = CairnTheme.color(ctx, R.color.cairn_text_primary)
             val baseSecondary = CairnTheme.color(ctx, R.color.cairn_text_secondary)
-            val inactiveColor = ColorUtils.setAlphaComponent(baseSecondary, (255 * 0.72f).toInt())
+            val focus = if (previewIndex >= 0) previewIndex else activeIndex
+            val distance = if (depthEnabled && focus >= 0) kotlin.math.abs(position - focus) else Int.MAX_VALUE
+            val proximity = when (distance) {
+                1 -> 0.48f
+                2 -> 0.24f
+                else -> 0f
+            }
+            val inactiveColor = ColorUtils.blendARGB(baseSecondary, activeColor, proximity)
             val previewColor = CairnTheme.color(ctx, R.color.cairn_secondary_text)
             val inactiveScaleRatio = (fontSize.inactiveSp / fontSize.activeSp).coerceIn(0.68f, 0.92f)
 
@@ -161,7 +183,7 @@ class LyricsAdapter(
                 binding.lyricSpeaker.gravity = textGravity
                 binding.lyricSpeaker.text = speaker
                 binding.lyricSpeaker.setTextColor(baseSecondary)
-                binding.lyricSpeaker.alpha = if (isActive || isPreview) 0.92f else 0.72f
+                binding.lyricSpeaker.alpha = 1f
             } else {
                 binding.lyricSpeaker.visibility = View.GONE
             }
@@ -176,7 +198,7 @@ class LyricsAdapter(
                 targetInactiveColor = if (line.isInterlude) Color.TRANSPARENT else inactiveColor,
                 targetPreviewColor = previewColor,
                 layoutTextSizeSp = fontSize.activeSp,
-                inactiveScaleRatio = inactiveScaleRatio,
+                inactiveScaleRatio = inactiveScaleRatio + (1f - inactiveScaleRatio) * proximity,
                 textGravity = textGravity,
                 isInterlude = line.isInterlude
             )
@@ -198,7 +220,7 @@ class LyricsAdapter(
                         baseSecondary
                     }
                 )
-                binding.lyricTranslation.alpha = if (isActive || isPreview) 0.96f else 0.72f
+                binding.lyricTranslation.alpha = 1f
             } else {
                 binding.lyricTranslation.visibility = View.GONE
             }

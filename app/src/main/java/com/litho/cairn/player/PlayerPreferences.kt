@@ -102,6 +102,9 @@ class PlayerPreferences(context: Context) {
     private val _tapLyricToSeek = MutableStateFlow(prefs.getBoolean(KEY_TAP_LYRIC_TO_SEEK, false))
     val tapLyricToSeek: StateFlow<Boolean> = _tapLyricToSeek.asStateFlow()
 
+    private val _lyricDepth = MutableStateFlow(prefs.getBoolean(KEY_LYRIC_DEPTH, false))
+    val lyricDepth: StateFlow<Boolean> = _lyricDepth.asStateFlow()
+
     private val _lyricsCompactControls = MutableStateFlow(prefs.getBoolean(KEY_LYRICS_COMPACT_CONTROLS, false))
     val lyricsCompactControls: StateFlow<Boolean> = _lyricsCompactControls.asStateFlow()
 
@@ -200,6 +203,11 @@ class PlayerPreferences(context: Context) {
         return next
     }
 
+    fun setLyricDepth(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_LYRIC_DEPTH, enabled).apply()
+        _lyricDepth.value = enabled
+    }
+
     fun setLyricsCompactControls(compact: Boolean) {
         if (_lyricsCompactControls.value == compact) return
         prefs.edit().putBoolean(KEY_LYRICS_COMPACT_CONTROLS, compact).apply()
@@ -251,6 +259,7 @@ class PlayerPreferences(context: Context) {
         private const val KEY_LYRIC_ALIGNMENT = "lyric_alignment"
         private const val KEY_PULL_TO_DISMISS = "pull_to_dismiss_enabled"
         private const val KEY_TAP_LYRIC_TO_SEEK = "tap_lyric_to_seek"
+        private const val KEY_LYRIC_DEPTH = "lyric_depth"
         private const val KEY_LYRICS_COMPACT_CONTROLS = "lyrics_compact_controls"
         private const val KEY_LYRIC_OFFSET_MS = "lyric_offset_ms"
         private const val KEY_PLAY_MODE = "play_mode"

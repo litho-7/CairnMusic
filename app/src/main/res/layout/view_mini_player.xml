@@ -10,7 +10,6 @@
     android:clipToPadding="false"
     android:focusable="true"
     android:visibility="gone"
-    app:cardBackgroundColor="@color/cairn_surface"
     app:cardCornerRadius="0dp"
     app:cardElevation="6dp"
     app:strokeWidth="0dp">

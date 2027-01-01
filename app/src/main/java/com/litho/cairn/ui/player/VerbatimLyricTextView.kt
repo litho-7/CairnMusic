@@ -197,6 +197,16 @@ class VerbatimLyricTextView @JvmOverloads constructor(
             scaleY = targetScale
             return
         }
+        if (!CairnMotion.areAnimatorsEnabled(context)) {
+            stateAnimator = null
+            currentDisplayColor = targetColor
+            currentScale = targetScale
+            setTextColor(targetColor)
+            scaleX = targetScale
+            scaleY = targetScale
+            invalidate()
+            return
+        }
         stateAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
             duration = 280L
             interpolator = CairnMotion.standardInterpolator

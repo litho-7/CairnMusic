@@ -528,7 +528,7 @@ internal class PlayerCoverLyricsMorphController(
         binding.coverPanel.alpha = 1f
         binding.coverPanel.translationY = 0f
 
-        binding.lyricsPanel.visibility = if (inLyricsMode) View.VISIBLE else View.GONE
+        binding.lyricsPanel.visibility = if (inLyricsMode || context.resources.getBoolean(R.bool.player_two_panes)) View.VISIBLE else View.GONE
         binding.lyricsPanel.alpha = 1f
         binding.lyricsPanel.translationY = 0f
 

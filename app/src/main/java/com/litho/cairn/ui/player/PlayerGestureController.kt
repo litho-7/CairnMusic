@@ -123,7 +123,8 @@ internal class PlayerGestureController(
                     if (dy > touchSlop * 1.4f &&
                         dy > abs(dx) * 1.35f &&
                         !isTouchInsideSeekBar(ev.rawX, ev.rawY) &&
-                        (!isShowingLyrics() || !binding.lyricsRecyclerView.canScrollVertically(-1) || isTouchOnTopBar(ev.rawY))
+                        (!isTouchInsideView(binding.lyricsPanel, pullDownStartX, pullDownStartY) ||
+                            !binding.lyricsRecyclerView.canScrollVertically(-1) || isTouchOnTopBar(ev.rawY))
                     ) {
                         isDraggingDismiss = true
                         pullDownStartY = ev.rawY - touchSlop
@@ -318,6 +319,16 @@ internal class PlayerGestureController(
         val session = heroController.pullDismissSession
         if (session != null) {
             val startP = startProgressOrY.coerceIn(0f, 1f)
+            if (!CairnMotion.areAnimatorsEnabled(binding.root.context)) {
+                heroController.pullDismissProgress = 0f
+                heroController.pullDismissSession = null
+                CairnMotion.isPlayerTransitionRunning = false
+                CairnMotion.resetHostChrome()
+                CairnMotion.revealHeroReturnTarget()
+                heroController.resetCoverPresentation()
+                morphController.applyModeRestState(isShowingLyrics())
+                return
+            }
             var cancelled = false
             pullResetAnimator = ValueAnimator.ofFloat(startP, 0f).apply {
                 duration = (240L * startP.coerceAtLeast(0.35f)).toLong().coerceIn(130L, 240L)
@@ -343,6 +354,10 @@ internal class PlayerGestureController(
             return
         }
 
+        if (!CairnMotion.areAnimatorsEnabled(binding.root.context)) {
+            applyPullTranslation(0f)
+            return
+        }
         pullResetAnimator = ValueAnimator.ofFloat(startProgressOrY, 0f).apply {
             duration = 220L
             interpolator = CairnMotion.standardInterpolator

@@ -5,6 +5,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.res.ColorStateList
 import android.net.Uri
 import android.os.Bundle
 import android.os.Environment
@@ -13,10 +14,12 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import androidx.core.graphics.ColorUtils
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.updatePadding
 import androidx.lifecycle.lifecycleScope
+import com.google.android.material.tabs.TabLayout
 import com.litho.cairn.R
 import com.litho.cairn.databinding.ActivityCrashReportBinding
 import com.litho.cairn.diagnostics.CrashBundleZipper
@@ -169,7 +172,7 @@ class CrashReportActivity : AppCompatActivity() {
         }
 
         binding.textStackTrace.text = record.stacktrace.ifBlank { "(无堆栈信息)" }
-        updateDetailPreview(R.id.chipLogs)
+        updateDetailPreview(binding.tabLayoutDetail.selectedTabPosition.coerceAtLeast(0))
     }
 
     private fun setupActions() {
@@ -189,10 +192,19 @@ class CrashReportActivity : AppCompatActivity() {
             }
         }
 
-        binding.chipGroupDetail.setOnCheckedStateChangeListener { _, checkedIds ->
-            val checked = checkedIds.firstOrNull() ?: return@setOnCheckedStateChangeListener
-            updateDetailPreview(checked)
+        runCatching {
+            val primary = CairnTheme.color(this, R.color.cairn_primary)
+            val secondary = CairnTheme.color(this, R.color.cairn_text_secondary)
+            binding.tabLayoutDetail.setSelectedTabIndicatorColor(primary)
+            binding.tabLayoutDetail.setTabTextColors(secondary, primary)
+            binding.tabLayoutDetail.tabRippleColor =
+                ColorStateList.valueOf(ColorUtils.setAlphaComponent(primary, 0x24))
         }
+        binding.tabLayoutDetail.addOnTabSelectedListener(object : TabLayout.OnTabSelectedListener {
+            override fun onTabSelected(tab: TabLayout.Tab) = updateDetailPreview(tab.position)
+            override fun onTabUnselected(tab: TabLayout.Tab) = Unit
+            override fun onTabReselected(tab: TabLayout.Tab) = Unit
+        })
 
         binding.btnExportZip.setOnClickListener {
             val record = currentRecord ?: return@setOnClickListener
@@ -212,11 +224,11 @@ class CrashReportActivity : AppCompatActivity() {
         }
     }
 
-    private fun updateDetailPreview(checkedChipId: Int) {
+    private fun updateDetailPreview(tabIndex: Int) {
         val record = currentRecord ?: return
-        val content = when (checkedChipId) {
-            R.id.chipBreadcrumbs -> record.breadcrumbs.ifBlank { "(暂无操作轨迹)" }
-            R.id.chipEnv -> record.environment.ifBlank { "(暂无环境信息)" }
+        val content = when (tabIndex) {
+            1 -> record.breadcrumbs.ifBlank { "(暂无操作轨迹)" }
+            2 -> record.environment.ifBlank { "(暂无环境信息)" }
             else -> record.appLogs.ifBlank { "(暂无软件运行日志)" }
         }
         binding.textDetailPreview.text = content

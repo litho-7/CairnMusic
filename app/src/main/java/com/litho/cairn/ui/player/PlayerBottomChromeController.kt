@@ -156,6 +156,7 @@ internal class PlayerBottomChromeController(
     }
 
     fun applyCompactFraction(fraction: Float) {
+        if (binding.bottomActionBar.parent === binding.playerTopBar) return
         currentCompactFraction = fraction.coerceIn(0f, 2f)
         val compactP = currentCompactFraction.coerceIn(0f, 1f)
         val immersiveP = (currentCompactFraction - 1f).coerceIn(0f, 1f)

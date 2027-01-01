@@ -13,10 +13,11 @@ import android.os.SystemClock
 import android.util.AttributeSet
 import android.view.View
 import androidx.annotation.ColorInt
-import androidx.core.content.ContextCompat
 import androidx.core.graphics.ColorUtils
 import com.litho.cairn.R
+import com.litho.cairn.theme.CairnPalette
 import com.litho.cairn.theme.CairnTheme
+import com.litho.cairn.theme.CairnThemeAware
 import com.litho.cairn.player.AudioWaveformBus
 import kotlin.math.exp
 
@@ -29,7 +30,7 @@ class WaveformView @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null,
     defStyleAttr: Int = 0
-) : View(context, attrs, defStyleAttr) {
+) : View(context, attrs, defStyleAttr), CairnThemeAware {
 
     private val bandCount = AudioWaveformBus.BAND_COUNT
     private val barCount = 35
@@ -148,6 +149,10 @@ class WaveformView @JvmOverloads constructor(
             rebuildShaders()
             invalidate()
         }
+    }
+
+    override fun onCairnThemeChanged(from: CairnPalette, to: CairnPalette) {
+        setBarColor(CairnTheme.color(context, R.color.cairn_primary))
     }
 
     fun setPlaying(playing: Boolean) {

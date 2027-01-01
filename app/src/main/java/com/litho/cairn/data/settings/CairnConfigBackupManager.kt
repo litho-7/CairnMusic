@@ -42,6 +42,7 @@ data class CairnConfigSnapshot(
     val lyricAlignment: String? = null,
     val pullToDismissEnabled: Boolean? = null,
     val tapLyricToSeek: Boolean? = null,
+    val lyricDepth: Boolean? = null,
     val lyricsCompactControls: Boolean? = null,
     val lyricOffsetMs: Long? = null,
     val playMode: String? = null,
@@ -147,6 +148,7 @@ object CairnConfigBackupManager {
             lyricAlignment = playerPrefs.lyricAlignment.value.name,
             pullToDismissEnabled = playerPrefs.pullToDismissEnabled.value,
             tapLyricToSeek = playerPrefs.tapLyricToSeek.value,
+            lyricDepth = playerPrefs.lyricDepth.value,
             lyricsCompactControls = playerPrefs.lyricsCompactControls.value,
             lyricOffsetMs = playerPrefs.lyricOffsetMs.value,
             playMode = playerPrefs.playMode.value.name,
@@ -227,6 +229,7 @@ object CairnConfigBackupManager {
             s.lyricAlignment != null ||
             s.pullToDismissEnabled != null ||
             s.tapLyricToSeek != null ||
+            s.lyricDepth != null ||
             s.lyricsCompactControls != null ||
             s.lyricOffsetMs != null ||
             s.playMode != null ||
@@ -402,6 +405,7 @@ object CairnConfigBackupManager {
             lyricAlignment = if (keepPlayback) src.lyricAlignment else null,
             pullToDismissEnabled = if (keepPlayback) src.pullToDismissEnabled else null,
             tapLyricToSeek = if (keepPlayback) src.tapLyricToSeek else null,
+            lyricDepth = if (keepPlayback) src.lyricDepth else null,
             lyricsCompactControls = if (keepPlayback) src.lyricsCompactControls else null,
             lyricOffsetMs = if (keepPlayback) src.lyricOffsetMs else null,
             playMode = if (keepPlayback) src.playMode else null,
@@ -475,6 +479,8 @@ object CairnConfigBackupManager {
         val colorPart = when {
             s.coverThemeEnabled == true -> "封面取色"
             s.themeSource == CairnTheme.Source.SYSTEM.code -> "系统色"
+            s.themeSource == CairnTheme.Source.NEW_YEAR.code -> "新年朱红"
+            s.themeSource == CairnTheme.Source.MID_AUTUMN.code -> "中秋桂金"
             s.themeSource == CairnTheme.Source.CUSTOM.code -> "自定义色"
             s.themeSource == CairnTheme.Source.BRAND.code -> "默认色"
             else -> null
@@ -748,6 +754,7 @@ object CairnConfigBackupManager {
         }
         snapshot.pullToDismissEnabled?.let { playerPrefs.setPullToDismissEnabled(it); playerApplied = true }
         snapshot.tapLyricToSeek?.let { playerPrefs.setTapLyricToSeek(it); playerApplied = true }
+        snapshot.lyricDepth?.let { playerPrefs.setLyricDepth(it); playerApplied = true }
         snapshot.lyricsCompactControls?.let { playerPrefs.setLyricsCompactControls(it); playerApplied = true }
         snapshot.lyricOffsetMs?.let { playerPrefs.setLyricOffsetMs(it); playerApplied = true }
         snapshot.playMode?.let { name ->
@@ -878,6 +885,7 @@ object CairnConfigBackupManager {
             s.lyricAlignment?.let { "    \"lyricAlignment\": ${quote(it)}" },
             s.pullToDismissEnabled?.let { "    \"pullToDismissEnabled\": $it" },
             s.tapLyricToSeek?.let { "    \"tapLyricToSeek\": $it" },
+            s.lyricDepth?.let { "    \"lyricDepth\": $it" },
             s.lyricsCompactControls?.let { "    \"lyricsCompactControls\": $it" },
             s.lyricOffsetMs?.let { "    \"lyricOffsetMs\": $it" },
             s.playMode?.let { "    \"playMode\": ${quote(it)}" },
@@ -952,6 +960,7 @@ object CairnConfigBackupManager {
             lyricAlignment = player?.get("lyricAlignment") as? String,
             pullToDismissEnabled = player?.boolValue("pullToDismissEnabled"),
             tapLyricToSeek = player?.boolValue("tapLyricToSeek"),
+            lyricDepth = player?.boolValue("lyricDepth"),
             lyricsCompactControls = player?.boolValue("lyricsCompactControls"),
             lyricOffsetMs = player?.longValue("lyricOffsetMs"),
             playMode = player?.get("playMode") as? String,

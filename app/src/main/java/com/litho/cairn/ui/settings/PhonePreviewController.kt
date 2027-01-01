@@ -475,19 +475,22 @@ internal class PhonePreviewController(
         val gravity = if (align == LyricAlignment.CENTER) Gravity.CENTER_HORIZONTAL else Gravity.START
         player.phoneLyricsLinesArea.gravity = Gravity.CENTER_VERTICAL or gravity
 
-        setBarHeight(player.phoneLyricBarPrev2, inactiveHeightDp, density)
-        setBarHeight(player.phoneLyricBarPrev1, inactiveHeightDp, density)
+        val depth = prefs.lyricDepth.value
+        val nearHeight = if (depth) inactiveHeightDp + (activeHeightDp - inactiveHeightDp) * 0.48f else inactiveHeightDp
+        val farHeight = if (depth) inactiveHeightDp + (activeHeightDp - inactiveHeightDp) * 0.24f else inactiveHeightDp
+        setBarHeight(player.phoneLyricBarPrev2, farHeight, density)
+        setBarHeight(player.phoneLyricBarPrev1, nearHeight, density)
         setBarHeight(player.phoneLyricBarActive, activeHeightDp, density)
         setBarHeight(player.phoneLyricBarTrans, (inactiveHeightDp * 0.85f), density)
-        setBarHeight(player.phoneLyricBarNext1, inactiveHeightDp, density)
-        setBarHeight(player.phoneLyricBarNext2, inactiveHeightDp, density)
+        setBarHeight(player.phoneLyricBarNext1, nearHeight, density)
+        setBarHeight(player.phoneLyricBarNext2, farHeight, density)
 
         player.phoneLyricBarPrev2.background = rounded(barSoft, 4f)
-        player.phoneLyricBarPrev1.background = rounded(barSoft, 4f)
+        player.phoneLyricBarPrev1.background = rounded(if (depth) barStrong else barSoft, 4f)
         player.phoneLyricBarActive.background = rounded(primary, 4f)
         player.phoneLyricBarTrans.background = rounded(barStrong, 3f)
         player.phoneLyricBarTrans.visibility = if (showTrans) View.VISIBLE else View.GONE
-        player.phoneLyricBarNext1.background = rounded(barSoft, 4f)
+        player.phoneLyricBarNext1.background = rounded(if (depth) barStrong else barSoft, 4f)
         player.phoneLyricBarNext2.background = rounded(barSoft, 4f)
 
         player.phoneLyricExpandIcon.setImageResource(

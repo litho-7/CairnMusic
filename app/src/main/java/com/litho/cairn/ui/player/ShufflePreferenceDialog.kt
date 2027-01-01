@@ -31,7 +31,7 @@ object ShufflePreferenceDialog {
             binding.tvShuffleSummary.text = PersonalizedShuffleEngine.describePreference(pref)
             val centered = binding.shufflePadView.isCentered()
             binding.btnShuffleReset.isEnabled = !centered
-            binding.btnShuffleReset.alpha = if (centered) 0.4f else 1f
+            binding.btnShuffleReset.alpha = if (centered) 0.38f else 1f
         }
 
         binding.shufflePadView.setPreference(initial, notify = false, animate = false)

@@ -27,7 +27,7 @@ import android.widget.ImageView
 import android.widget.TextView
 import androidx.appcompat.widget.ActionMenuView
 import androidx.appcompat.widget.Toolbar
-import androidx.core.content.ContextCompat
+import com.litho.cairn.theme.CairnTheme
 import androidx.core.view.ViewGroupCompat
 import androidx.core.view.children
 import androidx.interpolator.view.animation.FastOutLinearInInterpolator
@@ -241,7 +241,7 @@ object CairnMotion {
 
     private fun resolveMiniPlayerSurfaceColor(miniCard: View): Int {
         val baseColor = (miniCard as? MaterialCardView)?.cardBackgroundColor?.defaultColor
-            ?: ContextCompat.getColor(miniCard.context, R.color.cairn_surface)
+            ?: CairnTheme.color(miniCard.context, R.color.cairn_surface)
         val elevation = (miniCard as? MaterialCardView)?.cardElevation ?: miniCard.elevation
         return ElevationOverlayProvider(miniCard.context)
             .compositeOverlayIfNeeded(baseColor, elevation)
@@ -580,6 +580,7 @@ object CairnMotion {
     fun crossfadeToolbarTitle(toolbar: Toolbar, update: () -> Unit) {
         val title = findToolbarTitleView(toolbar)
         if (title == null || !areAnimatorsEnabled(toolbar.context)) {
+            cancelToolbarTransitions(toolbar)
             update()
             return
         }
@@ -591,6 +592,7 @@ object CairnMotion {
         state.fadingOut = true
         title.animate().cancel()
         title.animate()
+            .scaleX(0.92f).scaleY(0.92f)
             .alpha(0f)
             .setDuration(DURATION_TITLE_FADE_OUT)
             .setInterpolator(accelerateInterpolator)
@@ -599,6 +601,7 @@ object CairnMotion {
                 state.update = null
                 state.fadingOut = false
                 title.animate()
+                    .scaleX(1f).scaleY(1f)
                     .alpha(1f)
                     .setDuration(DURATION_TITLE_FADE_IN)
                     .setInterpolator(decelerateInterpolator)
@@ -628,6 +631,8 @@ object CairnMotion {
                 it.fadingOut = false
                 it.update = null
             }
+            title.scaleX = 1f
+            title.scaleY = 1f
             title.alpha = 1f
         }
         for (i in 0 until toolbar.childCount) {

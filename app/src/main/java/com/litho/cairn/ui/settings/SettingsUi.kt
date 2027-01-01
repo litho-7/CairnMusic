@@ -18,7 +18,8 @@ class SettingsRowHandle internal constructor(
     val root: View,
     val summaryView: TextView? = null,
     val switchView: SwitchMaterial? = null,
-    val swatchView: View? = null
+    val swatchView: View? = null,
+    private val titleText: CharSequence? = null
 ) {
     fun setSummary(text: CharSequence?) {
         val view = summaryView ?: return
@@ -28,6 +29,15 @@ class SettingsRowHandle internal constructor(
             view.text = text
             view.visibility = View.VISIBLE
         }
+        if (switchView != null) {
+            syncSwitchAccessibility()
+        } else {
+            val title = titleText?.toString()?.trim().orEmpty()
+            if (title.isNotEmpty()) {
+                val summary = summaryView.takeIf { it.visibility == View.VISIBLE }?.text?.toString()?.trim().orEmpty()
+                root.contentDescription = if (summary.isEmpty()) title else "$title，$summary"
+            }
+        }
     }
 
     fun setChecked(checked: Boolean) {
@@ -35,6 +45,16 @@ class SettingsRowHandle internal constructor(
         if (view.isChecked != checked) {
             view.isChecked = checked
         }
+        syncSwitchAccessibility()
+    }
+
+    internal fun syncSwitchAccessibility() {
+        val switch = switchView ?: return
+        val title = titleText?.toString()?.trim().orEmpty()
+        if (title.isEmpty()) return
+        val state = if (switch.isChecked) "已开启" else "已关闭"
+        val summary = summaryView?.takeIf { it.visibility == View.VISIBLE }?.text?.toString()?.trim().orEmpty()
+        root.contentDescription = if (summary.isEmpty()) "$title，$state" else "$title，$summary，$state"
     }
 
     fun setSwatchColor(color: Int) {
@@ -96,8 +116,9 @@ object SettingsUi {
         chevron.imageTintList = CairnTheme.colorStateList(ctx, R.color.cairn_text_secondary)
         chevron.visibility = if (showChevron) View.VISIBLE else View.GONE
 
-        val handle = SettingsRowHandle(root = root, summaryView = summaryView, swatchView = swatch)
+        val handle = SettingsRowHandle(root = root, summaryView = summaryView, swatchView = swatch, titleText = title)
         handle.setSummary(summary)
+        root.contentDescription = title
         CairnTypography.applyToHierarchy(root)
         root.setOnClickListener { onClick(it) }
         container.addView(root)
@@ -126,8 +147,14 @@ object SettingsUi {
         summaryView.setTextColor(CairnTheme.color(ctx, R.color.cairn_text_secondary))
         switchView.isChecked = initialChecked
 
-        val handle = SettingsRowHandle(root = root, summaryView = summaryView, switchView = switchView)
+        val handle = SettingsRowHandle(
+            root = root,
+            summaryView = summaryView,
+            switchView = switchView,
+            titleText = title
+        )
         handle.setSummary(summary)
+        handle.syncSwitchAccessibility()
         CairnTypography.applyToHierarchy(root)
         root.setOnClickListener {
             onToggleRequested(switchView, !switchView.isChecked, handle)

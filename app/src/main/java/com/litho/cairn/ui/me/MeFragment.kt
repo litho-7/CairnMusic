@@ -12,7 +12,7 @@ import androidx.fragment.app.Fragment
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
-import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.GridLayoutManager
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.litho.cairn.R
 import com.litho.cairn.core.CairnServiceLocator
@@ -78,7 +78,9 @@ class MeFragment : Fragment() {
             }
         )
 
-        binding.recyclerPlaylists.layoutManager = LinearLayoutManager(requireContext())
+        binding.recyclerPlaylists.layoutManager = GridLayoutManager(
+            requireContext(), resources.getInteger(R.integer.library_columns)
+        )
         binding.recyclerPlaylists.adapter = adapter
 
         binding.btnCreatePlaylist.setOnClickListener {

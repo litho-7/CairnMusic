@@ -110,6 +110,17 @@ class LyricSettingsTabFragment : Fragment() {
             showAlignmentDialog()
         }
 
+        val depthHandle = SettingsUi.addSwitchRow(
+            container = list,
+            iconRes = R.drawable.ic_lyrics,
+            title = getString(R.string.lyric_depth),
+            summary = getString(R.string.lyric_depth_summary),
+            initialChecked = prefs.lyricDepth.value
+        ) { _, checked, _ ->
+            prefs.setLyricDepth(checked)
+            host.previewController.focusTemporarily(PhonePreviewController.FocusTarget.LYRIC_STYLE)
+        }
+
         translationHandle = SettingsUi.addSwitchRow(
             container = list,
             iconRes = R.drawable.ic_translate,
@@ -201,6 +212,12 @@ class LyricSettingsTabFragment : Fragment() {
                 launch {
                     prefs.lyricFontSize.collect {
                         sizeHandle.setSummary(it.label)
+                        host.previewController.onPlayerOrLyricChanged()
+                    }
+                }
+                launch {
+                    prefs.lyricDepth.collect {
+                        depthHandle.setChecked(it)
                         host.previewController.onPlayerOrLyricChanged()
                     }
                 }

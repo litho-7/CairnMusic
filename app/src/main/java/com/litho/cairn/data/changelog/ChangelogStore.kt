@@ -51,6 +51,9 @@ object ChangelogStore {
         return decision.entryToShow
     }
 
+    fun hasSeenVersion(context: Context): Boolean =
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).contains(KEY_LAST_SEEN_VERSION_CODE)
+
     fun markCurrentVersionSeen(context: Context) {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         prefs.edit()

@@ -389,8 +389,7 @@ class AudioEffectsActivity : AppCompatActivity() {
             text = label
             isCheckable = false
             isCheckedIconVisible = false
-            chipMinHeight = 34f * density
-            setEnsureMinTouchTargetSize(false)
+            minimumHeight = (48 * density).toInt()
         }
     }
 

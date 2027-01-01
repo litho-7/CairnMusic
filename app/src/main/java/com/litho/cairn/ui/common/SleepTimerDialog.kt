@@ -121,7 +121,7 @@ object SleepTimerDialog {
                 }
                 else -> {
                     binding.btnTimerConfirm.isEnabled = false
-                    binding.btnTimerConfirm.alpha = 0.45f
+                    binding.btnTimerConfirm.alpha = 0.38f
                     binding.btnTimerConfirm.setText(R.string.sleep_timer_start)
                 }
             }

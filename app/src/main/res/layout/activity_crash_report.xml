@@ -227,43 +227,42 @@
                     android:textAppearance="?attr/textAppearanceSubtitle2"
                     android:textColor="@color/cairn_primary" />
 
-                <HorizontalScrollView
+                <com.google.android.material.tabs.TabLayout
+                    android:id="@+id/tabLayoutDetail"
+                    style="@style/Widget.MaterialComponents.TabLayout"
                     android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
+                    android:layout_height="48dp"
                     android:layout_marginTop="8dp"
-                    android:scrollbars="none">
+                    android:background="@android:color/transparent"
+                    app:tabGravity="fill"
+                    app:tabIndicatorColor="@color/cairn_primary"
+                    app:tabIndicatorHeight="2dp"
+                    app:tabMode="fixed"
+                    app:tabRippleColor="?attr/colorControlHighlight"
+                    app:tabSelectedTextColor="@color/cairn_primary"
+                    app:tabTextColor="@color/cairn_text_secondary"
+                    app:tabUnboundedRipple="false">
 
-                    <com.google.android.material.chip.ChipGroup
-                        android:id="@+id/chipGroupDetail"
+                    <com.google.android.material.tabs.TabItem
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        app:selectionRequired="true"
-                        app:singleLine="true"
-                        app:singleSelection="true">
+                        android:text="@string/crash_tab_logs" />
 
-                        <com.google.android.material.chip.Chip
-                            android:id="@+id/chipLogs"
-                            style="@style/Widget.MaterialComponents.Chip.Choice"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:checked="true"
-                            android:text="@string/crash_tab_logs" />
+                    <com.google.android.material.tabs.TabItem
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="@string/crash_tab_breadcrumbs" />
 
-                        <com.google.android.material.chip.Chip
-                            android:id="@+id/chipBreadcrumbs"
-                            style="@style/Widget.MaterialComponents.Chip.Choice"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="@string/crash_tab_breadcrumbs" />
+                    <com.google.android.material.tabs.TabItem
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="@string/crash_tab_env" />
+                </com.google.android.material.tabs.TabLayout>
 
-                        <com.google.android.material.chip.Chip
-                            android:id="@+id/chipEnv"
-                            style="@style/Widget.MaterialComponents.Chip.Choice"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="@string/crash_tab_env" />
-                    </com.google.android.material.chip.ChipGroup>
-                </HorizontalScrollView>
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="1dp"
+                    android:background="@color/cairn_divider" />
 
                 <HorizontalScrollView
                     android:layout_width="match_parent"

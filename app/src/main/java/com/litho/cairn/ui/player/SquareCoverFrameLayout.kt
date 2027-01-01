@@ -18,8 +18,6 @@ class SquareCoverFrameLayout @JvmOverloads constructor(
     defStyleAttr: Int = 0
 ) : FrameLayout(context, attrs, defStyleAttr) {
 
-    private val minSidePx = (160f * resources.displayMetrics.density).toInt()
-
     var onInterceptTouch: ((MotionEvent) -> Boolean)? = null
     var onTouch: ((MotionEvent) -> Boolean)? = null
 
@@ -37,8 +35,8 @@ class SquareCoverFrameLayout @JvmOverloads constructor(
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val availW = (MeasureSpec.getSize(widthMeasureSpec) - paddingLeft - paddingRight).coerceAtLeast(0)
         val availH = (MeasureSpec.getSize(heightMeasureSpec) - paddingTop - paddingBottom).coerceAtLeast(0)
-        if (availW > 0 && availH > 0) {
-            val targetSide = minOf(availW, availH).coerceAtLeast(minSidePx)
+        if (MeasureSpec.getMode(heightMeasureSpec) != MeasureSpec.UNSPECIFIED) {
+            val targetSide = minOf(availW, availH)
             for (i in 0 until childCount) {
                 val lp = getChildAt(i).layoutParams
                 if (lp.width != targetSide || lp.height != targetSide) {

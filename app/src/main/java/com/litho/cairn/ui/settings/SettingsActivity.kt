@@ -319,6 +319,8 @@ class SettingsActivity : AppCompatActivity() {
         val colorLabel = when {
             CairnTheme.coverEnabled -> getString(R.string.settings_theme_mode_cover)
             CairnTheme.source == CairnTheme.Source.SYSTEM -> getString(R.string.settings_theme_source_system)
+            CairnTheme.source == CairnTheme.Source.NEW_YEAR -> getString(R.string.theme_new_year)
+            CairnTheme.source == CairnTheme.Source.MID_AUTUMN -> getString(R.string.theme_mid_autumn)
             CairnTheme.source == CairnTheme.Source.CUSTOM -> getString(R.string.settings_theme_source_custom)
             else -> getString(R.string.settings_theme_source_brand)
         }

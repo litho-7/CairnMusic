@@ -13,10 +13,12 @@ import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.animation.DecelerateInterpolator
-import androidx.core.content.ContextCompat
 import com.litho.cairn.R
 import com.litho.cairn.player.ShufflePreference
+import com.litho.cairn.theme.CairnPalette
 import com.litho.cairn.theme.CairnTheme
+import com.litho.cairn.theme.CairnThemeAware
+import com.litho.cairn.ui.common.CairnMotion
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.min
@@ -31,7 +33,7 @@ class ShufflePreferencePadView @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null,
     defStyleAttr: Int = 0
-) : View(context, attrs, defStyleAttr) {
+) : View(context, attrs, defStyleAttr), CairnThemeAware {
 
     var onPreferenceChanged: ((ShufflePreference, Boolean) -> Unit)? = null
 
@@ -54,25 +56,22 @@ class ShufflePreferencePadView @JvmOverloads constructor(
     private val thumbRadius = 8.5f * density
     private val thumbActiveRadius = 10f * density
 
-    private val accentColor = resolveColor(R.color.cairn_secondary)
-    private val textPrimaryColor = resolveColor(R.color.cairn_text_primary)
-    private val textSecondaryColor = resolveColor(R.color.cairn_text_secondary)
+    private var accentColor: Int = 0
+    private var textPrimaryColor: Int = 0
+    private var textSecondaryColor: Int = 0
 
     private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
-        color = applyAlpha(textPrimaryColor, 0.045f)
     }
 
     private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = 0.75f * density
-        color = applyAlpha(textPrimaryColor, 0.12f)
     }
 
     private val originRingPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = 1.2f * density
-        color = applyAlpha(textPrimaryColor, 0.28f)
     }
 
     private val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -81,12 +80,10 @@ class ShufflePreferencePadView @JvmOverloads constructor(
 
     private val thumbPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
-        color = accentColor
     }
 
     private val thumbShadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
-        color = applyAlpha(accentColor, 0.24f)
     }
 
     private val labelTextSize = TypedValue.applyDimension(
@@ -97,18 +94,34 @@ class ShufflePreferencePadView @JvmOverloads constructor(
 
     private val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textSize = labelTextSize
-        color = textSecondaryColor
     }
 
     private val activeLabelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textSize = labelTextSize
-        color = textPrimaryColor
         isFakeBoldText = true
     }
 
-    private fun resolveColor(resId: Int): Int {
-        return runCatching { CairnTheme.color(context, resId) }
-            .getOrElse { ContextCompat.getColor(context, resId) }
+    init {
+        applyThemeColors()
+    }
+
+    override fun onCairnThemeChanged(from: CairnPalette, to: CairnPalette) {
+        applyThemeColors()
+        invalidate()
+    }
+
+    private fun applyThemeColors() {
+        accentColor = CairnTheme.color(context, R.color.cairn_secondary)
+        textPrimaryColor = CairnTheme.color(context, R.color.cairn_text_primary)
+        textSecondaryColor = CairnTheme.color(context, R.color.cairn_text_secondary)
+
+        bgPaint.color = applyAlpha(textPrimaryColor, 0.045f)
+        borderPaint.color = applyAlpha(textPrimaryColor, 0.12f)
+        originRingPaint.color = applyAlpha(textPrimaryColor, 0.28f)
+        thumbPaint.color = accentColor
+        thumbShadowPaint.color = applyAlpha(accentColor, 0.24f)
+        labelPaint.color = textSecondaryColor
+        activeLabelPaint.color = textPrimaryColor
     }
 
     private fun applyAlpha(color: Int, factor: Float): Int {
@@ -334,6 +347,12 @@ class ShufflePreferencePadView @JvmOverloads constructor(
         val startCol = visualCol
         val startRow = visualRow
         if (abs(startCol - targetCol) < 0.01f && abs(startRow - targetRow) < 0.01f) {
+            visualCol = targetCol
+            visualRow = targetRow
+            invalidate()
+            return
+        }
+        if (!CairnMotion.areAnimatorsEnabled(context)) {
             visualCol = targetCol
             visualRow = targetRow
             invalidate()

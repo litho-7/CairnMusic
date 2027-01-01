@@ -213,7 +213,8 @@ internal class PlayerLyricsController(
             lyricsAdapter.updateDisplayOptions(
                 fontSize = fontSize,
                 alignment = alignment,
-                showTranslation = showTranslation
+                showTranslation = showTranslation,
+                depthEnabled = locator.playerPreferences.lyricDepth.value
             )
         }
     }

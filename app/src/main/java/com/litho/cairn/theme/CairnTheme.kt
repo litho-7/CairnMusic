@@ -46,7 +46,7 @@ import kotlin.math.max
 object CairnTheme {
 
     enum class Source(val code: Int) {
-        BRAND(0), SYSTEM(1), CUSTOM(2);
+        BRAND(0), SYSTEM(1), CUSTOM(2), NEW_YEAR(3), MID_AUTUMN(4);
 
         companion object {
             fun fromCode(code: Int): Source = entries.firstOrNull { it.code == code } ?: BRAND
@@ -166,6 +166,8 @@ object CairnTheme {
         if (coverEnabled && cover != null) return cover
         return when (source) {
             Source.BRAND -> null
+            Source.NEW_YEAR -> 0xFFB52432.toInt()
+            Source.MID_AUTUMN -> 0xFF965B12.toInt()
             Source.CUSTOM -> customSeed
             Source.SYSTEM -> systemSeed(context)
         }

@@ -72,6 +72,7 @@ class PlayerActivity : AppCompatActivity() {
     private var seekSettleTargetMs: Long? = null
     private var seekSettleUntilUptimeMs: Long = 0L
     private var showingLyrics = false
+    private val twoPanes by lazy { resources.getBoolean(R.bool.player_two_panes) }
     private var isClosing = false
     private var isWaveformAttached = false
 
@@ -163,6 +164,7 @@ class PlayerActivity : AppCompatActivity() {
         val originCardRect = IntentCompat.getParcelableExtra(intent, CairnMotion.EXTRA_ORIGIN_CARD_RECT, Rect::class.java)
 
         binding = ActivityPlayerBinding.inflate(layoutInflater)
+        if (twoPanes) binding.arrangeWidePlayer()
         setContentView(binding.root)
         CairnTypography.markRole(binding.playerTitle, CairnTypography.Role.SERIF_DISPLAY)
         CairnTypography.markRole(binding.miniHeaderTitle, CairnTypography.Role.SERIF_DISPLAY)
@@ -170,7 +172,7 @@ class PlayerActivity : AppCompatActivity() {
         binding.heroTransitionAudioBadge.setTag(R.id.cairn_theme_skip, true)
 
         ViewCompat.setOnApplyWindowInsetsListener(binding.playerContentContainer) { v, insets ->
-            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
             v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
             insets
         }
@@ -248,12 +250,12 @@ class PlayerActivity : AppCompatActivity() {
             scope = lifecycleScope,
             isActive = isActive,
             isClosing = { isClosing },
-            isShowingLyrics = { showingLyrics },
+            isShowingLyrics = { twoPanes || showingLyrics },
             isSeeking = { isSeeking },
             isLyricsImmersiveActive = { bottomChromeController.isLyricsImmersiveActive },
             seekBarPositionMs = { binding.playerSeekBar.value.toLong() },
             effectivePlaybackPositionMs = ::effectivePlaybackPositionMs,
-            onToggleLyricsPanel = { morphController.toggleLyricsPanel() },
+            onToggleLyricsPanel = { if (!twoPanes) morphController.toggleLyricsPanel() },
             onShowLocalLyricAccessDialog = { menusController.showLocalLyricAccessDialog() },
             onShowLyricsMoreMenu = { menusController.showLyricsMoreMenu() },
             onExitImmersiveForManualScroll = {
@@ -359,7 +361,7 @@ class PlayerActivity : AppCompatActivity() {
             getLastLoadedTrackId = { lastLoadedTrackId },
             setLastLoadedTrackId = { lastLoadedTrackId = it },
             onCoverTap = {
-                if (!isClosing && !showingLyrics &&
+                if (!twoPanes && !isClosing && !showingLyrics &&
                     !gestureController.isDraggingLyricsToggle &&
                     !heroController.isHeroAnimatorRunning
                 ) {
@@ -417,7 +419,7 @@ class PlayerActivity : AppCompatActivity() {
         val shouldTrackLyricsIdle = gestureController.onPreDispatch(ev)
         val handled = when {
             gestureController.handlePullToDismissTouch(ev) -> true
-            gestureController.handleCoverLyricsDragTouch(ev) -> true
+            !twoPanes && gestureController.handleCoverLyricsDragTouch(ev) -> true
             else -> super.dispatchTouchEvent(ev)
         }
         gestureController.onPostDispatch(ev, shouldTrackLyricsIdle)
@@ -639,6 +641,9 @@ class PlayerActivity : AppCompatActivity() {
                 }
                 launch {
                     prefs.lyricAlignment.collect { applyPreferences(prefs) }
+                }
+                launch {
+                    prefs.lyricDepth.collect { applyPreferences(prefs) }
                 }
                 launch {
                     prefs.lyricsCompactControls.collect { enabled ->
@@ -940,8 +945,13 @@ class PlayerActivity : AppCompatActivity() {
         }
     }
 
+    private fun waveformVisible(): Boolean {
+        val mode = locator.playerPreferences.waveformDisplayMode.value
+        return if (twoPanes) mode.isEnabled else mode.isVisibleIn(showingLyrics)
+    }
+
     private fun syncWaveformVisibilityAndObserver() {
-        val visibleInMode = locator.playerPreferences.waveformDisplayMode.value.isVisibleIn(showingLyrics)
+        val visibleInMode = waveformVisible()
         binding.waveformView.visibility = if (visibleInMode) View.VISIBLE else View.GONE
         if (!visibleInMode) {
             binding.waveformView.reset()
@@ -951,7 +961,7 @@ class PlayerActivity : AppCompatActivity() {
 
     private fun syncWaveformObserver() {
         val shouldObserve = lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) &&
-            locator.playerPreferences.waveformDisplayMode.value.isVisibleIn(showingLyrics)
+            waveformVisible()
         if (shouldObserve && !isWaveformAttached) {
             binding.waveformView.attachBus(locator.waveformBus)
             locator.waveformBus.addListener(waveformListener)
