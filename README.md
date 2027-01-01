@@ -27,12 +27,13 @@ Cairn 专注于流畅的本地听歌体验与克制的 Material Design 2 视觉�
 ### 界面与动态主题
 
 - **标准 MD2 结构**：底栏三板块（主页 / 曲库 / 我的）、顶栏随页切换工具按钮、独立搜索页，统一无缝透明状态栏与有界水波纹反馈。
-- **零重建动态主题**：无需重启 Activity 即可实时换色，支持品牌色、系统取色、自定义色轮，以及基于 **CIE-LAB 聚类**的全应用封面取色与圆形扩散过渡。
+- **零重建动态主题与思源混排**：无需重启 Activity 即可实时换色，支持品牌色、系统取色、自定义色轮，以及基于 **CIE-LAB 聚类**的全应用封面取色与圆形扩散过渡；内置度量校准的 **思源宋体 + 思源黑体** 混排层级与色块擦除动效，并支持在外观设置中零重建切换回系统字体。
 - **一体化个性化设置**：在顶部实时手机预览下统一调整「外观 / 播放页 / 歌词」，所见即所得。
 
-### 播放体验与歌词
+### 播放体验、音效与歌词
 
-- **播放页交互**：基于 Media3 ExoPlayer 的前台播放服务，支持封面滑动切歌、弧线展开/收起转场、下拉关闭、封面渐变背景、底部对称律动频谱、音质角标以及播放设备/音量面板。
+- **播放页交互与听歌统计**：基于 Media3 ExoPlayer 的前台播放服务，支持封面滑动切歌、弧线展开/收起转场、下拉关闭、封面渐变背景、底部对称律动频谱、音质角标、独立听歌统计与首页智能推荐。
+- **独立音频 DSP 引擎**：64-bit 双精度 10 段参数均衡器（支持编辑/删除/恢复默认及保存自建方案）、0–150% 带 100% 锚点独立音乐音量与三层响度统一（ReplayGain 标签 / 本地缓存 / 实时 ITU-R BS.1770-4 响度测量与防削波软限幅），默认状态下零拷贝直通。
 - **个性化随机引擎**：切换到随机播放后长按模式按钮，可在二维偏好面板中调整「风格相似 ↔ 风格跳跃」与「极少听 ↔ 经常听」权重。
 - **多格式歌词与逐字动效**：
   - 外挂歌词：`.yrc` / `.qrc` / `.krc` / `.elrc` / `.lrcx` / `.ttml` / `.lrc` / `.tlyric` / `.trans.lrc`（自动识别 UTF-8 / UTF-16 / GB18030 编码，支持 SAF 目录授权与手动导入）。
@@ -97,26 +98,28 @@ Cairn 专注于流畅的本地听歌体验与克制的 Material Design 2 视觉�
 ./gradlew assembleFullDebug assembleStoreDebug
 ```
 
-参与 UI 改动前，请先阅读 [docs/MD2_UI_GUIDELINES.md](docs/MD2_UI_GUIDELINES.md) 与 [AGENTS.md](AGENTS.md)。
+参与开发前，请先阅读 [docs/MD2_UI_GUIDELINES.md](docs/MD2_UI_GUIDELINES.md)、[docs/METADATA_SERVICE.md](docs/METADATA_SERVICE.md) 与 [AGENTS.md](AGENTS.md)。
 
 ## 自定义元数据服务（`full` 版可选）
 
-`full` 版**不内置**任何第三方音乐平台接口、密钥、Cookie 或榜单。如需在线搜索、歌词、榜单或歌单导入，可在「设置 → 在线音源 → 自定义元数据服务」中填写你自行部署或合法授权的服务配置（默认留空）。
+`full` 版**不内置**任何第三方音乐平台接口、密钥、Cookie 或榜单。如需在线搜索、歌词、榜单、歌单导入以及搜索列表「原唱」标识，可在「设置 → 在线音源 → 自定义元数据服务」中填写你自行部署或合法授权的服务配置（默认留空）。
+
+完整协议、JSON 导入格式、原唱元数据字段（`isOriginal` / `originCoverType`）与 QuickJS 解析脚本 `ctx` 开发说明，请查阅 **[自定义元数据服务文档（docs/METADATA_SERVICE.md）](docs/METADATA_SERVICE.md)**。
 
 <details>
-<summary>展开查看 REST 接口规范、JSON 导入格式与 JS 解析脚本 <code>ctx</code> 能力</summary>
+<summary>速览：REST 接口端点、TrackItem 字段与 JS 脚本方法</summary>
 
 ### 1. 标准 REST 接口（相对 `baseUrl`）
 
-| 接口                                                                  | 方法  | 说明与返回格式                                                                   |
-| --------------------------------------------------------------------- | ----- | -------------------------------------------------------------------------------- |
-| `/search?q={keyword}&page={page}&limit={limit}[&platform={platform}]` | `GET` | 返回 `{ "tracks": [TrackItem] }` 或 `[TrackItem]`（也兼容 `list` / `data` 字段） |
-| `/lyrics?platform={platform}&id={id}`                                 | `GET` | 返回 `{ "lrc": "...", "tlyric": "...", "verbatim": "..." }`                      |
-| `/charts`                                                             | `GET` | 返回 `{ "charts": [{ "id", "title", "platform", "description" }] }`              |
-| `/charts/{chartId}[?platform={platform}]`                             | `GET` | 返回 `{ "tracks": [TrackItem] }`                                                 |
-| `/playlist?url={urlOrId}[&platform={platform}]`                       | `GET` | 返回 `{ "id", "name", "platform", "tracks": [TrackItem] }`                       |
+| 接口 | 方法 | 说明与返回格式 |
+| --- | --- | --- |
+| `/search?q={keyword}&page={page}&limit={limit}[&platform={platform}]` | `GET` | 返回 `{ "tracks": [TrackItem] }` 或 `[TrackItem]`（兼容 `list` / `data`） |
+| `/lyrics?platform={platform}&id={id}` | `GET` | 返回 `{ "lrc": "...", "tlyric": "...", "verbatim": "..." }` |
+| `/charts` | `GET` | 返回 `{ "charts": [{ "id", "title", "platform", "description" }] }` |
+| `/charts/{chartId}[?platform={platform}]` | `GET` | 返回 `{ "tracks": [TrackItem] }` |
+| `/playlist?url={urlOrId}[&platform={platform}]` | `GET` | 返回 `{ "id", "name", "platform", "tracks": [TrackItem] }` |
 
-`TrackItem` 示例：
+`TrackItem` 示例（支持 `isOriginal` / `originCoverType` 控制搜索页「原唱」标签）：
 
 ```json
 {
@@ -126,18 +129,15 @@ Cairn 专注于流畅的本地听歌体验与克制的 Material Design 2 视觉�
   "artist": "Cairn",
   "album": "Demo",
   "durationMs": 215000,
-  "artworkUrl": "https://example.com/cover.jpg"
+  "artworkUrl": "https://example.com/cover.jpg",
+  "qualities": ["128k", "320k", "flac"],
+  "isOriginal": true
 }
 ```
 
-### 2. 请求头与配置导入导出
+### 2. 沙箱化解析脚本（QuickJS）
 
-- 每张服务商卡片支持单独配置 `headers`（如 `Cookie` / `Referer` / `Token`），仅保存在本机并仅注入对应卡片自己的请求中。
-- 支持单对象、数组或 `{ "services": [...] }` 格式的 JSON 一键导入与导出。
-
-### 3. 沙箱化解析脚本（QuickJS）
-
-在卡片中填写 `script` 时，可通过 `module.exports`、`globalThis.cairnMetadata` 或全局函数导出以下异步/同步方法：
+在卡片中填写 `script` 时，可通过 `module.exports`、`globalThis.cairnMetadata` 或全局函数导出：
 
 - `search(keyword, page, limit, ctx)`
 - `getLyrics(track, ctx)`
@@ -145,13 +145,7 @@ Cairn 专注于流畅的本地听歌体验与克制的 Material Design 2 视觉�
 - `getChartDetail(chart, ctx)`
 - `importPlaylist(input, ctx)`
 
-运行时注入的 `ctx` 对象包含：
-
-- 元信息：`ctx.name`、`ctx.provider`、`ctx.baseUrl`、`ctx.headers`
-- 网络请求：`ctx.fetch(url, options)` — 受 `NetworkUrlValidator` 安全校验保护，自动注入当前卡片 `headers`；支持 `GET` / `POST` / `PUT` / `PATCH` / `DELETE` / `HEAD`，返回 `{ ok, status, headers, body }`（失败时含 `error`），元数据脚本单次响应上限 **4 MB**（LX 音源插件 HTTP 响应上限为 **2 MB**）。
-- 加密与压缩：`ctx.crypto.hash`、`ctx.crypto.aes`、`ctx.crypto.rsaEncryptHex`、`ctx.crypto.randomBytesHex`、`ctx.crypto.zlibInflateHex`、`ctx.crypto.zlibDeflateHex`。
-
-安全与限制：元数据脚本单次执行超时 **15 秒**（LX 音源插件初始化超时 **15 秒**、单次请求超时 **18 秒**），且 `console` 日志输出会经过 `LogSanitizer` 脱敏处理。
+更多字段别名、`headers` 卡片级隔离、`ctx.fetch` / `ctx.crypto` 签名与完整脚本模板见 [docs/METADATA_SERVICE.md](docs/METADATA_SERVICE.md)。
 
 </details>
 
@@ -174,8 +168,8 @@ Cairn 专注于流畅的本地听歌体验与克制的 Material Design 2 视觉�
 
 ## 未来计划
 
+- **报刊式主页改版**：结合 MD2 纸张层级、思源衬线排版与色块擦除动效，打造更具辨识度的现代音乐刊物式主页体验。
 - **播放页横屏适配**：针对平板与横屏手机重新设计双栏布局，优化封面与歌词的同屏阅读与操作体验。
-- **字体排版升级**：引入思源衬线（Noto Serif SC）与思源无衬线（Noto Sans SC）组合设计界面与歌词排版层次，并在设置中提供切换回系统字体的选项。
 - **首次启动欢迎页**：新增轻量引导流程，帮助新用户快速了解版本特性、完成基础权限配置与个性化偏好设置。
 
 ## 支持与反馈
