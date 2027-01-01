@@ -18,9 +18,11 @@
         android:id="@+id/textFilterTitle"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:minHeight="56dp"
         android:paddingHorizontal="16dp"
         android:paddingTop="4dp"
-        android:paddingBottom="12dp"
+        android:paddingBottom="4dp"
         android:text="@string/search_filter_title"
         android:textAppearance="?attr/textAppearanceHeadline6"
         android:textColor="@color/cairn_text_primary" />

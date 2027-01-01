@@ -18,11 +18,12 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:gravity="center_vertical"
+        android:minHeight="56dp"
         android:orientation="horizontal"
         android:paddingStart="16dp"
         android:paddingEnd="8dp"
         android:paddingTop="4dp"
-        android:paddingBottom="12dp">
+        android:paddingBottom="4dp">
 
         <LinearLayout
             android:layout_width="0dp"
@@ -52,9 +53,7 @@
             android:id="@+id/btnTurnOffTimer"
             style="@style/Widget.MaterialComponents.Button.TextButton"
             android:layout_width="wrap_content"
-            android:layout_height="40dp"
-            android:insetTop="0dp"
-            android:insetBottom="0dp"
+            android:layout_height="wrap_content"
             android:minWidth="0dp"
             android:paddingHorizontal="12dp"
             android:text="@string/sleep_timer_turn_off"
