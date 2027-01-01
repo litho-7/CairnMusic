@@ -15,6 +15,8 @@ import com.litho.cairn.BuildConfig
 import com.litho.cairn.R
 import com.litho.cairn.databinding.ActivityAboutBinding
 import com.litho.cairn.theme.CairnTheme
+import com.litho.cairn.theme.CairnTypography
+import com.litho.cairn.ui.common.CairnBlockRevealTextView
 import com.litho.cairn.ui.common.CairnFeedback
 import com.litho.cairn.ui.common.CairnMotion
 import com.litho.cairn.ui.common.enableSeamlessEdgeToEdge
@@ -44,6 +46,14 @@ class AboutActivity : AppCompatActivity() {
         binding.toolbar.setNavigationOnClickListener { finish() }
         binding.imgAboutLogo.setTag(R.id.cairn_theme_skip, true)
         binding.dividerAboutTop.setBackgroundColor(CairnTheme.color(this, R.color.cairn_divider))
+        CairnTypography.markRole(binding.textAboutAppName, CairnTypography.Role.SERIF_DISPLAY)
+        if (savedInstanceState == null) {
+            binding.textAboutAppName.prepareEntranceReveal(
+                tone = CairnBlockRevealTextView.BlockTone.ACCENT,
+                startDelayMs = 140L,
+                durationMs = 420L
+            )
+        }
 
         val edition = if (BuildConfig.IS_FULL) "Full" else "Store"
         val channelLabel = if (BuildConfig.VERSION_CHANNEL == "stable") "" else " · ${BuildConfig.VERSION_CHANNEL}"

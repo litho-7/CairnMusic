@@ -8,6 +8,7 @@ import android.widget.Toast
 import androidx.core.view.ViewCompat
 import com.google.android.material.snackbar.Snackbar
 import com.litho.cairn.R
+import com.litho.cairn.theme.CairnTypography
 
 /**
  * Shared MD2 feedback helper using anchored Snackbars so transient notices never cover
@@ -44,6 +45,7 @@ object CairnFeedback {
         if (!actionLabel.isNullOrBlank() && onAction != null) {
             snackbar.setAction(actionLabel) { onAction() }
         }
+        CairnTypography.applyToHierarchy(snackbar.view)
         snackbar.show()
     }
 
@@ -70,6 +72,7 @@ object CairnFeedback {
             snackbarView.translationZ = (maxAncestorZ - ViewCompat.getElevation(snackbarView)) + extraLiftPx
         }
         snackbarView.bringToFront()
+        CairnTypography.applyToHierarchy(snackbarView)
         snackbar.show()
     }
 

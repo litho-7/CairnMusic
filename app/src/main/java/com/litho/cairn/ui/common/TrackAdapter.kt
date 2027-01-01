@@ -9,6 +9,7 @@ import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
 import com.litho.cairn.R
 import com.litho.cairn.theme.CairnTheme
+import com.litho.cairn.theme.CairnTypography
 import com.litho.cairn.artwork.ArtworkLoader
 import com.litho.cairn.data.local.resolvedOnlinePlatformCode
 import com.litho.cairn.data.model.MusicPlatform
@@ -94,6 +95,11 @@ class TrackAdapter(
             val ctx = binding.root.context
             val isActive = track.id == activeTrackId
             val isResolving = track.id == resolvingTrackId
+            CairnTypography.markRole(
+                binding.trackTitle,
+                if (isActive || isResolving) CairnTypography.Role.SANS_MEDIUM else CairnTypography.Role.SANS_REGULAR
+            )
+            CairnTypography.applyToHierarchy(binding.root)
 
             binding.trackTitle.text = track.title
             binding.trackTitle.setTextColor(

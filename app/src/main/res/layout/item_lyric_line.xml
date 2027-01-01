@@ -33,7 +33,7 @@
         android:fontFamily="sans-serif"
         android:gravity="start"
         android:includeFontPadding="false"
-        android:lineSpacingMultiplier="1.10"
+        android:lineSpacingMultiplier="1.14"
         android:textAppearance="?attr/textAppearanceHeadline6"
         android:textColor="@color/cairn_text_secondary" />
 

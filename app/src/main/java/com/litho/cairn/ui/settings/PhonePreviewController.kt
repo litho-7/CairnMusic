@@ -17,6 +17,7 @@ import com.litho.cairn.player.LyricAlignment
 import com.litho.cairn.player.LyricFontSize
 import com.litho.cairn.theme.CairnPalette
 import com.litho.cairn.theme.CairnTheme
+import com.litho.cairn.theme.CairnTypography
 import com.litho.cairn.theme.Role
 import com.litho.cairn.ui.common.CairnMotion
 
@@ -66,6 +67,7 @@ internal class PhonePreviewController(
 
     fun init() {
         markSkipRetintRecursive(binding.phoneViewport)
+        CairnTypography.markRole(home.phoneHomeToolbarTitle, CairnTypography.Role.SERIF_DISPLAY)
         renderTheme()
         renderPlayerAndLyrics()
         setModeImmediate(Mode.HOME)
@@ -105,6 +107,10 @@ internal class PhonePreviewController(
     fun onThemeChanged() {
         renderTheme()
         renderPlayerAndLyrics()
+    }
+
+    fun onTypographyChanged() {
+        CairnTypography.applyToHierarchy(binding.phoneViewport)
     }
 
     fun onPlayerOrLyricChanged() {

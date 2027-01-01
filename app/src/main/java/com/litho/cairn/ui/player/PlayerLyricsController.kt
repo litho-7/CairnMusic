@@ -198,6 +198,12 @@ internal class PlayerLyricsController(
         }
     }
 
+    fun onTypographyChanged() {
+        if (::lyricsAdapter.isInitialized) {
+            lyricsAdapter.refreshTypography()
+        }
+    }
+
     fun updateDisplayOptions(
         fontSize: LyricFontSize,
         alignment: LyricAlignment,

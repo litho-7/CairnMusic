@@ -17,6 +17,7 @@ import com.google.android.material.slider.Slider
 import com.google.android.material.textfield.TextInputLayout
 import com.litho.cairn.R
 import com.litho.cairn.theme.CairnTheme
+import com.litho.cairn.theme.CairnTypography
 
 /**
  * Shared runtime theme helpers for interactive controls (Chips, TextInputLayouts, Sliders,
@@ -80,6 +81,7 @@ object CairnThemeControls {
         chip.checkedIconTint = ColorStateList.valueOf(onPrimary)
         chip.isCheckedIconVisible = showCheckedIcon
         chip.rippleColor = rippleColors
+        CairnTypography.applyToTextView(chip)
     }
 
     /**
@@ -117,6 +119,10 @@ object CairnThemeControls {
             chip.rippleColor = ColorStateList.valueOf(ColorUtils.setAlphaComponent(primary, 0x2B))
         }
         chip.chipStrokeWidth = strokeWidthPx
+        CairnTypography.markRole(
+            chip,
+            if (highlighted) CairnTypography.Role.SANS_MEDIUM else CairnTypography.Role.SANS_REGULAR
+        )
     }
 
     /**
@@ -163,6 +169,10 @@ object CairnThemeControls {
         chip.translationZ = 0f
         chip.elevation = 0f
         chip.chipStrokeWidth = strokeWidthPx
+        CairnTypography.markRole(
+            chip,
+            if (highlighted) CairnTypography.Role.SANS_MEDIUM else CairnTypography.Role.SANS_REGULAR
+        )
 
         // When cancelling highlight via direct tap, switch chip fill/stroke directly so only the single
         // native RippleDrawable exit plays unless cross-fade deselection is explicitly requested.

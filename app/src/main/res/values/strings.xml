@@ -194,6 +194,10 @@
 
     <string name="settings_theme_group_mode">明暗模式</string>
     <string name="settings_theme_group_color">主题色彩</string>
+    <string name="settings_theme_group_typography">排版与字体</string>
+    <string name="settings_theme_font_title">界面与歌词字体</string>
+    <string name="settings_theme_font_editorial">思源混排（宋体 + 黑体）</string>
+    <string name="settings_theme_font_system">跟随系统字体</string>
     <string name="settings_theme_mode_title">外观主题</string>
     <string name="settings_theme_mode_system">跟随系统</string>
     <string name="settings_theme_mode_light">浅色</string>
@@ -274,7 +278,6 @@
     <string name="changelog_dialog_dismiss">知道了</string>
 
     <string name="sleep_timer_turn_off">关闭</string>
-    <string name="sleep_timer_preset_end_of_track">播完当前</string>
     <string name="sleep_timer_preset_15m">15分</string>
     <string name="sleep_timer_preset_30m">30分</string>
     <string name="sleep_timer_preset_45m">45分</string>
@@ -293,4 +296,45 @@
     <string name="backup_dialog_action_export">导出</string>
     <string name="backup_dialog_action_import">导入</string>
     <string name="backup_dialog_unsupported_suffix">（本地版不支持）</string>
+
+    <string name="stats_title">听歌统计</string>
+    <string name="stats_short_opens">打开</string>
+    <string name="stats_short_completed">完播</string>
+    <string name="stats_short_duration">时长</string>
+    <string name="stats_metric_opens">打开应用</string>
+    <string name="stats_metric_completed">播完歌曲</string>
+    <string name="stats_metric_duration">累计听歌</string>
+    <string name="stats_metric_unique">听过歌曲</string>
+    <string name="stats_top_tracks">常听歌曲</string>
+    <string name="stats_top_artists">常听歌手</string>
+    <string name="stats_empty">暂无听歌记录</string>
+    <string name="stats_action_reset">重置统计</string>
+    <string name="stats_reset_confirm">将清空打开次数、听歌时长与播放统计。</string>
+
+    <string name="audio_effects_title">音效</string>
+    <string name="audio_effects_settings_title">音效与均衡器</string>
+    <string name="audio_effects_reset">重置</string>
+    <string name="audio_effects_reset_action">重置音效</string>
+    <string name="audio_effects_reset_confirm_title">重置音效？</string>
+    <string name="audio_effects_reset_confirm_message">将恢复默认音乐音量、关闭响度统一并重置均衡器。</string>
+    <string name="audio_effects_volume_title">音乐音量</string>
+    <string name="audio_effects_volume_mute_toggle">静音或恢复音乐音量</string>
+    <string name="audio_effects_loudness_title">响度统一</string>
+    <string name="audio_effects_loudness_desc">平衡不同歌曲的音量差异，避免切歌忽大忽小</string>
+    <string name="audio_effects_eq_title">均衡器</string>
+    <string name="audio_effects_eq_manage_short">管理</string>
+    <string name="audio_effects_eq_manage_title">方案管理</string>
+    <string name="audio_effects_eq_save_current">保存当前方案</string>
+    <string name="audio_effects_eq_save_new">保存当前曲线为新方案</string>
+    <string name="audio_effects_eq_save_dialog_title">保存方案</string>
+    <string name="audio_effects_eq_rename_dialog_title">重命名方案</string>
+    <string name="audio_effects_eq_name_hint">方案名称</string>
+    <string name="audio_effects_eq_edit_curve">编辑曲线</string>
+    <string name="audio_effects_eq_overwrite">更新为当前曲线</string>
+    <string name="audio_effects_eq_rename">重命名</string>
+    <string name="audio_effects_eq_restore_defaults">恢复默认</string>
+    <string name="audio_effects_eq_restore_defaults_confirm">将恢复 9 个自带均衡器方案的默认名称与曲线，已自建的方案不受影响。</string>
+    <string name="audio_effects_eq_empty_custom">暂无已保存方案</string>
+    <string name="audio_effects_eq_limit_reached">最多保存 48 个方案</string>
+    <string name="audio_effects_eq_save">保存</string>
 </resources>

@@ -6,7 +6,6 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
-import android.graphics.Typeface
 import android.util.AttributeSet
 import android.util.TypedValue
 import android.view.Gravity
@@ -14,6 +13,7 @@ import androidx.annotation.ColorInt
 import androidx.appcompat.widget.AppCompatTextView
 import androidx.core.graphics.ColorUtils
 import com.litho.cairn.lyrics.LyricWord
+import com.litho.cairn.theme.CairnTypography
 import com.litho.cairn.ui.common.CairnMotion
 
 /**
@@ -48,11 +48,25 @@ class VerbatimLyricTextView @JvmOverloads constructor(
     private val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
     }
-    private val mediumTypeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+    private var appliedFontMode: CairnTypography.FontMode? = null
 
     init {
-        typeface = mediumTypeface
+        refreshTypography()
     }
+
+    fun refreshTypography() {
+        val currentMode = CairnTypography.mode
+        val target = CairnTypography.lyricPrimary(context)
+        if (appliedFontMode != currentMode || typeface !== target) {
+            appliedFontMode = currentMode
+            typeface = target
+            paint.isFakeBoldText = shouldUseFakeBold() && isLineActive && words.isEmpty() && !isInterludeMode
+            lastDrawnCharProgress = -1f
+            invalidate()
+        }
+    }
+
+    private fun shouldUseFakeBold(): Boolean = CairnTypography.mode == CairnTypography.FontMode.SYSTEM
 
     fun bindStyle(
         lineText: String,
@@ -68,6 +82,7 @@ class VerbatimLyricTextView @JvmOverloads constructor(
         textGravity: Int,
         isInterlude: Boolean = false
     ) {
+        refreshTypography()
         val effectiveText = if (isInterlude) INTERLUDE_MEASURE_TEXT else lineText
         val textChanged = text?.toString() != effectiveText
         if (textChanged) {
@@ -110,7 +125,7 @@ class VerbatimLyricTextView @JvmOverloads constructor(
             else -> inactiveScaleRatio
         }
 
-        paint.isFakeBoldText = isActive && lineWords.isEmpty() && !isInterlude
+        paint.isFakeBoldText = shouldUseFakeBold() && isActive && lineWords.isEmpty() && !isInterlude
         val activeChanged = isLineActive != isActive
         isLineActive = isActive
         isLinePreview = isPreview
@@ -223,9 +238,10 @@ class VerbatimLyricTextView @JvmOverloads constructor(
         val padTop = extendedPaddingTop.toFloat()
         val totalLen = (text?.length ?: 0).toFloat()
 
+        val useFakeBold = shouldUseFakeBold()
         val prevBold = paint.isFakeBoldText
         if (charProgress >= totalLen && totalLen > 0f) {
-            paint.isFakeBoldText = true
+            paint.isFakeBoldText = useFakeBold
             paint.color = currentDisplayColor
             canvas.save()
             canvas.translate(padLeft, padTop)
@@ -249,7 +265,7 @@ class VerbatimLyricTextView @JvmOverloads constructor(
         }
 
         // Foreground pass: batch fully sung lines into one clip rect, clip only the active line horizontally
-        paint.isFakeBoldText = true
+        paint.isFakeBoldText = useFakeBold
         paint.color = currentDisplayColor
         var completedTop = -1f
         var completedBottom = -1f

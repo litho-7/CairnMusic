@@ -23,6 +23,7 @@ import com.google.android.material.shape.MaterialShapeDrawable
 import com.google.android.material.shape.ShapeAppearanceModel
 import com.litho.cairn.R
 import com.litho.cairn.theme.CairnTheme
+import com.litho.cairn.theme.CairnTypography
 
 /**
  * Pure-Kotlin placement and divider normalization helpers for [CairnOverflowMenu].
@@ -380,6 +381,10 @@ class CairnOverflowMenu(
         holder.titleView.text = entry.title
         holder.titleView.setTextColor(resolvedTextColor)
         holder.titleView.isEnabled = entry.enabled
+        CairnTypography.markRole(
+            holder.titleView,
+            if (entry.checked) CairnTypography.Role.SANS_MEDIUM else CairnTypography.Role.SANS_REGULAR
+        )
 
         if (hasAnyIcon) {
             if (entry.iconRes != null) {
@@ -442,6 +447,7 @@ class CairnOverflowMenu(
             gravity = Gravity.CENTER_VERTICAL or Gravity.START
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
+            CairnTypography.applyToTextView(this)
         }
         val checkIcon = ImageView(context).apply {
             layoutParams = LinearLayout.LayoutParams(checkSizePx, checkSizePx).apply {

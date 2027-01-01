@@ -11,6 +11,7 @@ import androidx.fragment.app.Fragment
 import com.litho.cairn.R
 import com.litho.cairn.theme.CairnAlertDialogBuilder
 import com.litho.cairn.theme.CairnTheme
+import com.litho.cairn.theme.CairnTypography
 import com.litho.cairn.theme.centerOnScreen
 import com.litho.cairn.ui.me.MeFragment
 
@@ -28,8 +29,12 @@ class ThemeSettingsTabFragment : Fragment() {
 
     private lateinit var modeHandle: SettingsRowHandle
     private lateinit var colorHandle: SettingsRowHandle
+    private lateinit var fontHandle: SettingsRowHandle
 
     private val themeListener = CairnTheme.Listener {
+        if (view != null) refreshState()
+    }
+    private val typographyListener = CairnTypography.Listener {
         if (view != null) refreshState()
     }
 
@@ -64,12 +69,26 @@ class ThemeSettingsTabFragment : Fragment() {
             showThemeColorDialog()
         }
 
+        SettingsUi.addDivider(list)
+        SettingsUi.addHeader(list, R.string.settings_theme_group_typography)
+
+        fontHandle = SettingsUi.addRow(
+            container = list,
+            iconRes = R.drawable.ic_text_fields,
+            title = getString(R.string.settings_theme_font_title),
+            showChevron = true
+        ) {
+            showFontModeDialog()
+        }
+
         CairnTheme.addListener(themeListener)
+        CairnTypography.addListener(typographyListener)
         refreshState()
     }
 
     override fun onDestroyView() {
         CairnTheme.removeListener(themeListener)
+        CairnTypography.removeListener(typographyListener)
         super.onDestroyView()
     }
 
@@ -159,6 +178,33 @@ class ThemeSettingsTabFragment : Fragment() {
             .show()
     }
 
+    private fun showFontModeDialog() {
+        val ctx = requireContext()
+        val modes = listOf(CairnTypography.FontMode.EDITORIAL, CairnTypography.FontMode.SYSTEM)
+        val labels = arrayOf(
+            getString(R.string.settings_theme_font_editorial),
+            getString(R.string.settings_theme_font_system)
+        )
+        val checked = modes.indexOf(CairnTypography.mode).coerceAtLeast(0)
+
+        CairnAlertDialogBuilder(ctx)
+            .setTitle(R.string.settings_theme_font_title)
+            .setSingleChoiceItems(labels, checked) { dialog, which ->
+                dialog.dismiss()
+                val chosen = modes[which]
+                host.previewController.resetToOverview()
+                CairnTypography.setMode(ctx, chosen)
+                refreshState()
+            }
+            .setNegativeButton(R.string.action_cancel, null)
+            .show()
+    }
+
+    private fun fontModeLabel(mode: CairnTypography.FontMode): String = when (mode) {
+        CairnTypography.FontMode.EDITORIAL -> getString(R.string.settings_theme_font_editorial)
+        CairnTypography.FontMode.SYSTEM -> getString(R.string.settings_theme_font_system)
+    }
+
     private fun modeLabel(mode: ColorMode): String = when (mode) {
         ColorMode.BRAND -> getString(R.string.settings_theme_source_brand)
         ColorMode.SYSTEM -> getString(R.string.settings_theme_source_system)
@@ -181,5 +227,7 @@ class ThemeSettingsTabFragment : Fragment() {
         val colorMode = currentColorMode()
         colorHandle.setSummary(modeLabel(colorMode))
         colorHandle.setSwatchColor(CairnTheme.accent(ctx))
+
+        fontHandle.setSummary(fontModeLabel(CairnTypography.mode))
     }
 }

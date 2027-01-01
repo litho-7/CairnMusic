@@ -16,6 +16,7 @@ import com.litho.cairn.R
 import com.litho.cairn.core.CairnServiceLocator
 import com.litho.cairn.databinding.ActivityPersonalizeSettingsBinding
 import com.litho.cairn.theme.CairnTheme
+import com.litho.cairn.theme.CairnTypography
 import com.litho.cairn.ui.common.CairnMotion
 import com.litho.cairn.ui.common.enableSeamlessEdgeToEdge
 
@@ -34,6 +35,11 @@ class PersonalizeSettingsActivity : AppCompatActivity() {
     private val themeListener = CairnTheme.Listener {
         if (::previewController.isInitialized) {
             previewController.onThemeChanged()
+        }
+    }
+    private val typographyListener = CairnTypography.Listener {
+        if (::previewController.isInitialized) {
+            previewController.onTypographyChanged()
         }
     }
 
@@ -60,6 +66,7 @@ class PersonalizeSettingsActivity : AppCompatActivity() {
             it.init()
         }
         CairnTheme.addListener(themeListener)
+        CairnTypography.addListener(typographyListener)
 
         binding.personalizePager.adapter = PersonalizePagerAdapter(this)
         binding.personalizePager.offscreenPageLimit = 2
@@ -106,6 +113,7 @@ class PersonalizeSettingsActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         CairnTheme.removeListener(themeListener)
+        CairnTypography.removeListener(typographyListener)
         tabMediator?.detach()
         tabMediator = null
         previewController.release()

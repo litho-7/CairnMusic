@@ -9,6 +9,7 @@ import com.litho.cairn.core.CairnServiceLocator
 import com.litho.cairn.diagnostics.CairnCrashHandler
 import com.litho.cairn.diagnostics.CairnLogger
 import com.litho.cairn.theme.CairnTheme
+import com.litho.cairn.theme.CairnTypography
 import com.litho.cairn.ui.me.MeFragment
 
 /**
@@ -29,6 +30,7 @@ class CairnApplication : Application() {
             .getInt(MeFragment.KEY_THEME_MODE, AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM)
         AppCompatDelegate.setDefaultNightMode(mode)
         runCatching { CairnTheme.init(this) }
+        runCatching { CairnTypography.init(this) }
 
         if (!isCrashProcess) {
             CairnLogger.init(this)

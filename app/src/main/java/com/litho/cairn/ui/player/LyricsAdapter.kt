@@ -10,6 +10,7 @@ import androidx.core.graphics.ColorUtils
 import androidx.recyclerview.widget.RecyclerView
 import com.litho.cairn.R
 import com.litho.cairn.theme.CairnTheme
+import com.litho.cairn.theme.CairnTypography
 import com.litho.cairn.databinding.ItemLyricLineBinding
 import com.litho.cairn.lyrics.LyricLine
 import com.litho.cairn.player.LyricAlignment
@@ -79,6 +80,12 @@ class LyricsAdapter(
         }
     }
 
+    fun refreshTypography() {
+        if (lines.isNotEmpty()) {
+            notifyDataSetChanged()
+        }
+    }
+
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): LyricViewHolder {
         val binding = ItemLyricLineBinding.inflate(LayoutInflater.from(parent.context), parent, false)
         return LyricViewHolder(binding)
@@ -112,6 +119,8 @@ class LyricsAdapter(
         private var boundLine: LyricLine? = null
 
         init {
+            CairnTypography.markRole(binding.lyricSpeaker, CairnTypography.Role.SANS_MEDIUM)
+            CairnTypography.markRole(binding.lyricTranslation, CairnTypography.Role.SANS_REGULAR)
             binding.root.setOnClickListener {
                 boundLine?.let(onLineClick)
             }
@@ -148,6 +157,7 @@ class LyricsAdapter(
             val speaker = if (line.isInterlude) null else line.speaker?.takeIf { it.isNotBlank() }
             if (speaker != null) {
                 binding.lyricSpeaker.visibility = View.VISIBLE
+                binding.lyricSpeaker.typeface = CairnTypography.sansMedium(ctx)
                 binding.lyricSpeaker.gravity = textGravity
                 binding.lyricSpeaker.text = speaker
                 binding.lyricSpeaker.setTextColor(baseSecondary)
@@ -177,6 +187,7 @@ class LyricsAdapter(
             val translation = if (line.isInterlude) null else line.translation?.takeIf { it.isNotBlank() }
             if (showTranslation && translation != null) {
                 binding.lyricTranslation.visibility = View.VISIBLE
+                binding.lyricTranslation.typeface = CairnTypography.sansRegular(ctx)
                 binding.lyricTranslation.gravity = textGravity
                 binding.lyricTranslation.text = translation
                 binding.lyricTranslation.textSize = fontSize.translationSp

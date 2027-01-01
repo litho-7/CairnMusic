@@ -11,6 +11,7 @@ import androidx.annotation.StringRes
 import com.google.android.material.switchmaterial.SwitchMaterial
 import com.litho.cairn.R
 import com.litho.cairn.theme.CairnTheme
+import com.litho.cairn.theme.CairnTypography
 
 /** Row handle for updating settings rows without re-inflating the section list. */
 class SettingsRowHandle internal constructor(
@@ -55,6 +56,7 @@ object SettingsUi {
             .inflate(R.layout.item_settings_header, container, false) as TextView
         view.text = title
         view.setTextColor(CairnTheme.color(container.context, R.color.cairn_primary))
+        CairnTypography.applyToTextView(view)
         container.addView(view)
         return view
     }
@@ -96,6 +98,7 @@ object SettingsUi {
 
         val handle = SettingsRowHandle(root = root, summaryView = summaryView, swatchView = swatch)
         handle.setSummary(summary)
+        CairnTypography.applyToHierarchy(root)
         root.setOnClickListener { onClick(it) }
         container.addView(root)
         return handle
@@ -125,6 +128,7 @@ object SettingsUi {
 
         val handle = SettingsRowHandle(root = root, summaryView = summaryView, switchView = switchView)
         handle.setSummary(summary)
+        CairnTypography.applyToHierarchy(root)
         root.setOnClickListener {
             onToggleRequested(switchView, !switchView.isChecked, handle)
         }

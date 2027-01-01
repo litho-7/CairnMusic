@@ -11,6 +11,7 @@ import com.litho.cairn.artwork.ArtworkLoader
 import com.litho.cairn.data.model.Track
 import com.litho.cairn.databinding.ItemSearchTrackBinding
 import com.litho.cairn.theme.CairnTheme
+import com.litho.cairn.theme.CairnTypography
 import com.litho.cairn.ui.common.CairnMotion
 import com.litho.cairn.ui.common.SearchTrackDisplayTags
 import com.litho.cairn.ui.common.TrackTagBinder
@@ -116,6 +117,11 @@ class SearchTrackAdapter(
             val ctx = binding.root.context
             val isActive = track.id == activeTrackId
             val isResolving = track.id == resolvingTrackId
+            CairnTypography.markRole(
+                binding.searchTrackTitle,
+                if (isActive || isResolving) CairnTypography.Role.SANS_MEDIUM else CairnTypography.Role.SANS_REGULAR
+            )
+            CairnTypography.applyToHierarchy(binding.root)
 
             binding.searchTrackTitle.text = track.title
             binding.searchTrackTitle.setTextColor(

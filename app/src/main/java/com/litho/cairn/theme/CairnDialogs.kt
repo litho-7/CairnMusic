@@ -290,5 +290,13 @@ private class ThemedCallback(delegate: Window.Callback, private val window: Wind
             decor.setTag(R.id.cairn_theme_surface_overlay, true)
         }
         CairnTheme.attachWindow(window)
+        CairnTypography.attachWindow(window)
+        CairnTypography.applyToHierarchy(decor)
+        // Second pass covers AlertDialog ListView single-choice rows laid out on first frame.
+        decor.post {
+            if (decor.isAttachedToWindow) {
+                CairnTypography.applyToHierarchy(decor)
+            }
+        }
     }
 }

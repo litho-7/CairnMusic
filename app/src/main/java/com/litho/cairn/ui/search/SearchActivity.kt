@@ -33,6 +33,7 @@ import com.litho.cairn.data.model.Track
 import com.litho.cairn.databinding.ActivitySearchBinding
 import com.litho.cairn.databinding.SheetSearchFilterBinding
 import com.litho.cairn.theme.CairnTheme
+import com.litho.cairn.theme.CairnTypography
 import com.litho.cairn.theme.CairnBottomSheetDialog
 import com.litho.cairn.theme.cairnThemed
 import com.litho.cairn.ui.common.CairnFeedback
@@ -542,6 +543,7 @@ class SearchActivity : AppCompatActivity() {
             }
             binding.chipGroupHistory.addView(chip)
         }
+        CairnTypography.applyToHierarchy(binding.chipGroupHistory)
     }
 
     private fun loadHistory(): List<String> {
