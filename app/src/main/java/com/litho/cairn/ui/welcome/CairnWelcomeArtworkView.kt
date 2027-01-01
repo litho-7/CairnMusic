@@ -333,7 +333,7 @@ class CairnWelcomeArtworkView @JvmOverloads constructor(
 
     private fun drawRegistrationDatum(canvas: Canvas, t: Float) {
         if (t <= 0.01f) return
-        val datumAlpha = ((if (isDark) 0.72f else 0.80f) * t * 255f).toInt().coerceIn(0, 255)
+        val datumAlpha = (Color.alpha(dividerColor) * (if (isDark) 0.72f else 0.80f) * t).toInt().coerceIn(0, 255)
         datumPaint.color = ColorUtils.setAlphaComponent(dividerColor, datumAlpha)
 
         // Left horizontal datum aligned to the 16dp masthead keyline.

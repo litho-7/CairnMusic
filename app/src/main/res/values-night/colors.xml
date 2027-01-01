@@ -18,7 +18,8 @@
     <color name="cairn_surface_elevated">#1E2226</color>
     <color name="cairn_text_primary">#EEF1F4</color>
     <color name="cairn_text_secondary">#9AA3AC</color>
-    <color name="cairn_divider">#2C3238</color>
+    <!-- MD2 dark theme divider (12% white) stays consistently legible across 0dp–24dp elevation overlays -->
+    <color name="cairn_divider">#1FFFFFFF</color>
     <color name="cairn_badge_online_bg">#1D3634</color>
     <color name="cairn_badge_online_text">#80CBC4</color>
     <color name="cairn_favorite_active">#FF7043</color>

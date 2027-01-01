@@ -2,6 +2,7 @@ package com.litho.cairn.ui.common
 
 import android.content.Context
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Paint
 import android.util.AttributeSet
 import android.util.TypedValue
@@ -172,7 +173,7 @@ class CairnWheelPickerView @JvmOverloads constructor(
         colorTextSecondary = CairnTheme.color(context, R.color.cairn_text_secondary)
         colorPrimary = CairnTheme.color(context, R.color.cairn_primary)
         colorDivider = CairnTheme.color(context, R.color.cairn_divider)
-        dividerPaint.color = ColorUtils.setAlphaComponent(colorDivider, 0xA8)
+        dividerPaint.color = ColorUtils.setAlphaComponent(colorDivider, (Color.alpha(colorDivider) * 0xA8) / 255)
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {

@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.PorterDuff
+import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.DrawableWrapper
@@ -48,6 +49,8 @@ internal class ViewRetinter(
 
     private val fgMap = HashMap<Int, Int>()
     private val bgMap = HashMap<Int, Int>()
+    private val exactFgMap = HashMap<Int, Int>()
+    private val exactBgMap = HashMap<Int, Int>()
     private val fgCache = IdentityHashMap<ColorStateList, ColorStateList>()
     private val bgCache = IdentityHashMap<ColorStateList, ColorStateList>()
     private var cachedOverlayProvider: ElevationOverlayProvider? = null
@@ -58,17 +61,35 @@ internal class ViewRetinter(
 
     init {
         // First role wins on equal RGB, so the order resolves the few legitimate collisions
-        // (e.g. white "on" color vs. white surface).
-        for (role in FOREGROUND_ORDER) fgMap.putIfAbsent(from[role] and RGB, to[role] and RGB)
-        for (role in BACKGROUND_ORDER) bgMap.putIfAbsent(from[role] and RGB, to[role] and RGB)
+        // (e.g. white "on" color vs. white surface). Translucent roles (e.g. dark #1FFFFFFF divider)
+        // are keyed by full ARGB so they do not collide with opaque colors sharing the same RGB.
+        for (role in FOREGROUND_ORDER) {
+            val fromColor = from[role]
+            val toColor = to[role]
+            if ((fromColor ushr 24) < 0xFF) {
+                exactFgMap.putIfAbsent(fromColor, toColor)
+            } else {
+                fgMap.putIfAbsent(fromColor and RGB, toColor and RGB)
+            }
+        }
+        for (role in BACKGROUND_ORDER) {
+            val fromColor = from[role]
+            val toColor = to[role]
+            if ((fromColor ushr 24) < 0xFF) {
+                exactBgMap.putIfAbsent(fromColor, toColor)
+            } else {
+                bgMap.putIfAbsent(fromColor and RGB, toColor and RGB)
+            }
+        }
     }
 
-    private fun mapFg(color: Int): Int = lookup(fgMap, color)
+    private fun mapFg(color: Int): Int = lookup(fgMap, exactFgMap, color)
 
-    private fun mapBg(color: Int): Int = lookup(bgMap, color)
+    private fun mapBg(color: Int): Int = lookup(bgMap, exactBgMap, color)
 
-    private fun lookup(map: HashMap<Int, Int>, color: Int): Int {
-        val mapped = map[color and RGB] ?: return color
+    private fun lookup(rgbMap: HashMap<Int, Int>, exactMap: HashMap<Int, Int>, color: Int): Int {
+        exactMap[color]?.let { return it }
+        val mapped = rgbMap[color and RGB] ?: return color
         return (color and ALPHA) or mapped
     }
 
@@ -243,6 +264,11 @@ internal class ViewRetinter(
         }
     }
 
+    private fun scaleAlpha(color: Int, alpha: Int): Int {
+        val scaled = ((Color.alpha(color) * alpha) / 255).coerceIn(0, 255)
+        return ColorUtils.setAlphaComponent(color, scaled)
+    }
+
     private fun textInputLayout(v: TextInputLayout) {
         val primary = to[Role.PRIMARY]
         val divider = to[Role.DIVIDER]
@@ -256,7 +282,7 @@ internal class ViewRetinter(
                     intArrayOf(-android.R.attr.state_enabled),
                     intArrayOf()
                 ),
-                intArrayOf(primary, primary, ColorUtils.setAlphaComponent(divider, 0x61), divider)
+                intArrayOf(primary, primary, scaleAlpha(divider, 0x61), divider)
             )
         )
         v.defaultHintTextColor = ColorStateList.valueOf(textSecondary)

@@ -2,6 +2,7 @@ package com.litho.cairn.ui.me
 
 import android.content.Context
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
 import android.util.AttributeSet
@@ -93,7 +94,8 @@ class ListeningAlmanacEmptyView @JvmOverloads constructor(
         canvas.drawCircle(cx, cy, midR, ringPaint)
 
         // Subtle horizontal registration ticks outside the outer ring.
-        datumPaint.color = ColorUtils.setAlphaComponent(dividerColor, if (isDark) 0xB0 else 0xCC)
+        val tickAlpha = ((Color.alpha(dividerColor) * (if (isDark) 0xB0 else 0xCC)) / 255)
+        datumPaint.color = ColorUtils.setAlphaComponent(dividerColor, tickAlpha)
         val tickSpan = 4f * density
         canvas.drawLine(cx - outerR - tickSpan, cy, cx - outerR + 1f * density, cy, datumPaint)
         canvas.drawLine(cx + outerR - 1f * density, cy, cx + outerR + tickSpan, cy, datumPaint)

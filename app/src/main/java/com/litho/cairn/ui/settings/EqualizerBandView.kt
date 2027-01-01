@@ -3,6 +3,7 @@ package com.litho.cairn.ui.settings
 import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
@@ -315,7 +316,8 @@ class EqualizerBandView @JvmOverloads constructor(
             ColorUtils.blendARGB(colorBackground, colorTextSecondary, 0.24f)
         }
 
-        gridPaint.color = ColorUtils.setAlphaComponent(colorDivider, if (enabled) 0x70 else 0x36)
+        val gridAlpha = (Color.alpha(colorDivider) * (if (enabled) 0x70 else 0x36)) / 255
+        gridPaint.color = ColorUtils.setAlphaComponent(colorDivider, gridAlpha)
         zeroLinePaint.color = ColorUtils.setAlphaComponent(colorTextSecondary, if (enabled) 0x52 else 0x24)
         trackPaint.color = inactiveTrackColor
         activeTrackPaint.color = activeColor

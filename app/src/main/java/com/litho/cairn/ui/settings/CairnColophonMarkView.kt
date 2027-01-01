@@ -346,7 +346,7 @@ class CairnColophonMarkView @JvmOverloads constructor(
     }
 
     private fun drawRegistrationTicks(canvas: Canvas) {
-        val tickAlpha = ((if (isDark) 0.68f else 0.76f) * 255f).toInt().coerceIn(0, 255)
+        val tickAlpha = (Color.alpha(dividerColor) * (if (isDark) 0.68f else 0.76f)).toInt().coerceIn(0, 255)
         tickPaint.color = ColorUtils.setAlphaComponent(dividerColor, tickAlpha)
         val halfTick = 2.5f * density
 

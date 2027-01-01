@@ -164,7 +164,8 @@ object PaletteGenerator {
         val divider = if (isNeutral) {
             base[Role.DIVIDER]
         } else {
-            tone(19.8, min(chroma * 0.14, 7.2), hue)
+            // Keep dark divider translucent so it stays legible on 0dp–24dp elevation overlays.
+            (tone(96.0, min(chroma * 0.14, 7.2), hue) and 0x00FFFFFF) or 0x1F000000
         }
 
         val surfaces = intArrayOf(background, surface, surfaceElevated)

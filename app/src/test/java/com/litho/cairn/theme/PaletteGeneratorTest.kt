@@ -48,7 +48,7 @@ class PaletteGeneratorTest {
             0xFF4F9A94.toInt(), // SECONDARY_VARIANT
             0xFF80CBC4.toInt(), // SECONDARY_TEXT
             0xFF1E2226.toInt(), // SURFACE_ELEVATED
-            0xFF2C3238.toInt(), // DIVIDER
+            0x1FFFFFFF.toInt(), // DIVIDER (MD2 12% white)
             0xFF1D3634.toInt(), // BADGE_ONLINE_BG
             0xFF80CBC4.toInt()  // BADGE_ONLINE_TEXT
         )
@@ -174,6 +174,15 @@ class PaletteGeneratorTest {
 
         if (night) {
             assertEquals("Dark surface must equal background ($label)", p[Role.BACKGROUND], p[Role.SURFACE])
+            val divAlpha = (p[Role.DIVIDER] ushr 24) and 0xFF
+            assertTrue("Dark divider should stay translucent ($label, alpha=$divAlpha)", divAlpha in 1..0x40)
+            // Verify divider remains visibly lighter even on 16dp bottom sheets (~15% white overlay).
+            val sheetBg = CairnColorMath.blend(p[Role.SURFACE], 0xFFFFFFFF.toInt(), 0.15f)
+            val divOnSheet = CairnColorMath.blend(sheetBg, p[Role.DIVIDER] or 0xFF000000.toInt(), divAlpha / 255f)
+            assertTrue(
+                "Dark divider must contrast cleanly on 16dp sheet ($label)",
+                CairnColorMath.contrast(divOnSheet, sheetBg) >= 1.3
+            )
         }
 
         for (bg in surfaces) {
