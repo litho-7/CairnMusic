@@ -2,6 +2,7 @@ package com.litho.cairn.ui.common
 
 import com.litho.cairn.theme.CairnAlertDialogBuilder
 import com.litho.cairn.theme.CairnBottomSheetDialog
+import com.litho.cairn.theme.CairnTypography
 import com.litho.cairn.theme.cairnThemed
 
 import android.content.Context
@@ -290,6 +291,8 @@ object TrackActionsHelper {
         val sheet = CairnBottomSheetDialog(context).cairnThemed()
         val binding = SheetLinkLocalTrackBinding.inflate(LayoutInflater.from(context))
         sheet.setContentView(binding.root)
+        CairnTypography.markRole(binding.textLinkSheetTitle, CairnTypography.Role.SERIF_DISPLAY)
+        CairnTypography.applyToHierarchy(binding.root)
 
         val platformName = MusicPlatform.displayName(
             MusicPlatform.normalizeCode(onlineTrack.platformCode, onlineTrack.extraJson)
@@ -542,6 +545,8 @@ object TrackActionsHelper {
         val dialog = CairnBottomSheetDialog(context).cairnThemed()
         val binding = SheetTrackListBinding.inflate(LayoutInflater.from(context))
         dialog.setContentView(binding.root)
+        CairnTypography.markRole(binding.sheetTitle, CairnTypography.Role.SERIF_DISPLAY)
+        CairnTypography.applyToHierarchy(binding.root)
 
         var currentTracks = tracks
         binding.sheetTitle.text = "$title (${tracks.size})"

@@ -12,6 +12,7 @@ import com.litho.cairn.player.SleepTimerMode
 import com.litho.cairn.player.SleepTimerState
 import com.litho.cairn.theme.CairnBottomSheetDialog
 import com.litho.cairn.theme.CairnTheme
+import com.litho.cairn.theme.CairnTypography
 import com.litho.cairn.theme.cairnThemed
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -20,8 +21,8 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 
 /**
- * Shared MD2 bottom sheet for configuring the playback sleep timer with a vertical wheel picker,
- * animated preset chips, and end-of-current-track pause support.
+ * Shared MD2 bottom sheet for configuring the playback sleep timer with a non-wrapping
+ * countdown wheel picker, horizontally scrollable preset chips, and end-of-current-track pause support.
  */
 object SleepTimerDialog {
 
@@ -31,6 +32,8 @@ object SleepTimerDialog {
         val sheet = CairnBottomSheetDialog(context).cairnThemed()
         val binding = SheetSleepTimerBinding.inflate(LayoutInflater.from(context))
         sheet.setContentView(binding.root)
+        CairnTypography.markRole(binding.tvSleepTimerTitle, CairnTypography.Role.SERIF_DISPLAY)
+        CairnTypography.applyToHierarchy(binding.root)
 
         val sheetScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         sheet.setOnDismissListener { sheetScope.cancel() }
@@ -42,21 +45,17 @@ object SleepTimerDialog {
             binding.chipPreset60 to 60,
             binding.chipPreset90 to 90
         )
-        val allChips: List<Chip> = buildList(presetChipMinutes.size + 1) {
-            add(binding.chipEndOfTrack)
-            presetChipMinutes.forEach { add(it.first) }
-        }
-        val chipHighlightState = HashMap<Chip, Boolean>(allChips.size)
+        val chipHighlightState = HashMap<Chip, Boolean>(presetChipMinutes.size)
 
         CairnThemeControls.applyContainedButtonStyle(binding.btnTimerConfirm, context)
 
         binding.wheelHours.setRange(0, SleepTimerState.MAX_HOURS)
-        binding.wheelHours.wrapAround = true
-        binding.wheelHours.formatter = { "%02d".format(it) }
+        binding.wheelHours.wrapAround = false
+        binding.wheelHours.formatter = { "%d".format(it) }
 
         binding.wheelMinutes.setRange(0, SleepTimerState.MAX_MINUTES_PER_HOUR)
-        binding.wheelMinutes.wrapAround = true
-        binding.wheelMinutes.formatter = { "%02d".format(it) }
+        binding.wheelMinutes.wrapAround = false
+        binding.wheelMinutes.formatter = { "%d".format(it) }
 
         val initialState = controller.sleepTimerState.value
         val startEndOfTrack = initialState.mode == SleepTimerMode.END_OF_TRACK
@@ -65,12 +64,6 @@ object SleepTimerDialog {
             SleepTimerMode.COUNTDOWN -> initialState.finishCurrentTrack
             SleepTimerMode.OFF -> controller.sleepTimerLastFinishCurrentTrack
         }
-        var savedCountdownFinishTrack = when (initialState.mode) {
-            SleepTimerMode.COUNTDOWN -> initialState.finishCurrentTrack
-            else -> controller.sleepTimerLastFinishCurrentTrack
-        }
-        var selectedViaEndOfTrackPreset = startEndOfTrack
-        var syncingSwitch = false
 
         val initialMinutes = when {
             startEndOfTrack -> 0
@@ -91,25 +84,10 @@ object SleepTimerDialog {
             return currentTotalMinutes() == 0 && finishCurrentTrack
         }
 
-        fun setSwitchCheckedSilently(checked: Boolean) {
-            finishCurrentTrack = checked
-            if (binding.switchFinishCurrentTrack.isChecked == checked) return
-            syncingSwitch = true
-            try {
-                binding.switchFinishCurrentTrack.isChecked = checked
-            } finally {
-                syncingSwitch = false
-            }
-        }
-
         fun syncPresetChips(animate: Boolean) {
             val total = currentTotalMinutes()
-            val endOfTrackSelected = total == 0 && finishCurrentTrack
-            val activeChip: Chip? = when {
-                endOfTrackSelected -> binding.chipEndOfTrack
-                else -> presetChipMinutes.firstOrNull { it.second == total }?.first
-            }
-            for (chip in allChips) {
+            val activeChip: Chip? = presetChipMinutes.firstOrNull { it.second == total }?.first
+            for ((chip, _) in presetChipMinutes) {
                 val shouldHighlight = chip === activeChip
                 val prev = chipHighlightState[chip]
                 if (animate && prev == shouldHighlight) continue
@@ -162,30 +140,14 @@ object SleepTimerDialog {
         }
 
         val onWheelValueChanged: (Int) -> Unit = {
-            if (currentTotalMinutes() > 0) {
-                selectedViaEndOfTrackPreset = false
-            }
             syncPresetChips(animate = true)
             updateConfirmButton()
         }
         binding.wheelHours.onValueChangedListener = onWheelValueChanged
         binding.wheelMinutes.onValueChangedListener = onWheelValueChanged
 
-        binding.chipEndOfTrack.setOnClickListener {
-            selectedViaEndOfTrackPreset = true
-            binding.wheelHours.setValue(0, animate = true, notify = false)
-            binding.wheelMinutes.setValue(0, animate = true, notify = false)
-            setSwitchCheckedSilently(true)
-            syncPresetChips(animate = true)
-            updateConfirmButton()
-        }
-
         for ((chip, minutes) in presetChipMinutes) {
             chip.setOnClickListener {
-                if (selectedViaEndOfTrackPreset) {
-                    selectedViaEndOfTrackPreset = false
-                    setSwitchCheckedSilently(savedCountdownFinishTrack)
-                }
                 val (h, m) = SleepTimerState.splitHoursMinutes(minutes)
                 binding.wheelHours.setValue(h, animate = true, notify = false)
                 binding.wheelMinutes.setValue(m, animate = true, notify = false)
@@ -195,13 +157,7 @@ object SleepTimerDialog {
         }
 
         binding.switchFinishCurrentTrack.setOnCheckedChangeListener { _, isChecked ->
-            if (syncingSwitch) return@setOnCheckedChangeListener
             finishCurrentTrack = isChecked
-            selectedViaEndOfTrackPreset = false
-            if (currentTotalMinutes() > 0 || !isChecked) {
-                savedCountdownFinishTrack = isChecked
-            }
-            syncPresetChips(animate = true)
             updateConfirmButton()
         }
 
@@ -212,10 +168,6 @@ object SleepTimerDialog {
         binding.btnTurnOffTimer.setOnClickListener {
             controller.cancelSleepTimer()
             CairnFeedback.show(context, "已关闭定时")
-            sheet.dismiss()
-        }
-
-        binding.btnTimerCancel.setOnClickListener {
             sheet.dismiss()
         }
 

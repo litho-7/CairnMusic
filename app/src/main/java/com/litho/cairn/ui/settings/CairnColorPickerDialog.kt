@@ -81,7 +81,7 @@ object CairnColorPickerDialog {
             setTag(R.id.cairn_theme_skip, true)
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                cornerRadius = dp(8).toFloat()
+                cornerRadius = dp(4).toFloat()
                 setStroke(dp(1), CairnTheme.color(context, R.color.cairn_divider))
             }
             clipToOutline = true

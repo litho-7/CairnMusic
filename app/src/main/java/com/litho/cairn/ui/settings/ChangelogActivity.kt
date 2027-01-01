@@ -78,7 +78,7 @@ class ChangelogActivity : AppCompatActivity() {
         val textPrimary = CairnTheme.color(this, R.color.cairn_text_primary)
         val textSecondary = CairnTheme.color(this, R.color.cairn_text_secondary)
         val dividerColor = CairnTheme.color(this, R.color.cairn_divider)
-        val badgeCornerRadius = dpToPx(4f)
+        val badgeCornerRadius = dpToPx(999f)
 
         entries.forEach { entry ->
             val cardBinding = ItemChangelogEntryBinding.inflate(inflater, container, false)

@@ -3,8 +3,6 @@ package com.litho.cairn.ui.common
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
-import android.graphics.RectF
-import android.graphics.Typeface
 import android.util.AttributeSet
 import android.util.TypedValue
 import android.view.HapticFeedbackConstants
@@ -19,6 +17,7 @@ import com.litho.cairn.R
 import com.litho.cairn.theme.CairnPalette
 import com.litho.cairn.theme.CairnTheme
 import com.litho.cairn.theme.CairnThemeAware
+import com.litho.cairn.theme.CairnTypography
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -46,7 +45,7 @@ class CairnWheelPickerView @JvmOverloads constructor(
     private val itemHeightPx = (40f * density).roundToInt().coerceAtLeast(1)
     private val visibleItemCount = 5
     private val halfVisibleCount = visibleItemCount / 2
-    private val bandCornerPx = 4f * density
+    private val dividerInsetPx = 8f * density
 
     private val centerTextSizePx = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 22f, resources.displayMetrics)
     private val edgeTextSizePx = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 15f, resources.displayMetrics)
@@ -56,14 +55,10 @@ class CairnWheelPickerView @JvmOverloads constructor(
         textAlign = Paint.Align.CENTER
         fontFeatureSettings = "tnum"
     }
-    private val highlightFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL
-    }
     private val dividerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = (1f * density).coerceAtLeast(1f)
     }
-    private val bandRect = RectF()
 
     private var colorTextPrimary = 0
     private var colorTextSecondary = 0
@@ -177,8 +172,7 @@ class CairnWheelPickerView @JvmOverloads constructor(
         colorTextSecondary = CairnTheme.color(context, R.color.cairn_text_secondary)
         colorPrimary = CairnTheme.color(context, R.color.cairn_primary)
         colorDivider = CairnTheme.color(context, R.color.cairn_divider)
-        highlightFillPaint.color = ColorUtils.setAlphaComponent(colorPrimary, 0x16)
-        dividerPaint.color = colorDivider
+        dividerPaint.color = ColorUtils.setAlphaComponent(colorDivider, 0xA8)
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
@@ -202,15 +196,17 @@ class CairnWheelPickerView @JvmOverloads constructor(
         val bandTop = centerY - halfBand
         val bandBottom = centerY + halfBand
 
-        bandRect.set(contentLeft, bandTop, contentRight, bandBottom)
-        canvas.drawRoundRect(bandRect, bandCornerPx, bandCornerPx, highlightFillPaint)
-        canvas.drawLine(contentLeft, bandTop, contentRight, bandTop, dividerPaint)
-        canvas.drawLine(contentLeft, bandBottom, contentRight, bandBottom, dividerPaint)
+        val lineLeft = (contentLeft + dividerInsetPx).coerceAtMost(centerX)
+        val lineRight = (contentRight - dividerInsetPx).coerceAtLeast(centerX)
+        canvas.drawLine(lineLeft, bandTop, lineRight, bandTop, dividerPaint)
+        canvas.drawLine(lineLeft, bandBottom, lineRight, bandBottom, dividerPaint)
 
         val exactIndex = scrollOffsetPx / itemHeightPx.toFloat()
         val baseIndex = kotlin.math.floor(exactIndex.toDouble()).toInt()
         val maxSpanPx = (halfVisibleCount + 0.6f) * itemHeightPx
 
+        val regularTypeface = CairnTypography.sansRegular(context)
+        val focusTypeface = CairnTypography.sansBold(context)
         for (offset in -(halfVisibleCount + 1)..(halfVisibleCount + 1)) {
             val rawIndex = baseIndex + offset
             val itemIndex = if (wrapAround) {
@@ -231,8 +227,9 @@ class CairnWheelPickerView @JvmOverloads constructor(
             val focus = cos(angle).coerceIn(0f, 1f)
 
             textPaint.textSize = edgeTextSizePx + (centerTextSizePx - edgeTextSizePx) * focus
-            textPaint.typeface = if (absNorm < 0.22f) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
-            val blendedColor = ColorUtils.blendARGB(colorTextSecondary, colorTextPrimary, focus)
+            textPaint.typeface = if (absNorm < 0.22f) focusTypeface else regularTypeface
+            val targetFocusColor = if (absNorm < 0.22f) colorPrimary else colorTextPrimary
+            val blendedColor = ColorUtils.blendARGB(colorTextSecondary, targetFocusColor, focus)
             val alpha = (minRowAlpha + (255 - minRowAlpha) * focus * focus).roundToInt().coerceIn(minRowAlpha, 255)
             textPaint.color = ColorUtils.setAlphaComponent(blendedColor, alpha)
 
@@ -325,8 +322,7 @@ class CairnWheelPickerView @JvmOverloads constructor(
         scrollOffsetPx = if (wrapAround) {
             normalizeOffset(curr, count * itemHeightPx.toFloat())
         } else {
-            val maxScroll = (count - 1) * itemHeightPx.toFloat()
-            curr.coerceIn(0f, maxScroll)
+            curr
         }
         val target = programmaticTargetValue
         if (target != null) {
@@ -489,7 +485,17 @@ class CairnWheelPickerView @JvmOverloads constructor(
         velocityTracker = null
     }
 
+    private val typographyListener = CairnTypography.Listener {
+        invalidate()
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        CairnTypography.addListener(typographyListener)
+    }
+
     override fun onDetachedFromWindow() {
+        CairnTypography.removeListener(typographyListener)
         super.onDetachedFromWindow()
         scroller.forceFinished(true)
         recycleVelocityTracker()

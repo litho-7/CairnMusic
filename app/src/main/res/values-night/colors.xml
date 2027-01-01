@@ -22,4 +22,6 @@
     <color name="cairn_badge_online_bg">#1D3634</color>
     <color name="cairn_badge_online_text">#80CBC4</color>
     <color name="cairn_favorite_active">#FF7043</color>
+    <color name="cairn_switch_thumb_off">#B8BDC2</color>
+    <color name="cairn_switch_track_off">#6C7278</color>
 </resources>

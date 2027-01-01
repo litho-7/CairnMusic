@@ -18,6 +18,7 @@
         <item name="actionOverflowMenuStyle">@style/Widget.Cairn.PopupMenu.Overflow</item>
         <item name="popupMenuStyle">@style/Widget.Cairn.PopupMenu.Overflow</item>
         <item name="toolbarNavigationButtonStyle">@style/Widget.Cairn.Toolbar.NavigationButton</item>
+        <item name="switchStyle">@style/Widget.Cairn.Switch</item>
         <item name="android:windowActivityTransitions">true</item>
         <item name="android:windowAnimationStyle">@style/Cairn.WindowAnimation</item>
         <item name="bottomSheetDialogTheme">@style/ThemeOverlay.Cairn.BottomSheetDialog</item>
@@ -85,5 +86,11 @@
         <item name="android:overlapAnchor">false</item>
         <item name="android:dropDownVerticalOffset">0dp</item>
         <item name="android:dropDownHorizontalOffset">0dp</item>
+    </style>
+
+    <style name="Widget.Cairn.Switch" parent="Widget.MaterialComponents.CompoundButton.Switch">
+        <item name="useMaterialThemeColors">false</item>
+        <item name="thumbTint">@color/cairn_switch_thumb_tint</item>
+        <item name="trackTint">@color/cairn_switch_track_tint</item>
     </style>
 </resources>

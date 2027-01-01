@@ -452,9 +452,15 @@ internal class ViewRetinter(
         val surface = to[Role.SURFACE]
         val accent = to[Role.SECONDARY]
         val onSurface = to[Role.TEXT_PRIMARY]
-        val thumbOff = overlayProvider(v.context).let {
-            if (it.isThemeElevationOverlayEnabled) it.compositeOverlay(surface, 1f * density) else surface
+        val isDark = ColorUtils.calculateLuminance(surface) < 0.5
+        val thumbOff = if (isDark) {
+            MaterialColors.layer(surface, onSurface, 0.74f)
+        } else {
+            overlayProvider(v.context).let {
+                if (it.isThemeElevationOverlayEnabled) it.compositeOverlay(surface, 1f * density) else surface
+            }
         }
+        val trackOff = MaterialColors.layer(surface, onSurface, if (isDark) 0.42f else 0.34f)
 
         v.thumbTintList = ColorStateList(
             SWITCH_STATES,
@@ -462,16 +468,16 @@ internal class ViewRetinter(
                 accent,
                 thumbOff,
                 MaterialColors.layer(surface, accent, MaterialColors.ALPHA_DISABLED),
-                MaterialColors.layer(thumbOff, onSurface, MaterialColors.ALPHA_LOW)
+                MaterialColors.layer(surface, onSurface, if (isDark) 0.36f else MaterialColors.ALPHA_LOW)
             )
         )
         v.trackTintList = ColorStateList(
             SWITCH_STATES,
             intArrayOf(
                 MaterialColors.layer(surface, accent, MaterialColors.ALPHA_MEDIUM),
-                MaterialColors.layer(surface, onSurface, 0.32f),
+                trackOff,
                 MaterialColors.layer(surface, accent, MaterialColors.ALPHA_LOW),
-                MaterialColors.layer(surface, onSurface, MaterialColors.ALPHA_LOW)
+                MaterialColors.layer(surface, onSurface, if (isDark) 0.22f else MaterialColors.ALPHA_LOW)
             )
         )
     }
