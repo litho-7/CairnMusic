@@ -1,6 +1,7 @@
 package com.litho.cairn.data.settings
 
 import com.litho.cairn.data.local.LocalOnlineLink
+import com.litho.cairn.data.model.AppUsageStats
 import com.litho.cairn.data.model.Track
 import com.litho.cairn.data.model.TrackSourceType
 import com.litho.cairn.flavor.PluginBackupEntry
@@ -26,6 +27,7 @@ class CairnConfigBackupManagerTest {
             themeSource = 2,
             customSeed = -13984369,
             coverThemeEnabled = true,
+            fontMode = 1,
             dynamicBackground = true,
             waveformDisplayMode = "BOTH",
             showTranslation = false,
@@ -55,6 +57,7 @@ class CairnConfigBackupManagerTest {
         assertEquals(original.themeSource, decoded.themeSource)
         assertEquals(original.customSeed, decoded.customSeed)
         assertEquals(original.coverThemeEnabled, decoded.coverThemeEnabled)
+        assertEquals(original.fontMode, decoded.fontMode)
         assertEquals(original.dynamicBackground, decoded.dynamicBackground)
         assertEquals(original.waveformDisplayMode, decoded.waveformDisplayMode)
         assertEquals(original.showTranslation, decoded.showTranslation)
@@ -329,5 +332,59 @@ class CairnConfigBackupManagerTest {
         assertTrue(playlistsDecoded.userData!!.playStats.isEmpty())
 
         assertEquals("2027-01-01 02:45", CairnConfigBackupManager.formatExportedAtDisplay("2027-01-01T02:45:10+0800"))
+    }
+
+    @Test
+    fun roundTripPreservesAudioEffectsAndAppUsageStats() {
+        val bands = listOf(4f, 3f, 1.5f, -1f, -1.5f, 0.5f, 2.5f, 3.5f, 4f, 3.5f)
+        val customPresetsJson = """[{"id":"user:desk","name":"书桌听感","bands":[2,1.5,0,0,1,2,1.5,1,0.5,0],"updatedAt":1700000000000}]"""
+        val bundle = ConfigBackupBundle(
+            snapshot = CairnConfigSnapshot(
+                edition = "full",
+                audioVolumePercent = 120,
+                audioLoudnessEnabled = true,
+                audioLoudnessTargetLufs = -14.0f,
+                audioEqEnabled = true,
+                audioEqPresetId = "user:desk",
+                audioEqBands = bands,
+                audioEqCustomPresetsJson = customPresetsJson
+            ),
+            userData = UserDataBackup(
+                playStats = listOf(
+                    PlayStatsBackupEntry(
+                        trackId = "local:1",
+                        completeCount = 5,
+                        skipCount = 1,
+                        lastPlayedAt = 1_700_000_000_000L,
+                        playCount = 7,
+                        totalListenMs = 950_000L
+                    )
+                ),
+                appUsage = AppUsageStats(
+                    appOpenCount = 14,
+                    totalListenMs = 4_200_000L,
+                    firstOpenAtMs = 1_690_000_000_000L,
+                    lastOpenAtMs = 1_700_000_000_000L
+                )
+            )
+        )
+
+        val decoded = CairnConfigBackupManager.decodeBackupBytes(
+            CairnConfigBackupManager.encodeZipBundle(bundle)
+        ).getOrThrow()
+
+        assertEquals(120, decoded.snapshot.audioVolumePercent)
+        assertEquals(true, decoded.snapshot.audioLoudnessEnabled)
+        assertEquals(-14.0f, decoded.snapshot.audioLoudnessTargetLufs!!, 0.01f)
+        assertEquals(true, decoded.snapshot.audioEqEnabled)
+        assertEquals("user:desk", decoded.snapshot.audioEqPresetId)
+        assertEquals(bands, decoded.snapshot.audioEqBands)
+        assertEquals(customPresetsJson, decoded.snapshot.audioEqCustomPresetsJson)
+
+        val restoredUser = decoded.userData!!
+        assertEquals(7, restoredUser.playStats.first().playCount)
+        assertEquals(950_000L, restoredUser.playStats.first().totalListenMs)
+        assertEquals(14, restoredUser.appUsage!!.appOpenCount)
+        assertEquals(4_200_000L, restoredUser.appUsage!!.totalListenMs)
     }
 }

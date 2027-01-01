@@ -75,6 +75,14 @@
             android:exported="false" />
 
         <activity
+            android:name=".ui.me.ListeningStatsActivity"
+            android:exported="false" />
+
+        <activity
+            android:name=".ui.settings.AudioEffectsActivity"
+            android:exported="false" />
+
+        <activity
             android:name=".ui.crash.CrashReportActivity"
             android:exported="false"
             android:excludeFromRecents="true"

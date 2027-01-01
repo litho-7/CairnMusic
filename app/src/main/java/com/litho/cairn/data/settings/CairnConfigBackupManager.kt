@@ -6,12 +6,16 @@ import com.litho.cairn.BuildConfig
 import com.litho.cairn.core.CairnServiceLocator
 import com.litho.cairn.data.local.ScanPreferences
 import com.litho.cairn.flavor.PluginBackupEntry
+import com.litho.cairn.player.AudioEffectsConfig
+import com.litho.cairn.player.EqPreset
+import com.litho.cairn.player.LoudnessTarget
 import com.litho.cairn.player.LyricAlignment
 import com.litho.cairn.player.LyricFontSize
 import com.litho.cairn.player.PlayMode
 import com.litho.cairn.player.ShufflePreference
 import com.litho.cairn.player.WaveformDisplayMode
 import com.litho.cairn.theme.CairnTheme
+import com.litho.cairn.theme.CairnTypography
 import com.litho.cairn.ui.me.MeFragment
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
@@ -30,6 +34,7 @@ data class CairnConfigSnapshot(
     val themeSource: Int? = null,
     val customSeed: Int? = null,
     val coverThemeEnabled: Boolean? = null,
+    val fontMode: Int? = null,
     val dynamicBackground: Boolean? = null,
     val waveformDisplayMode: String? = null,
     val showTranslation: Boolean? = null,
@@ -43,6 +48,13 @@ data class CairnConfigSnapshot(
     val shuffleFamiliarity: Float? = null,
     val shuffleSimilarity: Float? = null,
     val statusBarLyricEnabled: Boolean? = null,
+    val audioVolumePercent: Int? = null,
+    val audioLoudnessEnabled: Boolean? = null,
+    val audioLoudnessTargetLufs: Float? = null,
+    val audioEqEnabled: Boolean? = null,
+    val audioEqPresetId: String? = null,
+    val audioEqBands: List<Float>? = null,
+    val audioEqCustomPresetsJson: String? = null,
     val scanMinDurationSec: Int? = null,
     val scanExcludedFolders: List<String>? = null,
     val scanExcludedKeywords: List<String>? = null,
@@ -115,6 +127,7 @@ object CairnConfigBackupManager {
         val prefs = context.getSharedPreferences(MeFragment.PREFS_NAME, Context.MODE_PRIVATE)
         val nightMode = prefs.getInt(MeFragment.KEY_THEME_MODE, AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM)
         val playerPrefs = locator.playerPreferences
+        val audioCfg = locator.audioEffectsPreferences.config.value
         val scanCfg = locator.scanPreferences.config.value
         val onlineEngine = locator.flavorCapabilities.onlineSourceEngine
         val isOnlineEnabled = locator.flavorCapabilities.isOnlineEnabled
@@ -126,6 +139,7 @@ object CairnConfigBackupManager {
             themeSource = CairnTheme.source.code,
             customSeed = CairnTheme.customSeed,
             coverThemeEnabled = CairnTheme.coverEnabled,
+            fontMode = CairnTypography.mode.code,
             dynamicBackground = playerPrefs.dynamicBackground.value,
             waveformDisplayMode = playerPrefs.waveformDisplayMode.value.name,
             showTranslation = playerPrefs.showTranslation.value,
@@ -139,6 +153,13 @@ object CairnConfigBackupManager {
             shuffleFamiliarity = playerPrefs.shufflePreference.value.familiarity,
             shuffleSimilarity = playerPrefs.shufflePreference.value.similarity,
             statusBarLyricEnabled = locator.statusBarLyricController.isEnabled,
+            audioVolumePercent = audioCfg.musicVolumePercent,
+            audioLoudnessEnabled = audioCfg.loudnessEnabled,
+            audioLoudnessTargetLufs = audioCfg.loudnessTargetLufs,
+            audioEqEnabled = audioCfg.equalizerEnabled,
+            audioEqPresetId = audioCfg.eqPresetId,
+            audioEqBands = audioCfg.normalizedBands,
+            audioEqCustomPresetsJson = locator.audioEffectsPreferences.exportCustomPresetsJson(),
             scanMinDurationSec = scanCfg.minDurationSec,
             scanExcludedFolders = scanCfg.excludedFolders.sortedWith { a, b -> a.compareTo(b, ignoreCase = true) },
             scanExcludedKeywords = scanCfg.excludedKeywords.sortedWith { a, b -> a.compareTo(b, ignoreCase = true) },
@@ -187,7 +208,8 @@ object CairnConfigBackupManager {
         val hasAppearance = s.nightMode != null ||
             s.themeSource != null ||
             s.customSeed != null ||
-            s.coverThemeEnabled != null
+            s.coverThemeEnabled != null ||
+            s.fontMode != null
         previews.add(
             BackupSectionPreview(
                 section = BackupSection.APPEARANCE,
@@ -210,12 +232,16 @@ object CairnConfigBackupManager {
             s.playMode != null ||
             s.shuffleFamiliarity != null ||
             s.shuffleSimilarity != null ||
-            s.statusBarLyricEnabled != null
+            s.statusBarLyricEnabled != null ||
+            s.audioVolumePercent != null ||
+            s.audioLoudnessEnabled != null ||
+            s.audioEqEnabled != null ||
+            !s.audioEqCustomPresetsJson.isNullOrBlank()
         previews.add(
             BackupSectionPreview(
                 section = BackupSection.PLAYBACK_AND_LYRICS,
-                title = "播放页与歌词",
-                summary = if (hasPlayback) "播放模式、背景与歌词" else "无",
+                title = "播放页、歌词与音效",
+                summary = if (hasPlayback) "播放模式、背景、歌词与音效" else "无",
                 hasData = hasPlayback,
                 availableInCurrentEdition = true
             )
@@ -262,12 +288,22 @@ object CairnConfigBackupManager {
         )
 
         val statCount = userData?.playStats?.size ?: 0
+        val appOpens = userData?.appUsage?.appOpenCount ?: 0
+        val hasPlayStats = statCount > 0 || userData?.hasAppUsage == true
+        val statsSummary = if (hasPlayStats) {
+            buildList {
+                if (appOpens > 0) add("打开 $appOpens 次")
+                if (statCount > 0) add("$statCount 首记录")
+            }.joinToString(" · ").ifEmpty { "已记录" }
+        } else {
+            "暂无"
+        }
         previews.add(
             BackupSectionPreview(
                 section = BackupSection.PLAY_STATS,
                 title = "听歌统计",
-                summary = if (statCount > 0) "$statCount 首记录" else "暂无",
-                hasData = statCount > 0,
+                summary = statsSummary,
+                hasData = hasPlayStats,
                 availableInCurrentEdition = true
             )
         )
@@ -358,6 +394,7 @@ object CairnConfigBackupManager {
             themeSource = if (keepAppearance) src.themeSource else null,
             customSeed = if (keepAppearance) src.customSeed else null,
             coverThemeEnabled = if (keepAppearance) src.coverThemeEnabled else null,
+            fontMode = if (keepAppearance) src.fontMode else null,
             dynamicBackground = if (keepPlayback) src.dynamicBackground else null,
             waveformDisplayMode = if (keepPlayback) src.waveformDisplayMode else null,
             showTranslation = if (keepPlayback) src.showTranslation else null,
@@ -371,6 +408,13 @@ object CairnConfigBackupManager {
             shuffleFamiliarity = if (keepPlayback) src.shuffleFamiliarity else null,
             shuffleSimilarity = if (keepPlayback) src.shuffleSimilarity else null,
             statusBarLyricEnabled = if (keepPlayback) src.statusBarLyricEnabled else null,
+            audioVolumePercent = if (keepPlayback) src.audioVolumePercent else null,
+            audioLoudnessEnabled = if (keepPlayback) src.audioLoudnessEnabled else null,
+            audioLoudnessTargetLufs = if (keepPlayback) src.audioLoudnessTargetLufs else null,
+            audioEqEnabled = if (keepPlayback) src.audioEqEnabled else null,
+            audioEqPresetId = if (keepPlayback) src.audioEqPresetId else null,
+            audioEqBands = if (keepPlayback) src.audioEqBands else null,
+            audioEqCustomPresetsJson = if (keepPlayback) src.audioEqCustomPresetsJson else null,
             scanMinDurationSec = if (keepScan) src.scanMinDurationSec else null,
             scanExcludedFolders = if (keepScan) src.scanExcludedFolders else null,
             scanExcludedKeywords = if (keepScan) src.scanExcludedKeywords else null,
@@ -385,6 +429,7 @@ object CairnConfigBackupManager {
             val playlists = if (keepPlaylists) u.playlists else emptyList()
             val links = if (keepPlaylists) u.localOnlineLinks else emptyList()
             val stats = if (keepStats) u.playStats else emptyList()
+            val appUsage = if (keepStats) u.appUsage else null
             val referencedIds = if (keepPlaylists) {
                 playlists.flatMapTo(HashSet()) { p -> p.entries.map { it.trackId } }
             } else {
@@ -400,7 +445,8 @@ object CairnConfigBackupManager {
                 playStats = stats,
                 playlists = playlists,
                 tracks = tracks,
-                localOnlineLinks = links
+                localOnlineLinks = links,
+                appUsage = appUsage
             ).takeIf { !it.isEmpty }
         }
 
@@ -434,6 +480,10 @@ object CairnConfigBackupManager {
             else -> null
         }
         if (colorPart != null) parts.add(colorPart)
+        when (s.fontMode) {
+            CairnTypography.FontMode.EDITORIAL.code -> parts.add("思源混排")
+            CairnTypography.FontMode.SYSTEM.code -> parts.add("系统字体")
+        }
         return if (parts.isEmpty()) "明暗与配色" else parts.joinToString(" · ")
     }
 
@@ -672,6 +722,10 @@ object CairnConfigBackupManager {
             CairnTheme.setThemeColorMode(null, 0f, 0f, targetSource, targetCover)
             appearanceApplied = true
         }
+        snapshot.fontMode?.let { modeCode ->
+            CairnTypography.setMode(context, CairnTypography.FontMode.fromCode(modeCode))
+            appearanceApplied = true
+        }
         if (appearanceApplied) applied.add("外观与主题")
 
         // 2. Player & lyrics preferences
@@ -715,7 +769,38 @@ object CairnConfigBackupManager {
             locator.statusBarLyricController.setEnabled(it)
             playerApplied = true
         }
-        if (playerApplied) applied.add("播放页与歌词")
+        snapshot.audioEqCustomPresetsJson?.takeIf { it.isNotBlank() }?.let { raw ->
+            locator.audioEffectsPreferences.importCustomPresetsJson(raw)
+            playerApplied = true
+        }
+        if (snapshot.audioVolumePercent != null ||
+            snapshot.audioLoudnessEnabled != null ||
+            snapshot.audioLoudnessTargetLufs != null ||
+            snapshot.audioEqEnabled != null ||
+            snapshot.audioEqPresetId != null ||
+            snapshot.audioEqBands != null
+        ) {
+            val prevAudio = locator.audioEffectsPreferences.config.value
+            val restoredPreset = snapshot.audioEqPresetId?.let { id ->
+                if (EqPreset.isCustomPresetId(id)) id else EqPreset.fromId(id).id
+            } ?: prevAudio.eqPresetId
+            val restoredBands = snapshot.audioEqBands
+                ?.takeIf { it.size == AudioEffectsConfig.BAND_COUNT }
+                ?: prevAudio.normalizedBands
+            locator.audioEffectsPreferences.replaceConfig(
+                AudioEffectsConfig(
+                    musicVolumePercent = snapshot.audioVolumePercent ?: prevAudio.musicVolumePercent,
+                    loudnessEnabled = snapshot.audioLoudnessEnabled ?: prevAudio.loudnessEnabled,
+                    loudnessTargetLufs = snapshot.audioLoudnessTargetLufs
+                        ?.let(LoudnessTarget::fromLufs)?.lufs ?: prevAudio.loudnessTargetLufs,
+                    equalizerEnabled = snapshot.audioEqEnabled ?: prevAudio.equalizerEnabled,
+                    eqPresetId = restoredPreset,
+                    eqBandGainsDb = restoredBands
+                )
+            )
+            playerApplied = true
+        }
+        if (playerApplied) applied.add("播放页与音效")
 
         // 3. Library scan rules
         val scanPrefs = locator.scanPreferences
@@ -778,7 +863,8 @@ object CairnConfigBackupManager {
             s.nightMode?.let { "    \"nightMode\": $it" },
             s.themeSource?.let { "    \"themeSource\": $it" },
             s.customSeed?.let { "    \"customSeed\": $it" },
-            s.coverThemeEnabled?.let { "    \"coverThemeEnabled\": $it" }
+            s.coverThemeEnabled?.let { "    \"coverThemeEnabled\": $it" },
+            s.fontMode?.let { "    \"fontMode\": $it" }
         )
         if (appEntries.isNotEmpty()) {
             blocks.add("  \"appearance\": {\n${appEntries.joinToString(",\n")}\n  }")
@@ -797,7 +883,16 @@ object CairnConfigBackupManager {
             s.playMode?.let { "    \"playMode\": ${quote(it)}" },
             s.shuffleFamiliarity?.let { "    \"shuffleFamiliarity\": $it" },
             s.shuffleSimilarity?.let { "    \"shuffleSimilarity\": $it" },
-            s.statusBarLyricEnabled?.let { "    \"statusBarLyricEnabled\": $it" }
+            s.statusBarLyricEnabled?.let { "    \"statusBarLyricEnabled\": $it" },
+            s.audioVolumePercent?.let { "    \"audioVolumePercent\": $it" },
+            s.audioLoudnessEnabled?.let { "    \"audioLoudnessEnabled\": $it" },
+            s.audioLoudnessTargetLufs?.let { "    \"audioLoudnessTargetLufs\": $it" },
+            s.audioEqEnabled?.let { "    \"audioEqEnabled\": $it" },
+            s.audioEqPresetId?.let { "    \"audioEqPresetId\": ${quote(it)}" },
+            s.audioEqBands?.let { list ->
+                "    \"audioEqBands\": [${list.joinToString(", ") { it.toString() }}]"
+            },
+            s.audioEqCustomPresetsJson?.let { "    \"audioEqCustomPresetsJson\": ${quote(it)}" }
         )
         if (playerEntries.isNotEmpty()) {
             blocks.add("  \"player\": {\n${playerEntries.joinToString(",\n")}\n  }")
@@ -849,6 +944,7 @@ object CairnConfigBackupManager {
             themeSource = appearance?.intValue("themeSource"),
             customSeed = appearance?.intValue("customSeed"),
             coverThemeEnabled = appearance?.boolValue("coverThemeEnabled"),
+            fontMode = appearance?.intValue("fontMode"),
             dynamicBackground = player?.boolValue("dynamicBackground"),
             waveformDisplayMode = player?.get("waveformDisplayMode") as? String,
             showTranslation = player?.boolValue("showTranslation"),
@@ -862,6 +958,13 @@ object CairnConfigBackupManager {
             shuffleFamiliarity = player?.floatValue("shuffleFamiliarity"),
             shuffleSimilarity = player?.floatValue("shuffleSimilarity"),
             statusBarLyricEnabled = player?.boolValue("statusBarLyricEnabled"),
+            audioVolumePercent = player?.intValue("audioVolumePercent"),
+            audioLoudnessEnabled = player?.boolValue("audioLoudnessEnabled"),
+            audioLoudnessTargetLufs = player?.floatValue("audioLoudnessTargetLufs"),
+            audioEqEnabled = player?.boolValue("audioEqEnabled"),
+            audioEqPresetId = player?.get("audioEqPresetId") as? String,
+            audioEqBands = player?.floatList("audioEqBands"),
+            audioEqCustomPresetsJson = player?.get("audioEqCustomPresetsJson") as? String,
             scanMinDurationSec = scan?.intValue("minDurationSec"),
             scanExcludedFolders = scan?.stringList("excludedFolders"),
             scanExcludedKeywords = scan?.stringList("excludedKeywords"),
@@ -932,6 +1035,17 @@ object CairnConfigBackupManager {
     private fun Map<*, *>.stringList(key: String): List<String>? {
         val raw = this[key] as? List<*> ?: return null
         return raw.mapNotNull { it as? String }
+    }
+
+    private fun Map<*, *>.floatList(key: String): List<Float>? {
+        val raw = this[key] as? List<*> ?: return null
+        return raw.mapNotNull { elem ->
+            when (elem) {
+                is Number -> elem.toFloat()
+                is String -> elem.trim().toFloatOrNull()
+                else -> null
+            }
+        }
     }
 
     private fun quote(value: String): String = buildString(value.length + 2) {

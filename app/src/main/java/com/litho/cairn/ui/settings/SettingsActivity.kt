@@ -50,6 +50,7 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var locator: CairnServiceLocator
 
     private lateinit var personalizeHandle: SettingsRowHandle
+    private lateinit var audioEffectsHandle: SettingsRowHandle
     private var pluginsHandle: SettingsRowHandle? = null
     private lateinit var scanHandle: SettingsRowHandle
     private lateinit var scanRulesHandle: SettingsRowHandle
@@ -122,6 +123,16 @@ class SettingsActivity : AppCompatActivity() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 launch {
+                    locator.audioEffectsPreferences.config.collect {
+                        audioEffectsHandle.setSummary(locator.audioEffectsPreferences.formatSummary())
+                    }
+                }
+                launch {
+                    locator.audioEffectsPreferences.customPresets.collect {
+                        audioEffectsHandle.setSummary(locator.audioEffectsPreferences.formatSummary())
+                    }
+                }
+                launch {
                     locator.repository.localTracks.collect { tracks ->
                         scanHandle.setSummary("${tracks.size} 首本地歌曲")
                     }
@@ -160,6 +171,15 @@ class SettingsActivity : AppCompatActivity() {
             showChevron = true
         ) {
             CairnMotion.startSlidePage(this, PersonalizeSettingsActivity.createIntent(this))
+        }
+        audioEffectsHandle = SettingsUi.addRow(
+            container = container,
+            iconRes = R.drawable.ic_equalizer,
+            title = getString(R.string.audio_effects_settings_title),
+            summary = locator.audioEffectsPreferences.formatSummary(),
+            showChevron = true
+        ) {
+            CairnMotion.startSlidePage(this, AudioEffectsActivity.createIntent(this))
         }
 
         SettingsUi.addDivider(container)
@@ -275,6 +295,7 @@ class SettingsActivity : AppCompatActivity() {
 
     private fun refreshAllSummaries() {
         refreshPersonalizeSummary()
+        audioEffectsHandle.setSummary(locator.audioEffectsPreferences.formatSummary())
         if (locator.flavorCapabilities.isOnlineEnabled) {
             val plugins = locator.flavorCapabilities.onlineSourceEngine.plugins.value
             refreshPluginsSummary(plugins.count { it.enabled }, plugins.size)

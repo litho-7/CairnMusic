@@ -3,6 +3,7 @@ package com.litho.cairn.player
 import android.app.PendingIntent
 import android.content.Intent
 import android.net.Uri
+import android.os.SystemClock
 import androidx.annotation.OptIn
 import androidx.core.net.toUri
 import androidx.media3.common.AudioAttributes
@@ -64,9 +65,13 @@ class CairnPlaybackService : MediaSessionService() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     private var lyricTickerJob: Job? = null
+    private var replayGainJob: Job? = null
     private var bufferingWatchdogJob: Job? = null
     private var playbackHealthJob: Job? = null
     private var currentTrackId: String? = null
+    private var playingSinceElapsedMs: Long = 0L
+    private var playingTrackId: String? = null
+    private var recordedCompletionForCurrentPlay: Boolean = false
     private var currentLyrics: ParsedLyrics = ParsedLyrics()
     private var cachedTickerSourceLyrics: ParsedLyrics? = null
     private var cachedTickerDisplayLyrics: ParsedLyrics = ParsedLyrics()
@@ -196,13 +201,21 @@ class CairnPlaybackService : MediaSessionService() {
                 enableFloatOutput: Boolean,
                 enableAudioTrackPlaybackParams: Boolean
             ): AudioSink {
-                return DefaultAudioSink.Builder(context)
+                val baseSink = DefaultAudioSink.Builder(context)
                     .setEnableFloatOutput(enableFloatOutput)
                     .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
                     .setAudioProcessors(
                         arrayOf(TeeAudioProcessor(WaveformAudioSink(locator.waveformBus)))
                     )
                     .build()
+                return CairnDspAudioSink(baseSink, locator.audioDspEngine)
+            }
+        }
+
+        locator.audioDspEngine.updateConfig(locator.audioEffectsPreferences.config.value)
+        serviceScope.launch {
+            locator.audioEffectsPreferences.config.collect { cfg ->
+                locator.audioDspEngine.updateConfig(cfg)
             }
         }
 
@@ -247,6 +260,7 @@ class CairnPlaybackService : MediaSessionService() {
             override fun onMediaItemTransition(mediaItem: androidx.media3.common.MediaItem?, reason: Int) {
                 cancelBufferingWatchdog()
                 cancelPlaybackHealthCheck()
+                flushListeningDuration(locator, restartIfPlaying = false)
                 val previousId = currentTrackId
                 val newId = mediaItem?.mediaId
                 if (newId != null && newId != previousId) {
@@ -254,11 +268,12 @@ class CairnPlaybackService : MediaSessionService() {
                 }
                 val isNaturalTrackAdvance = reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO ||
                     reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT
-                if (previousId != null && isNaturalTrackAdvance) {
+                if (previousId != null && isNaturalTrackAdvance && !recordedCompletionForCurrentPlay) {
                     serviceScope.launch {
                         locator.repository.recordTrackComplete(previousId)
                     }
                 }
+                recordedCompletionForCurrentPlay = false
                 if (isNaturalTrackAdvance && locator.playbackController.isSleepTimerWaitingForTrackEnd()) {
                     player.pause()
                     player.pauseAtEndOfMediaItems = false
@@ -269,37 +284,59 @@ class CairnPlaybackService : MediaSessionService() {
                         locator.repository.recordTrackPlayed(newId)
                     }
                 }
+                if (player.isPlaying && !newId.isNullOrBlank()) {
+                    playingTrackId = newId
+                    playingSinceElapsedMs = SystemClock.elapsedRealtime()
+                }
                 loadLyricsForCurrentItem(player)
                 syncBufferingWatchdog(player)
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
-                if (playbackState == Player.STATE_ENDED &&
-                    locator.playbackController.isSleepTimerWaitingForTrackEnd()
-                ) {
-                    player.pauseAtEndOfMediaItems = false
-                    locator.playbackController.onSleepTimerTrackEndTriggered()
+                if (playbackState == Player.STATE_ENDED) {
+                    flushListeningDuration(locator, restartIfPlaying = false)
+                    val endedId = currentTrackId ?: player.currentMediaItem?.mediaId
+                    if (!endedId.isNullOrBlank() && !recordedCompletionForCurrentPlay) {
+                        recordedCompletionForCurrentPlay = true
+                        serviceScope.launch {
+                            locator.repository.recordTrackComplete(endedId)
+                        }
+                    }
+                    if (locator.playbackController.isSleepTimerWaitingForTrackEnd()) {
+                        player.pauseAtEndOfMediaItems = false
+                        locator.playbackController.onSleepTimerTrackEndTriggered()
+                    }
                 }
                 syncBufferingWatchdog(player)
             }
 
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
-                if (!playWhenReady &&
-                    reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM &&
-                    locator.playbackController.isSleepTimerWaitingForTrackEnd()
-                ) {
-                    player.pauseAtEndOfMediaItems = false
-                    locator.playbackController.onSleepTimerTrackEndTriggered()
+                if (!playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) {
+                    flushListeningDuration(locator, restartIfPlaying = false)
+                    val endedId = currentTrackId ?: player.currentMediaItem?.mediaId
+                    if (!endedId.isNullOrBlank() && !recordedCompletionForCurrentPlay) {
+                        recordedCompletionForCurrentPlay = true
+                        serviceScope.launch {
+                            locator.repository.recordTrackComplete(endedId)
+                        }
+                    }
+                    if (locator.playbackController.isSleepTimerWaitingForTrackEnd()) {
+                        player.pauseAtEndOfMediaItems = false
+                        locator.playbackController.onSleepTimerTrackEndTriggered()
+                    }
                 }
                 syncBufferingWatchdog(player)
             }
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 if (isPlaying) {
+                    playingTrackId = player.currentMediaItem?.mediaId ?: currentTrackId
+                    playingSinceElapsedMs = SystemClock.elapsedRealtime()
                     cancelBufferingWatchdog()
                     schedulePlaybackHealthCheck(player)
                     startStatusBarLyricTicker(player)
                 } else {
+                    flushListeningDuration(locator, restartIfPlaying = false)
                     cancelPlaybackHealthCheck()
                     stopStatusBarLyricTicker(clearNotification = true)
                     locator.waveformBus.clear()
@@ -400,17 +437,48 @@ class CairnPlaybackService : MediaSessionService() {
 
     override fun onDestroy() {
         CairnLogger.i(TAG, "CairnPlaybackService destroyed")
+        val locator = CairnServiceLocator.get(this@CairnPlaybackService)
+        flushListeningDurationOnShutdown(locator)
         cancelBufferingWatchdog()
         cancelPlaybackHealthCheck()
         stopStatusBarLyricTicker(clearNotification = true)
         serviceScope.cancel()
         mediaSession?.run {
-            CairnServiceLocator.get(this@CairnPlaybackService).playbackController.detachServicePlayer(player)
+            locator.playbackController.detachServicePlayer(player)
             player.release()
             release()
         }
         mediaSession = null
         super.onDestroy()
+    }
+
+    private fun flushListeningDuration(locator: CairnServiceLocator, restartIfPlaying: Boolean) {
+        val startedAt = playingSinceElapsedMs
+        val trackId = playingTrackId ?: currentTrackId
+        if (startedAt <= 0L) return
+        val now = SystemClock.elapsedRealtime()
+        val deltaMs = (now - startedAt).coerceAtLeast(0L)
+        playingSinceElapsedMs = if (restartIfPlaying) now else 0L
+        if (!restartIfPlaying) playingTrackId = null
+        if (deltaMs >= 1_500L && !trackId.isNullOrBlank()) {
+            serviceScope.launch {
+                locator.repository.recordListeningDuration(trackId, deltaMs)
+            }
+        }
+    }
+
+    private fun flushListeningDurationOnShutdown(locator: CairnServiceLocator) {
+        val startedAt = playingSinceElapsedMs
+        val trackId = playingTrackId ?: currentTrackId
+        playingSinceElapsedMs = 0L
+        playingTrackId = null
+        if (startedAt <= 0L || trackId.isNullOrBlank()) return
+        val deltaMs = (SystemClock.elapsedRealtime() - startedAt).coerceAtLeast(0L)
+        if (deltaMs >= 1_500L) {
+            CoroutineScope(Dispatchers.IO).launch {
+                locator.repository.recordListeningDuration(trackId, deltaMs)
+            }
+        }
     }
 
     private fun loadLyricsForCurrentItem(player: Player) {
@@ -433,6 +501,30 @@ class CairnPlaybackService : MediaSessionService() {
         lastPublishedLine = null
 
         val locator = CairnServiceLocator.get(this)
+        locator.audioDspEngine.onTrackChanged(track.id)
+        val nextIdx = player.nextMediaItemIndex
+        val nextLocalTrack = if (nextIdx != C.INDEX_UNSET && nextIdx in 0 until player.mediaItemCount) {
+            CairnMediaItemMapper.fromMediaItem(player.getMediaItemAt(nextIdx)).takeIf { it.isLocal }
+        } else {
+            null
+        }
+        replayGainJob?.cancel()
+        replayGainJob = serviceScope.launch(Dispatchers.IO) {
+            val tagInfo = if (track.isLocal) {
+                ReplayGainParser.parseForTrack(applicationContext, track)
+            } else {
+                null
+            }
+            val resolved = tagInfo ?: locator.repository.getCachedTrackLoudness(track.id)?.let { (lufs, peak) ->
+                ReplayGainInfo.fromMeasuredLoudness(lufs, peak)
+            }
+            if (currentTrackId == track.id) {
+                locator.audioDspEngine.setTrackReplayGain(track.id, resolved)
+            }
+            if (nextLocalTrack != null) {
+                ReplayGainParser.parseForTrack(applicationContext, nextLocalTrack)
+            }
+        }
         serviceScope.launch {
             val loaded = locator.lyricsLoader.load(track)
             if (currentTrackId == track.id) {

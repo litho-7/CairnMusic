@@ -12,9 +12,15 @@ import com.litho.cairn.flavor.FlavorCapabilitiesProvider
 import com.litho.cairn.lyrics.LocalLyricStorage
 import com.litho.cairn.lyrics.LyricsLoader
 import com.litho.cairn.lyrics.StatusBarLyricController
+import com.litho.cairn.player.AudioEffectsPreferences
 import com.litho.cairn.player.AudioWaveformBus
+import com.litho.cairn.player.CairnAudioDspEngine
 import com.litho.cairn.player.PlaybackController
 import com.litho.cairn.player.PlayerPreferences
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 /**
  * Zero-reflection, strictly lazy dependency container.
@@ -54,6 +60,24 @@ class CairnServiceLocator private constructor(private val appContext: Context) {
 
     val playerPreferences: PlayerPreferences by lazy {
         PlayerPreferences(appContext)
+    }
+
+    private val backgroundIoScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    val audioEffectsPreferences: AudioEffectsPreferences by lazy {
+        AudioEffectsPreferences(appContext)
+    }
+
+    val audioDspEngine: CairnAudioDspEngine by lazy {
+        CairnAudioDspEngine(audioEffectsPreferences.config.value) { measured ->
+            backgroundIoScope.launch {
+                repository.saveCachedTrackLoudness(
+                    trackId = measured.trackId,
+                    integratedLufs = measured.integratedLufs,
+                    observedPeak = measured.observedPeak
+                )
+            }
+        }
     }
 
     val waveformBus: AudioWaveformBus by lazy {
