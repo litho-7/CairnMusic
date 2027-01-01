@@ -723,11 +723,25 @@ class TrackInfoActivity : AppCompatActivity() {
                 )
                 CairnFeedback.show(this, "开始升级至${TrackInfoDialog.qualityDisplayName(targetQuality)}…")
                 lifecycleScope.launch {
-                    val res = locator.flavorCapabilities.onlineSourceEngine.downloadTrack(onlineProxy, targetQuality)
-                    res.onSuccess {
+                    val res = locator.flavorCapabilities.onlineSourceEngine.downloadTrack(
+                        track = onlineProxy,
+                        quality = targetQuality,
+                        replaceTrack = localTrack
+                    )
+                    res.onSuccess { result ->
                         locator.repository.scanLocalLibrary()
+                        val updatedLocal = locator.repository.localTracks.value.firstOrNull { local ->
+                            (result.contentUri != null && local.contentUri == result.contentUri) ||
+                                (result.filePath.startsWith("/") && local.filePath == result.filePath)
+                        } ?: locator.repository.findMatchedLocalTrack(onlineProxy)
+                        if (updatedLocal != null) {
+                            locator.playbackController.replaceTrackInQueue(localTrack.id, updatedLocal)
+                        }
                         if (!isDestroyed && !isFinishing) {
-                            CairnFeedback.show(this@TrackInfoActivity, "已升级至${TrackInfoDialog.qualityDisplayName(targetQuality)}并保存至 Music/Cairn")
+                            CairnFeedback.show(
+                                this@TrackInfoActivity,
+                                "已覆盖升级至${TrackInfoDialog.qualityDisplayName(targetQuality)}"
+                            )
                         }
                     }.onFailure { err ->
                         if (!isDestroyed && !isFinishing) {

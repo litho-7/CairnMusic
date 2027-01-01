@@ -627,7 +627,8 @@ class FullOnlineSourceEngine(
 
     override suspend fun downloadTrack(
         track: Track,
-        quality: String
+        quality: String,
+        replaceTrack: Track?
     ): Result<DownloadTrackResult> = withContext(Dispatchers.IO) {
         runCatching {
             val effectiveQuality = quality.takeIf { it in VALID_QUALITIES } ?: getPreferredQuality()
@@ -676,8 +677,20 @@ class FullOnlineSourceEngine(
                         coverArtBytes = coverArt?.first,
                         coverMimeType = coverArt?.second
                     )
-                    val safeFileName = sanitizeFileName("${track.title} - ${track.artist}") + ".$ext"
-                    val downloadResult = saveToPublicMusicFolder(taggedFile, safeFileName, mime, resolvedQuality, track)
+                    val baseFileName = replaceTrack?.filePath
+                        ?.let { File(it).nameWithoutExtension }
+                        ?.takeIf { it.isNotBlank() }
+                        ?.let(::sanitizeFileName)
+                        ?: sanitizeFileName("${track.title} - ${track.artist}")
+                    val safeFileName = "$baseFileName.$ext"
+                    val downloadResult = saveToPublicMusicFolder(
+                        sourceFile = taggedFile,
+                        displayName = safeFileName,
+                        mimeType = mime,
+                        quality = resolvedQuality,
+                        track = track,
+                        replaceTrack = replaceTrack
+                    )
                     saveSidecarLyricsForDownload(track, downloadResult, safeFileName)
                     downloadResult
                 } finally {
@@ -933,12 +946,56 @@ class FullOnlineSourceEngine(
         displayName: String,
         mimeType: String,
         quality: String,
-        track: Track
+        track: Track,
+        replaceTrack: Track? = null
     ): DownloadTrackResult {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val resolver = appContext.contentResolver
             val relPath = "${Environment.DIRECTORY_MUSIC}/Cairn/"
+            val oldUri = replaceTrack?.contentUri
+                ?.takeIf { it.startsWith("content://") }
+                ?.let { android.net.Uri.parse(it) }
+            val oldPath = replaceTrack?.filePath
+            val oldDisplayName = oldUri?.let { queryMediaDisplayName(resolver, it) }
+                ?: oldPath?.let { File(it).name }
+
+            // When upgrading an existing track with the same filename (e.g. mp3 128k -> mp3 320k),
+            // overwrite it in place so no duplicate file is left behind.
+            if (replaceTrack != null && oldUri != null && oldDisplayName.equals(displayName, ignoreCase = true)) {
+                val overwritten = runCatching {
+                    resolver.openOutputStream(oldUri, "wt")?.use { out ->
+                        sourceFile.inputStream().use { input -> input.copyTo(out) }
+                    } ?: throw IOException("Unable to open output stream for overwrite")
+                    val meta = ContentValues().apply {
+                        put(MediaStore.Audio.Media.MIME_TYPE, mimeType)
+                        if (track.title.isNotBlank()) put(MediaStore.Audio.Media.TITLE, track.title)
+                        if (track.artist.isNotBlank()) put(MediaStore.Audio.Media.ARTIST, track.artist)
+                        if (track.album.isNotBlank()) put(MediaStore.Audio.Media.ALBUM, track.album)
+                    }
+                    resolver.update(oldUri, meta, null, null)
+                    val resolvedPath = queryMediaPath(resolver, oldUri) ?: oldPath ?: displayName
+                    if (resolvedPath.startsWith("/")) {
+                        MediaScannerConnection.scanFile(
+                            appContext,
+                            arrayOf(resolvedPath),
+                            arrayOf(mimeType),
+                            null
+                        )
+                    }
+                    DownloadTrackResult(
+                        filePath = resolvedPath,
+                        contentUri = oldUri.toString(),
+                        quality = quality,
+                        alreadyExists = false
+                    )
+                }.onFailure {
+                    CairnLogger.w(TAG, "In-place overwrite failed for $oldUri; falling back to replace", it)
+                }.getOrNull()
+                if (overwritten != null) return overwritten
+            }
+
             // Check if same displayName already exists in Music/Cairn
+            var existingMatch: Pair<android.net.Uri, String>? = null
             resolver.query(
                 MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
                 arrayOf(MediaStore.Audio.Media._ID, MediaStore.Audio.Media.DATA),
@@ -952,14 +1009,51 @@ class FullOnlineSourceEngine(
                     val uri = android.content.ContentUris.withAppendedId(
                         MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
                         existingId
-                    ).toString()
+                    )
+                    existingMatch = uri to existingPath
+                }
+            }
+
+            if (existingMatch != null) {
+                val (existingUri, existingPath) = existingMatch!!
+                if (replaceTrack == null) {
                     return DownloadTrackResult(
                         filePath = existingPath,
-                        contentUri = uri,
+                        contentUri = existingUri.toString(),
                         quality = quality,
                         alreadyExists = true
                     )
                 }
+                val overwritten = runCatching {
+                    resolver.openOutputStream(existingUri, "wt")?.use { out ->
+                        sourceFile.inputStream().use { input -> input.copyTo(out) }
+                    } ?: throw IOException("Unable to open existing target for overwrite")
+                    val meta = ContentValues().apply {
+                        put(MediaStore.Audio.Media.MIME_TYPE, mimeType)
+                        if (track.title.isNotBlank()) put(MediaStore.Audio.Media.TITLE, track.title)
+                        if (track.artist.isNotBlank()) put(MediaStore.Audio.Media.ARTIST, track.artist)
+                        if (track.album.isNotBlank()) put(MediaStore.Audio.Media.ALBUM, track.album)
+                    }
+                    resolver.update(existingUri, meta, null, null)
+                    if (existingPath.startsWith("/")) {
+                        MediaScannerConnection.scanFile(
+                            appContext,
+                            arrayOf(existingPath),
+                            arrayOf(mimeType),
+                            null
+                        )
+                    }
+                    deleteReplacedMedia(resolver, oldUri, oldPath, existingUri, existingPath)
+                    DownloadTrackResult(
+                        filePath = existingPath,
+                        contentUri = existingUri.toString(),
+                        quality = quality,
+                        alreadyExists = false
+                    )
+                }.onFailure {
+                    CairnLogger.w(TAG, "Overwrite existing target failed for $existingUri", it)
+                }.getOrNull()
+                if (overwritten != null) return overwritten
             }
 
             val cv = ContentValues().apply {
@@ -980,13 +1074,7 @@ class FullOnlineSourceEngine(
                 } ?: throw IOException("无法写入目标音频文件")
                 val done = ContentValues().apply { put(MediaStore.Audio.Media.IS_PENDING, 0) }
                 resolver.update(uri, done, null, null)
-                val resolvedPath = resolver.query(
-                    uri,
-                    arrayOf(MediaStore.Audio.Media.DATA),
-                    null,
-                    null,
-                    null
-                )?.use { c -> if (c.moveToFirst()) c.getString(0) else null } ?: displayName
+                val resolvedPath = queryMediaPath(resolver, uri) ?: displayName
                 if (resolvedPath.startsWith("/")) {
                     MediaScannerConnection.scanFile(
                         appContext,
@@ -994,6 +1082,9 @@ class FullOnlineSourceEngine(
                         arrayOf(mimeType),
                         null
                     )
+                }
+                if (replaceTrack != null) {
+                    deleteReplacedMedia(resolver, oldUri, oldPath, uri, resolvedPath)
                 }
                 return DownloadTrackResult(
                     filePath = resolvedPath,
@@ -1015,8 +1106,14 @@ class FullOnlineSourceEngine(
             } else {
                 File(appContext.getExternalFilesDir(Environment.DIRECTORY_MUSIC), "Cairn").apply { mkdirs() }
             }
-            val destFile = File(finalDir, displayName)
-            if (destFile.exists() && destFile.length() > 1024L) {
+            val oldFile = replaceTrack?.filePath?.takeIf { it.isNotBlank() }?.let(::File)
+            val targetParent = if (oldFile != null && oldFile.parentFile?.canWrite() == true) {
+                oldFile.parentFile!!
+            } else {
+                finalDir
+            }
+            val destFile = File(targetParent, displayName)
+            if (replaceTrack == null && destFile.exists() && destFile.length() > 1024L) {
                 return DownloadTrackResult(
                     filePath = destFile.absolutePath,
                     contentUri = null,
@@ -1024,13 +1121,30 @@ class FullOnlineSourceEngine(
                     alreadyExists = true
                 )
             }
-            sourceFile.inputStream().use { input ->
-                destFile.outputStream().use { out -> input.copyTo(out) }
+            val stagedFile = File(targetParent, ".${displayName}.cairn_tmp")
+            try {
+                sourceFile.inputStream().use { input ->
+                    stagedFile.outputStream().use { out -> input.copyTo(out) }
+                }
+                if (!stagedFile.renameTo(destFile)) {
+                    stagedFile.copyTo(destFile, overwrite = true)
+                    stagedFile.delete()
+                }
+            } finally {
+                if (stagedFile.exists()) stagedFile.delete()
+            }
+            val scanPaths = mutableListOf(destFile.absolutePath)
+            val scanMimes = mutableListOf<String?>(mimeType)
+            if (oldFile != null && oldFile.exists() && oldFile.absolutePath != destFile.absolutePath) {
+                if (oldFile.delete()) {
+                    scanPaths.add(oldFile.absolutePath)
+                    scanMimes.add(null)
+                }
             }
             MediaScannerConnection.scanFile(
                 appContext,
-                arrayOf(destFile.absolutePath),
-                arrayOf(mimeType),
+                scanPaths.toTypedArray(),
+                scanMimes.toTypedArray(),
                 null
             )
             return DownloadTrackResult(
@@ -1039,6 +1153,44 @@ class FullOnlineSourceEngine(
                 quality = quality,
                 alreadyExists = false
             )
+        }
+    }
+
+    private fun queryMediaDisplayName(
+        resolver: android.content.ContentResolver,
+        uri: android.net.Uri
+    ): String? = runCatching {
+        resolver.query(uri, arrayOf(MediaStore.Audio.Media.DISPLAY_NAME), null, null, null)
+            ?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+    }.getOrNull()
+
+    private fun queryMediaPath(
+        resolver: android.content.ContentResolver,
+        uri: android.net.Uri
+    ): String? = runCatching {
+        resolver.query(uri, arrayOf(MediaStore.Audio.Media.DATA), null, null, null)
+            ?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+    }.getOrNull()
+
+    private fun deleteReplacedMedia(
+        resolver: android.content.ContentResolver,
+        oldUri: android.net.Uri?,
+        oldPath: String?,
+        newUri: android.net.Uri,
+        newPath: String
+    ) {
+        if (oldUri != null && oldUri != newUri) {
+            runCatching { resolver.delete(oldUri, null, null) }
+                .onFailure { CairnLogger.w(TAG, "Failed to delete replaced MediaStore entry $oldUri", it) }
+        }
+        if (!oldPath.isNullOrBlank() && oldPath != newPath) {
+            val oldFile = File(oldPath)
+            if (oldFile.exists()) {
+                val deleted = runCatching { oldFile.delete() }.getOrDefault(false)
+                if (deleted) {
+                    MediaScannerConnection.scanFile(appContext, arrayOf(oldPath), arrayOf(null), null)
+                }
+            }
         }
     }
 

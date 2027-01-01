@@ -89,7 +89,8 @@ interface OnlineSourceEngine {
 
     suspend fun downloadTrack(
         track: Track,
-        quality: String = getPreferredQuality()
+        quality: String = getPreferredQuality(),
+        replaceTrack: Track? = null
     ): Result<DownloadTrackResult> = Result.failure(UnsupportedOperationException("当前版本不支持在线下载"))
 
     suspend fun probeStreamTechnicalInfo(

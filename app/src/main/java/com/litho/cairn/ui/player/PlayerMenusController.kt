@@ -140,25 +140,39 @@ internal class PlayerMenusController(
         CairnAlertDialogBuilder(context)
             .setTitle(title)
             .setItems(labels) { _, which ->
-                startTrackDownload(onlineTrack, candidateQualities[which], isUpgrade = true)
+                startTrackDownload(onlineTrack, candidateQualities[which], replaceTrack = matchedLocal)
             }
             .setNegativeButton(R.string.action_cancel, null)
             .show()
     }
 
-    private fun startTrackDownload(track: Track, quality: String, isUpgrade: Boolean = false) {
+    private fun startTrackDownload(track: Track, quality: String, replaceTrack: Track? = null) {
+        val isUpgrade = replaceTrack != null
         isDownloadingTrack = true
         val prefix = if (isUpgrade) "开始升级音质" else "开始下载"
         CairnFeedback.show(context, "$prefix「${track.title}」（${TrackInfoDialog.qualityDisplayName(quality)}）")
         scope.launch {
             try {
-                val res = locator.flavorCapabilities.onlineSourceEngine.downloadTrack(track, quality)
+                val res = locator.flavorCapabilities.onlineSourceEngine.downloadTrack(
+                    track = track,
+                    quality = quality,
+                    replaceTrack = replaceTrack
+                )
                 res.onSuccess { result ->
                     locator.repository.scanLocalLibrary()
+                    if (replaceTrack != null) {
+                        val updatedLocal = locator.repository.localTracks.value.firstOrNull { local ->
+                            (result.contentUri != null && local.contentUri == result.contentUri) ||
+                                (result.filePath.startsWith("/") && local.filePath == result.filePath)
+                        } ?: locator.repository.findMatchedLocalTrack(track)
+                        if (updatedLocal != null) {
+                            locator.playbackController.replaceTrackInQueue(replaceTrack.id, updatedLocal)
+                        }
+                    }
                     onUpdateTimerOrDownloadButton(track, locator.playbackController.sleepTimerState.value)
                     val message = when {
                         result.alreadyExists -> "该音质文件已存在于 Music/Cairn"
-                        isUpgrade -> "已升级至${TrackInfoDialog.qualityDisplayName(quality)}并保存至 Music/Cairn"
+                        isUpgrade -> "已覆盖升级至${TrackInfoDialog.qualityDisplayName(quality)}"
                         else -> "已保存至 Music/Cairn 并写入封面与在线配对备注"
                     }
                     CairnFeedback.show(context, message)
