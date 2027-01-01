@@ -1,19 +1,20 @@
 package com.litho.cairn.ui.me
 
-import com.litho.cairn.theme.CairnAlertDialogBuilder
-
 import android.content.Context
 import android.content.Intent
+import android.content.res.ColorStateList
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import androidx.appcompat.widget.TooltipCompat
+import androidx.core.graphics.ColorUtils
+import androidx.core.view.ViewCompat
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.recyclerview.widget.GridLayoutManager
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.litho.cairn.R
 import com.litho.cairn.core.CairnServiceLocator
 import com.litho.cairn.data.model.ListeningStatsFormatter
@@ -21,6 +22,9 @@ import com.litho.cairn.data.model.Playlist
 import com.litho.cairn.data.model.PluginPlaylist
 import com.litho.cairn.databinding.FragmentMeBinding
 import com.litho.cairn.flavor.PluginExecutionException
+import com.litho.cairn.theme.CairnAlertDialogBuilder
+import com.litho.cairn.theme.CairnTheme
+import com.litho.cairn.theme.CairnTypography
 import com.litho.cairn.ui.common.CairnFeedback
 import com.litho.cairn.ui.common.CairnMotion
 import com.litho.cairn.ui.common.CairnThemeControls
@@ -32,9 +36,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 /**
- * Me tab: vertical playlists list (favorites pinned at top, custom playlists below)
- * with persisted scroll position, plus a Settings entry anchored at the bottom when
- * content fits the screen or following after playlists when scrollable.
+ * Me tab: editorial listening-stats ledger, vertical playlists list (favorites pinned at top,
+ * custom playlists below) with persisted scroll position, plus a Settings entry anchored at
+ * the viewport bottom when content fits or following after playlists when scrollable.
  */
 class MeFragment : Fragment() {
 
@@ -43,6 +47,7 @@ class MeFragment : Fragment() {
 
     private var currentPlaylists: List<Playlist> = emptyList()
     private var hasRestoredScroll = false
+    private val themeListener = CairnTheme.Listener { applyThemeColors() }
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -56,6 +61,24 @@ class MeFragment : Fragment() {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         val locator = CairnServiceLocator.get(requireContext())
+
+        with(binding) {
+            listOf(
+                textMeMastheadTitle,
+                tvMeStatOpens,
+                tvMeStatCompleted,
+                tvMeStatDuration,
+                textPlaylistsHeader
+            ).forEach {
+                CairnTypography.markRole(it, CairnTypography.Role.SERIF_DISPLAY)
+            }
+            ViewCompat.setAccessibilityHeading(textMeMastheadTitle, true)
+            ViewCompat.setAccessibilityHeading(textPlaylistsHeader, true)
+            CairnTypography.markRole(btnImportOnlinePlaylist, CairnTypography.Role.SANS_MEDIUM)
+            CairnTypography.applyToHierarchy(root)
+        }
+        CairnTheme.addListener(themeListener)
+        applyThemeColors()
 
         val adapter = GroupAdapter(
             artworkLoader = locator.artworkLoader,
@@ -83,6 +106,7 @@ class MeFragment : Fragment() {
         )
         binding.recyclerPlaylists.adapter = adapter
 
+        TooltipCompat.setTooltipText(binding.btnCreatePlaylist, getString(R.string.action_create_playlist))
         binding.btnCreatePlaylist.setOnClickListener {
             TrackActionsHelper.showCreatePlaylistDialog(requireContext(), viewLifecycleOwner.lifecycleScope)
         }
@@ -97,6 +121,7 @@ class MeFragment : Fragment() {
 
         if (locator.flavorCapabilities.isOnlineEnabled) {
             binding.btnImportOnlinePlaylist.visibility = View.VISIBLE
+            TooltipCompat.setTooltipText(binding.btnImportOnlinePlaylist, "导入平台歌单")
             binding.btnImportOnlinePlaylist.setOnClickListener {
                 showImportOnlinePlaylistDialog(locator)
             }
@@ -109,16 +134,26 @@ class MeFragment : Fragment() {
                 }
                 launch {
                     locator.repository.statsOverview.collect { overview ->
+                        val compactDuration = ListeningStatsFormatter.formatCompactDuration(overview.totalListenMs)
                         binding.tvMeStatOpens.text = overview.appOpenCount.toString()
                         binding.tvMeStatCompleted.text = overview.totalCompleteCount.toString()
-                        binding.tvMeStatDuration.text =
-                            ListeningStatsFormatter.formatCompactDuration(overview.totalListenMs)
+                        binding.tvMeStatDuration.text = compactDuration
+                        binding.cardListeningStats.contentDescription =
+                            "${getString(R.string.stats_title)}，" +
+                                "${getString(R.string.stats_short_opens)} ${overview.appOpenCount}，" +
+                                "${getString(R.string.stats_short_completed)} ${overview.totalCompleteCount}，" +
+                                "${getString(R.string.stats_short_duration)} $compactDuration"
                     }
                 }
                 launch {
                     locator.repository.playlists.collect { playlists ->
                         currentPlaylists = playlists
-                        binding.textPlaylistsHeader.text = "${getString(R.string.me_playlists)} (${playlists.size})"
+                        binding.textPlaylistsHeader.setText(R.string.me_playlists)
+                        binding.textPlaylistsHeader.contentDescription =
+                            "${getString(R.string.me_playlists)}，${playlists.size}"
+                        binding.textPlaylistsCount.text = playlists.size.toString()
+                        binding.textPlaylistsCount.visibility =
+                            if (playlists.isNotEmpty()) View.VISIBLE else View.GONE
                         val rows = playlists.map { pl ->
                             GroupRow(
                                 id = pl.id.toString(),
@@ -139,6 +174,47 @@ class MeFragment : Fragment() {
                 }
             }
         }
+    }
+
+    private fun applyThemeColors() {
+        val b = _binding ?: return
+        val ctx = b.root.context
+        val primary = CairnTheme.color(ctx, R.color.cairn_primary)
+        val primaryCsl = CairnTheme.colorStateList(ctx, R.color.cairn_primary)
+        val accentCsl = CairnTheme.colorStateList(ctx, R.color.cairn_secondary_text)
+        val textPrimary = CairnTheme.color(ctx, R.color.cairn_text_primary)
+        val textSecondary = CairnTheme.color(ctx, R.color.cairn_text_secondary)
+        val textSecondaryCsl = CairnTheme.colorStateList(ctx, R.color.cairn_text_secondary)
+        val divider = CairnTheme.color(ctx, R.color.cairn_divider)
+        val ripple = ColorStateList.valueOf(ColorUtils.setAlphaComponent(primary, 0x24))
+
+        b.textMeMastheadTitle.setTextColor(textPrimary)
+        b.tvMeStatOpens.setTextColor(primary)
+        b.tvMeStatCompleted.setTextColor(primary)
+        b.tvMeStatDuration.setTextColor(textPrimary)
+        b.tvMeStatOpensLabel.setTextColor(textSecondary)
+        b.tvMeStatCompletedLabel.setTextColor(textSecondary)
+        b.tvMeStatDurationLabel.setTextColor(textSecondary)
+        b.dividerStat1.setBackgroundColor(divider)
+        b.dividerStat2.setBackgroundColor(divider)
+        b.dividerStatsBottom.setBackgroundColor(divider)
+        b.ivStatsChevron.imageTintList = textSecondaryCsl
+        b.statsRuleThick.setBackgroundColor(primary)
+        b.statsRuleThin.setBackgroundColor(primary)
+
+        b.textPlaylistsHeader.setTextColor(textPrimary)
+        b.textPlaylistsCount.setTextColor(textSecondary)
+        b.btnImportOnlinePlaylist.setTextColor(accentCsl)
+        b.btnImportOnlinePlaylist.iconTint = accentCsl
+        b.btnImportOnlinePlaylist.rippleColor = ripple
+        b.btnCreatePlaylist.imageTintList = accentCsl
+
+        b.emptyText.setTextColor(textSecondary)
+        b.dividerSettings.setBackgroundColor(divider)
+        b.ivSettingsIcon.imageTintList = primaryCsl
+        b.tvSettingsTitle.setTextColor(textPrimary)
+        b.tvSettingsSummary.setTextColor(textSecondary)
+        b.ivSettingsChevron.imageTintList = textSecondaryCsl
     }
 
     private fun openOnlinePlaylist(playlist: PluginPlaylist, locator: CairnServiceLocator) {
@@ -283,6 +359,7 @@ class MeFragment : Fragment() {
     }
 
     override fun onDestroyView() {
+        CairnTheme.removeListener(themeListener)
         super.onDestroyView()
         _binding = null
     }

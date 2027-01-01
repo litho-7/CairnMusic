@@ -38,190 +38,396 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical"
-            android:paddingBottom="24dp">
+            android:paddingBottom="32dp">
 
-            <!-- Flat MD2 Overview Metric Block -->
+            <!-- Editorial Almanac Masthead -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:orientation="vertical"
-                android:paddingHorizontal="16dp"
-                android:paddingVertical="16dp">
+                android:baselineAligned="true"
+                android:orientation="horizontal"
+                android:paddingStart="16dp"
+                android:paddingTop="20dp"
+                android:paddingEnd="16dp">
+
+                <TextView
+                    android:id="@+id/tvDurationKicker"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:ellipsize="end"
+                    android:letterSpacing="0.08"
+                    android:maxLines="1"
+                    android:text="@string/stats_metric_duration"
+                    android:textAppearance="?attr/textAppearanceCaption"
+                    android:textColor="@color/cairn_secondary_text" />
+
+                <TextView
+                    android:id="@+id/tvChronicleSince"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="12dp"
+                    android:ellipsize="end"
+                    android:fontFeatureSettings="tnum"
+                    android:letterSpacing="0.04"
+                    android:maxLines="1"
+                    android:textAppearance="?attr/textAppearanceCaption"
+                    android:textColor="@color/cairn_text_secondary"
+                    android:visibility="gone" />
+            </LinearLayout>
+
+            <com.litho.cairn.ui.common.CairnBlockRevealTextView
+                android:id="@+id/tvStatDuration"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:fontFeatureSettings="tnum"
+                android:letterSpacing="-0.02"
+                android:maxLines="1"
+                android:paddingStart="16dp"
+                android:paddingTop="4dp"
+                android:paddingEnd="16dp"
+                android:paddingBottom="12dp"
+                android:text="0 分钟"
+                android:textAppearance="?attr/textAppearanceHeadline4"
+                android:textColor="@color/cairn_text_primary"
+                app:autoSizeMaxTextSize="34sp"
+                app:autoSizeMinTextSize="20sp"
+                app:autoSizeStepGranularity="2sp"
+                app:autoSizeTextType="uniform" />
+
+            <!-- Cairn Signature Double-Rule -->
+            <View
+                android:id="@+id/ruleMastheadThick"
+                android:layout_width="match_parent"
+                android:layout_height="2dp"
+                android:layout_marginStart="16dp"
+                android:layout_marginEnd="16dp"
+                android:background="@color/cairn_primary" />
+
+            <View
+                android:id="@+id/ruleMastheadThin"
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:layout_marginStart="16dp"
+                android:layout_marginTop="4dp"
+                android:layout_marginEnd="16dp"
+                android:background="@color/cairn_primary" />
+
+            <!-- Three-Column Hairline Metrics Ledger -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:baselineAligned="false"
+                android:orientation="horizontal"
+                android:paddingStart="16dp"
+                android:paddingTop="16dp"
+                android:paddingEnd="16dp"
+                android:paddingBottom="20dp">
 
                 <LinearLayout
-                    android:layout_width="match_parent"
+                    android:id="@+id/colStatCompleted"
+                    android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:orientation="horizontal">
+                    android:layout_weight="1"
+                    android:orientation="vertical"
+                    android:paddingEnd="12dp">
 
-                    <LinearLayout
-                        android:layout_width="0dp"
+                    <com.litho.cairn.ui.common.CairnBlockRevealTextView
+                        android:id="@+id/tvStatCompleted"
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:orientation="vertical">
+                        android:ellipsize="end"
+                        android:fontFeatureSettings="tnum"
+                        android:importantForAccessibility="no"
+                        android:maxLines="1"
+                        android:text="0"
+                        android:textAppearance="?attr/textAppearanceHeadline5"
+                        android:textColor="@color/cairn_primary"
+                        app:autoSizeMaxTextSize="24sp"
+                        app:autoSizeMinTextSize="16sp"
+                        app:autoSizeStepGranularity="2sp"
+                        app:autoSizeTextType="uniform" />
 
-                        <com.litho.cairn.ui.common.CairnBlockRevealTextView
-                            android:id="@+id/tvStatAppOpens"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:ellipsize="end"
-                            android:fontFeatureSettings="tnum"
-                            android:maxLines="1"
-                            android:text="0"
-                            android:textAppearance="?attr/textAppearanceHeadline5"
-                            android:textColor="@color/cairn_primary"
-                            android:textStyle="bold" />
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="2dp"
-                            android:text="@string/stats_metric_opens"
-                            android:textAppearance="?attr/textAppearanceCaption"
-                            android:textColor="@color/cairn_text_secondary" />
-                    </LinearLayout>
-
-                    <LinearLayout
-                        android:layout_width="0dp"
+                    <TextView
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:orientation="vertical">
-
-                        <com.litho.cairn.ui.common.CairnBlockRevealTextView
-                            android:id="@+id/tvStatCompleted"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:ellipsize="end"
-                            android:fontFeatureSettings="tnum"
-                            android:maxLines="1"
-                            android:text="0"
-                            android:textAppearance="?attr/textAppearanceHeadline5"
-                            android:textColor="@color/cairn_primary"
-                            android:textStyle="bold" />
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="2dp"
-                            android:text="@string/stats_metric_completed"
-                            android:textAppearance="?attr/textAppearanceCaption"
-                            android:textColor="@color/cairn_text_secondary" />
-                    </LinearLayout>
+                        android:layout_marginTop="4dp"
+                        android:ellipsize="end"
+                        android:importantForAccessibility="no"
+                        android:maxLines="1"
+                        android:text="@string/stats_metric_completed"
+                        android:textAppearance="?attr/textAppearanceCaption"
+                        android:textColor="@color/cairn_text_secondary" />
                 </LinearLayout>
 
+                <View
+                    android:layout_width="1dp"
+                    android:layout_height="match_parent"
+                    android:layout_marginTop="4dp"
+                    android:layout_marginBottom="4dp"
+                    android:background="@color/cairn_divider" />
+
                 <LinearLayout
-                    android:layout_width="match_parent"
+                    android:id="@+id/colStatUnique"
+                    android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="16dp"
-                    android:orientation="horizontal">
+                    android:layout_weight="1"
+                    android:orientation="vertical"
+                    android:paddingStart="12dp"
+                    android:paddingEnd="12dp">
 
-                    <LinearLayout
-                        android:layout_width="0dp"
+                    <com.litho.cairn.ui.common.CairnBlockRevealTextView
+                        android:id="@+id/tvStatUniqueTracks"
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:orientation="vertical">
+                        android:ellipsize="end"
+                        android:fontFeatureSettings="tnum"
+                        android:importantForAccessibility="no"
+                        android:maxLines="1"
+                        android:text="0"
+                        android:textAppearance="?attr/textAppearanceHeadline5"
+                        android:textColor="@color/cairn_text_primary"
+                        app:autoSizeMaxTextSize="24sp"
+                        app:autoSizeMinTextSize="16sp"
+                        app:autoSizeStepGranularity="2sp"
+                        app:autoSizeTextType="uniform" />
 
-                        <com.litho.cairn.ui.common.CairnBlockRevealTextView
-                            android:id="@+id/tvStatDuration"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:ellipsize="end"
-                            android:fontFeatureSettings="tnum"
-                            android:maxLines="1"
-                            android:text="0 分钟"
-                            android:textAppearance="?attr/textAppearanceSubtitle1"
-                            android:textColor="@color/cairn_text_primary"
-                            android:textStyle="bold" />
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="2dp"
-                            android:text="@string/stats_metric_duration"
-                            android:textAppearance="?attr/textAppearanceCaption"
-                            android:textColor="@color/cairn_text_secondary" />
-                    </LinearLayout>
-
-                    <LinearLayout
-                        android:layout_width="0dp"
+                    <TextView
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:orientation="vertical">
+                        android:layout_marginTop="4dp"
+                        android:ellipsize="end"
+                        android:importantForAccessibility="no"
+                        android:maxLines="1"
+                        android:text="@string/stats_metric_unique"
+                        android:textAppearance="?attr/textAppearanceCaption"
+                        android:textColor="@color/cairn_text_secondary" />
+                </LinearLayout>
 
-                        <com.litho.cairn.ui.common.CairnBlockRevealTextView
-                            android:id="@+id/tvStatUniqueTracks"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:ellipsize="end"
-                            android:fontFeatureSettings="tnum"
-                            android:maxLines="1"
-                            android:text="0 首"
-                            android:textAppearance="?attr/textAppearanceSubtitle1"
-                            android:textColor="@color/cairn_text_primary"
-                            android:textStyle="bold" />
+                <View
+                    android:layout_width="1dp"
+                    android:layout_height="match_parent"
+                    android:layout_marginTop="4dp"
+                    android:layout_marginBottom="4dp"
+                    android:background="@color/cairn_divider" />
 
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="2dp"
-                            android:text="@string/stats_metric_unique"
-                            android:textAppearance="?attr/textAppearanceCaption"
-                            android:textColor="@color/cairn_text_secondary" />
-                    </LinearLayout>
+                <LinearLayout
+                    android:id="@+id/colStatOpens"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="vertical"
+                    android:paddingStart="12dp">
+
+                    <com.litho.cairn.ui.common.CairnBlockRevealTextView
+                        android:id="@+id/tvStatAppOpens"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:ellipsize="end"
+                        android:fontFeatureSettings="tnum"
+                        android:importantForAccessibility="no"
+                        android:maxLines="1"
+                        android:text="0"
+                        android:textAppearance="?attr/textAppearanceHeadline5"
+                        android:textColor="@color/cairn_text_primary"
+                        app:autoSizeMaxTextSize="24sp"
+                        app:autoSizeMinTextSize="16sp"
+                        app:autoSizeStepGranularity="2sp"
+                        app:autoSizeTextType="uniform" />
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:ellipsize="end"
+                        android:importantForAccessibility="no"
+                        android:maxLines="1"
+                        android:text="@string/stats_metric_opens"
+                        android:textAppearance="?attr/textAppearanceCaption"
+                        android:textColor="@color/cairn_text_secondary" />
                 </LinearLayout>
             </LinearLayout>
 
-            <View
-                android:layout_width="match_parent"
-                android:layout_height="1dp"
-                android:background="@color/cairn_divider" />
-
-            <TextView
-                android:id="@+id/tvTopTracksHeader"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:paddingHorizontal="16dp"
-                android:paddingTop="16dp"
-                android:paddingBottom="6dp"
-                android:text="@string/stats_top_tracks"
-                android:textAppearance="?attr/textAppearanceSubtitle2"
-                android:textColor="@color/cairn_primary"
-                android:visibility="gone" />
-
+            <!-- Top Tracks Section -->
             <LinearLayout
-                android:id="@+id/containerTopTracks"
+                android:id="@+id/sectionTopTracks"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:orientation="vertical" />
+                android:orientation="vertical"
+                android:paddingBottom="16dp"
+                android:visibility="gone">
 
-            <TextView
-                android:id="@+id/tvTopArtistsHeader"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:paddingHorizontal="16dp"
-                android:paddingTop="16dp"
-                android:paddingBottom="6dp"
-                android:text="@string/stats_top_artists"
-                android:textAppearance="?attr/textAppearanceSubtitle2"
-                android:textColor="@color/cairn_primary"
-                android:visibility="gone" />
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="1dp"
+                    android:layout_marginStart="16dp"
+                    android:layout_marginEnd="16dp"
+                    android:background="@color/cairn_divider" />
 
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:baselineAligned="true"
+                    android:orientation="horizontal"
+                    android:paddingStart="16dp"
+                    android:paddingTop="20dp"
+                    android:paddingEnd="16dp"
+                    android:paddingBottom="8dp">
+
+                    <TextView
+                        android:id="@+id/tvTopTracksHeader"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:ellipsize="end"
+                        android:maxLines="1"
+                        android:text="@string/stats_top_tracks"
+                        android:textAppearance="?attr/textAppearanceHeadline6"
+                        android:textColor="@color/cairn_text_primary" />
+
+                    <TextView
+                        android:id="@+id/tvTopTracksCount"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="12dp"
+                        android:fontFeatureSettings="tnum"
+                        android:letterSpacing="0.08"
+                        android:maxLines="1"
+                        android:textAppearance="?attr/textAppearanceCaption"
+                        android:textColor="@color/cairn_text_secondary" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/containerTopTracks"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical" />
+            </LinearLayout>
+
+            <!-- Top Artists Section -->
             <LinearLayout
-                android:id="@+id/containerTopArtists"
+                android:id="@+id/sectionTopArtists"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:orientation="vertical" />
+                android:orientation="vertical"
+                android:visibility="gone">
 
-            <TextView
-                android:id="@+id/tvStatsEmpty"
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="1dp"
+                    android:layout_marginStart="16dp"
+                    android:layout_marginEnd="16dp"
+                    android:background="@color/cairn_divider" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:baselineAligned="true"
+                    android:orientation="horizontal"
+                    android:paddingStart="16dp"
+                    android:paddingTop="20dp"
+                    android:paddingEnd="16dp"
+                    android:paddingBottom="8dp">
+
+                    <TextView
+                        android:id="@+id/tvTopArtistsHeader"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:ellipsize="end"
+                        android:maxLines="1"
+                        android:text="@string/stats_top_artists"
+                        android:textAppearance="?attr/textAppearanceHeadline6"
+                        android:textColor="@color/cairn_text_primary" />
+
+                    <TextView
+                        android:id="@+id/tvTopArtistsCount"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="12dp"
+                        android:fontFeatureSettings="tnum"
+                        android:letterSpacing="0.08"
+                        android:maxLines="1"
+                        android:textAppearance="?attr/textAppearanceCaption"
+                        android:textColor="@color/cairn_text_secondary" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/containerTopArtists"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical" />
+            </LinearLayout>
+
+            <!-- Empty Chronicle Plate -->
+            <LinearLayout
+                android:id="@+id/layoutStatsEmpty"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:gravity="center"
-                android:paddingHorizontal="24dp"
-                android:paddingVertical="40dp"
-                android:text="@string/stats_empty"
-                android:textAppearance="?attr/textAppearanceBody2"
-                android:textColor="@color/cairn_text_secondary"
-                android:visibility="gone" />
+                android:gravity="center_horizontal"
+                android:orientation="vertical"
+                android:paddingStart="24dp"
+                android:paddingTop="48dp"
+                android:paddingEnd="24dp"
+                android:paddingBottom="48dp"
+                android:visibility="gone">
+
+                <com.litho.cairn.ui.me.ListeningAlmanacEmptyView
+                    android:id="@+id/emptyArtwork"
+                    android:layout_width="64dp"
+                    android:layout_height="64dp" />
+
+                <TextView
+                    android:id="@+id/tvStatsEmptyTitle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="16dp"
+                    android:gravity="center"
+                    android:text="@string/stats_empty"
+                    android:textAppearance="?attr/textAppearanceSubtitle1"
+                    android:textColor="@color/cairn_text_primary" />
+
+                <TextView
+                    android:id="@+id/tvStatsEmptyHint"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:gravity="center"
+                    android:text="@string/stats_editorial_empty_hint"
+                    android:textAppearance="?attr/textAppearanceCaption"
+                    android:textColor="@color/cairn_text_secondary" />
+            </LinearLayout>
+
+            <!-- Editorial Colophon Footer -->
+            <LinearLayout
+                android:id="@+id/layoutStatsColophon"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:paddingTop="16dp"
+                android:visibility="gone">
+
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="1dp"
+                    android:layout_marginStart="16dp"
+                    android:layout_marginEnd="16dp"
+                    android:background="@color/cairn_divider" />
+
+                <TextView
+                    android:id="@+id/tvStatsColophon"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:fontFeatureSettings="tnum"
+                    android:gravity="center_horizontal"
+                    android:letterSpacing="0.04"
+                    android:paddingStart="16dp"
+                    android:paddingTop="16dp"
+                    android:paddingEnd="16dp"
+                    android:textAppearance="?attr/textAppearanceCaption"
+                    android:textColor="@color/cairn_text_secondary" />
+            </LinearLayout>
         </LinearLayout>
     </androidx.core.widget.NestedScrollView>
 </LinearLayout>

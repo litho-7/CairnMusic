@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="stats_editorial_since_days">始于 %1$s · 第 %2$d 天</string>
+    <string name="stats_editorial_since_only">始于 %1$s</string>
+    <string name="stats_editorial_rank_count">TOP %1$d</string>
+    <string name="stats_editorial_empty_hint">听完的歌曲与常听歌手将按播放频次记录于此</string>
+    <string name="stats_editorial_colophon_updated">最近记录 · %1$s</string>
+    <string name="stats_editorial_cd_completed">播完歌曲 %1$d 次</string>
+    <string name="stats_editorial_cd_unique">听过歌曲 %1$d 首</string>
+    <string name="stats_editorial_cd_opens">打开应用 %1$d 次</string>
+    <string name="stats_editorial_rank_complete">完播 %1$d 次</string>
+    <string name="stats_editorial_rank_play">播放 %1$d 次</string>
+    <string name="stats_editorial_artist_tracks">%1$d 首</string>
+    <string name="stats_editorial_unknown_artist">未知艺术家</string>
+    <string name="stats_editorial_reset_done">已重置听歌统计</string>
+</resources>

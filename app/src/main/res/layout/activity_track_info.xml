@@ -37,25 +37,74 @@
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:clipChildren="false"
+            android:clipToPadding="false"
             android:orientation="vertical"
-            android:paddingBottom="24dp">
+            android:paddingBottom="32dp">
 
-            <!-- Overview Header -->
+            <!-- Liner-Notes Masthead -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:baselineAligned="true"
+                android:orientation="horizontal"
+                android:paddingStart="16dp"
+                android:paddingTop="16dp"
+                android:paddingEnd="16dp">
+
+                <TextView
+                    android:id="@+id/tvLinerSourceKicker"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:ellipsize="end"
+                    android:fontFamily="sans-serif-medium"
+                    android:letterSpacing="0.06"
+                    android:maxLines="1"
+                    android:textAppearance="?attr/textAppearanceCaption"
+                    android:textColor="@color/cairn_secondary_text" />
+
+                <TextView
+                    android:id="@+id/tvLinerDuration"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="12dp"
+                    android:fontFeatureSettings="tnum"
+                    android:letterSpacing="0.06"
+                    android:maxLines="1"
+                    android:textAppearance="?attr/textAppearanceCaption"
+                    android:textColor="@color/cairn_text_secondary" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:clipChildren="false"
+                android:clipToPadding="false"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
-                android:padding="16dp">
+                android:paddingStart="16dp"
+                android:paddingTop="12dp"
+                android:paddingEnd="16dp"
+                android:paddingBottom="16dp">
 
-                <com.google.android.material.imageview.ShapeableImageView
-                    android:id="@+id/infoCover"
-                    android:layout_width="56dp"
-                    android:layout_height="56dp"
-                    android:contentDescription="@null"
-                    android:scaleType="centerCrop"
-                    android:src="@drawable/ic_album_placeholder"
-                    app:shapeAppearanceOverlay="@style/ShapeAppearanceOverlay.Cairn.CoverSmall" />
+                <com.google.android.material.card.MaterialCardView
+                    android:id="@+id/cardInfoCover"
+                    android:layout_width="96dp"
+                    android:layout_height="96dp"
+                    app:cardCornerRadius="4dp"
+                    app:cardElevation="2dp"
+                    app:strokeWidth="0dp">
+
+                    <com.google.android.material.imageview.ShapeableImageView
+                        android:id="@+id/infoCover"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:contentDescription="@null"
+                        android:scaleType="centerCrop"
+                        android:src="@drawable/ic_album_placeholder"
+                        app:shapeAppearanceOverlay="@style/ShapeAppearanceOverlay.Cairn.CoverSmall" />
+                </com.google.android.material.card.MaterialCardView>
 
                 <LinearLayout
                     android:layout_width="0dp"
@@ -69,84 +118,392 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:ellipsize="end"
-                        android:maxLines="1"
-                        android:textAppearance="?attr/textAppearanceSubtitle1"
+                        android:letterSpacing="-0.01"
+                        android:lineSpacingMultiplier="1.08"
+                        android:maxLines="2"
+                        android:textAppearance="?attr/textAppearanceHeadline5"
                         android:textColor="@color/cairn_text_primary" />
 
                     <TextView
                         android:id="@+id/infoHeaderArtist"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="2dp"
+                        android:layout_marginTop="4dp"
                         android:ellipsize="end"
                         android:maxLines="1"
                         android:textAppearance="?attr/textAppearanceBody2"
                         android:textColor="@color/cairn_text_secondary" />
 
                     <TextView
-                        android:id="@+id/infoHeaderMeta"
+                        android:id="@+id/infoHeaderAlbum"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="2dp"
+                        android:layout_marginTop="4dp"
                         android:ellipsize="end"
                         android:maxLines="1"
                         android:textAppearance="?attr/textAppearanceCaption"
-                        android:textColor="@color/cairn_text_secondary" />
+                        android:textColor="@color/cairn_text_secondary"
+                        android:visibility="gone" />
                 </LinearLayout>
             </LinearLayout>
 
+            <!-- Signature Double-Rule -->
             <View
+                android:id="@+id/ruleHeaderThick"
+                android:layout_width="match_parent"
+                android:layout_height="2dp"
+                android:layout_marginStart="16dp"
+                android:layout_marginEnd="16dp"
+                android:background="@color/cairn_primary" />
+
+            <View
+                android:id="@+id/ruleHeaderThin"
                 android:layout_width="match_parent"
                 android:layout_height="1dp"
-                android:background="@color/cairn_divider" />
+                android:layout_marginStart="16dp"
+                android:layout_marginTop="4dp"
+                android:layout_marginEnd="16dp"
+                android:background="@color/cairn_primary" />
 
-            <!-- Section 1: Listening Stats -->
+            <!-- Inline Tabular Audio-Format Strip -->
             <LinearLayout
+                android:id="@+id/stripAudioSummary"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:orientation="vertical"
+                android:background="?attr/selectableItemBackground"
+                android:baselineAligned="true"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center_vertical"
+                android:minHeight="48dp"
+                android:orientation="horizontal"
+                android:paddingStart="16dp"
                 android:paddingTop="12dp"
-                android:paddingBottom="8dp">
+                android:paddingEnd="16dp"
+                android:paddingBottom="12dp"
+                android:visibility="gone">
 
                 <TextView
-                    android:id="@+id/headerListeningStats"
-                    android:layout_width="match_parent"
+                    android:id="@+id/tvAudioFormatSpec"
+                    android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:paddingHorizontal="16dp"
-                    android:paddingBottom="4dp"
-                    android:text="听歌记录"
-                    android:textAppearance="?attr/textAppearanceSubtitle2"
-                    android:textColor="@color/cairn_primary" />
+                    android:layout_weight="1"
+                    android:ellipsize="end"
+                    android:fontFamily="sans-serif-medium"
+                    android:fontFeatureSettings="tnum"
+                    android:letterSpacing="0.06"
+                    android:maxLines="1"
+                    android:textAppearance="?attr/textAppearanceCaption"
+                    android:textColor="@color/cairn_text_primary" />
 
-                <LinearLayout
-                    android:id="@+id/containerStatsRows"
-                    android:layout_width="match_parent"
+                <TextView
+                    android:id="@+id/tvAudioFormatTag"
+                    android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:orientation="vertical" />
+                    android:layout_marginStart="12dp"
+                    android:fontFeatureSettings="tnum"
+                    android:letterSpacing="0.04"
+                    android:maxLines="1"
+                    android:textAppearance="?attr/textAppearanceCaption"
+                    android:textColor="@color/cairn_secondary_text" />
             </LinearLayout>
 
             <View
+                android:id="@+id/dividerAudioSummary"
                 android:layout_width="match_parent"
                 android:layout_height="1dp"
-                android:background="@color/cairn_divider" />
+                android:layout_marginStart="16dp"
+                android:layout_marginEnd="16dp"
+                android:background="@color/cairn_divider"
+                android:visibility="gone" />
 
-            <!-- Section 2: Basic Information -->
+            <!-- Section 01: Listening Record Ledger -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:baselineAligned="true"
+                android:orientation="horizontal"
+                android:paddingStart="16dp"
+                android:paddingTop="20dp"
+                android:paddingEnd="16dp"
+                android:paddingBottom="12dp">
+
+                <TextView
+                    android:id="@+id/headerListeningStats"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:fontFamily="sans-serif-medium"
+                    android:text="@string/track_info_section_listening"
+                    android:textAppearance="?attr/textAppearanceSubtitle1"
+                    android:textColor="@color/cairn_text_primary" />
+
+                <TextView
+                    android:id="@+id/indexListeningStats"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:fontFeatureSettings="tnum"
+                    android:letterSpacing="0.12"
+                    android:text="01"
+                    android:textAppearance="?attr/textAppearanceCaption"
+                    android:textColor="@color/cairn_secondary_text" />
+            </LinearLayout>
+
+            <com.google.android.material.card.MaterialCardView
+                android:id="@+id/cardListeningLedger"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="16dp"
+                android:layout_marginEnd="16dp"
+                app:cardCornerRadius="4dp"
+                app:cardElevation="2dp"
+                app:strokeWidth="0dp">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical">
+
+                    <LinearLayout
+                        android:id="@+id/rowListeningHero"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:background="?attr/selectableItemBackground"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:minHeight="72dp"
+                        android:orientation="vertical"
+                        android:paddingStart="16dp"
+                        android:paddingTop="16dp"
+                        android:paddingEnd="16dp"
+                        android:paddingBottom="16dp">
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:baselineAligned="true"
+                            android:orientation="horizontal">
+
+                            <TextView
+                                android:id="@+id/tvPlayCountNumber"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:fontFeatureSettings="tnum"
+                                android:includeFontPadding="false"
+                                android:text="0"
+                                android:textAppearance="?attr/textAppearanceHeadline4"
+                                android:textColor="@color/cairn_primary" />
+
+                            <TextView
+                                android:id="@+id/tvPlayCountUnit"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginStart="8dp"
+                                android:text="@string/track_info_plays_unit"
+                                android:textAppearance="?attr/textAppearanceBody2"
+                                android:textColor="@color/cairn_text_secondary" />
+                        </LinearLayout>
+
+                        <TextView
+                            android:id="@+id/tvPlayCountPoetic"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="4dp"
+                            android:fontFeatureSettings="tnum"
+                            android:text="@string/track_info_no_plays_yet"
+                            android:textAppearance="?attr/textAppearanceBody2"
+                            android:textColor="@color/cairn_text_secondary" />
+                    </LinearLayout>
+
+                    <View
+                        android:id="@+id/dividerLedgerTop"
+                        android:layout_width="match_parent"
+                        android:layout_height="1dp"
+                        android:layout_marginStart="16dp"
+                        android:layout_marginEnd="16dp"
+                        android:background="@color/cairn_divider" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:baselineAligned="false"
+                        android:orientation="horizontal">
+
+                        <LinearLayout
+                            android:id="@+id/cellFirstListen"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:background="?attr/selectableItemBackground"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:minHeight="56dp"
+                            android:orientation="vertical"
+                            android:paddingStart="16dp"
+                            android:paddingTop="12dp"
+                            android:paddingEnd="12dp"
+                            android:paddingBottom="12dp">
+
+                            <TextView
+                                android:id="@+id/tvFirstListenLabel"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:text="@string/stats_first_listen"
+                                android:textAppearance="?attr/textAppearanceCaption"
+                                android:textColor="@color/cairn_text_secondary" />
+
+                            <TextView
+                                android:id="@+id/tvFirstListenValue"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="4dp"
+                                android:ellipsize="end"
+                                android:fontFeatureSettings="tnum"
+                                android:maxLines="2"
+                                android:text="@string/stats_first_listen_unknown"
+                                android:textAppearance="?attr/textAppearanceBody2"
+                                android:textColor="@color/cairn_text_primary" />
+                        </LinearLayout>
+
+                        <View
+                            android:id="@+id/dividerLedgerVertical"
+                            android:layout_width="1dp"
+                            android:layout_height="match_parent"
+                            android:layout_marginTop="12dp"
+                            android:layout_marginBottom="12dp"
+                            android:background="@color/cairn_divider" />
+
+                        <LinearLayout
+                            android:id="@+id/cellLastPlayed"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:background="?attr/selectableItemBackground"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:minHeight="56dp"
+                            android:orientation="vertical"
+                            android:paddingStart="12dp"
+                            android:paddingTop="12dp"
+                            android:paddingEnd="16dp"
+                            android:paddingBottom="12dp">
+
+                            <TextView
+                                android:id="@+id/tvLastPlayedLabel"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:text="@string/track_info_last_played"
+                                android:textAppearance="?attr/textAppearanceCaption"
+                                android:textColor="@color/cairn_text_secondary" />
+
+                            <TextView
+                                android:id="@+id/tvLastPlayedValue"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="4dp"
+                                android:ellipsize="end"
+                                android:fontFeatureSettings="tnum"
+                                android:maxLines="2"
+                                android:text="@string/track_info_no_play_record"
+                                android:textAppearance="?attr/textAppearanceBody2"
+                                android:textColor="@color/cairn_text_primary" />
+                        </LinearLayout>
+                    </LinearLayout>
+
+                    <View
+                        android:id="@+id/dividerLedgerBottom"
+                        android:layout_width="match_parent"
+                        android:layout_height="1dp"
+                        android:layout_marginStart="16dp"
+                        android:layout_marginEnd="16dp"
+                        android:background="@color/cairn_divider" />
+
+                    <LinearLayout
+                        android:id="@+id/rowTimeSlot"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:background="?attr/selectableItemBackground"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center_vertical"
+                        android:minHeight="48dp"
+                        android:orientation="horizontal"
+                        android:paddingStart="16dp"
+                        android:paddingTop="12dp"
+                        android:paddingEnd="16dp"
+                        android:paddingBottom="12dp">
+
+                        <TextView
+                            android:id="@+id/tvTimeSlotLabel"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="@string/track_info_time_slot"
+                            android:textAppearance="?attr/textAppearanceCaption"
+                            android:textColor="@color/cairn_text_secondary" />
+
+                        <TextView
+                            android:id="@+id/tvTimeSlotValue"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="12dp"
+                            android:layout_weight="1"
+                            android:ellipsize="end"
+                            android:fontFeatureSettings="tnum"
+                            android:gravity="end"
+                            android:maxLines="1"
+                            android:text="@string/track_info_no_time_slot"
+                            android:textAppearance="?attr/textAppearanceBody2"
+                            android:textColor="@color/cairn_text_primary" />
+                    </LinearLayout>
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+
+            <!-- Section 02: Basic Information -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
-                android:paddingTop="12dp"
-                android:paddingBottom="8dp">
+                android:paddingTop="24dp">
 
-                <TextView
-                    android:id="@+id/headerBasicInfo"
+                <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:paddingHorizontal="16dp"
-                    android:paddingBottom="4dp"
-                    android:text="基本信息"
-                    android:textAppearance="?attr/textAppearanceSubtitle2"
-                    android:textColor="@color/cairn_primary" />
+                    android:baselineAligned="true"
+                    android:orientation="horizontal"
+                    android:paddingStart="16dp"
+                    android:paddingEnd="16dp"
+                    android:paddingBottom="8dp">
+
+                    <TextView
+                        android:id="@+id/headerBasicInfo"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:fontFamily="sans-serif-medium"
+                        android:text="@string/track_info_section_basic"
+                        android:textAppearance="?attr/textAppearanceSubtitle1"
+                        android:textColor="@color/cairn_text_primary" />
+
+                    <TextView
+                        android:id="@+id/indexBasicInfo"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="8dp"
+                        android:fontFeatureSettings="tnum"
+                        android:letterSpacing="0.12"
+                        android:text="02"
+                        android:textAppearance="?attr/textAppearanceCaption"
+                        android:textColor="@color/cairn_secondary_text" />
+                </LinearLayout>
+
+                <View
+                    android:id="@+id/ruleBasicTop"
+                    android:layout_width="match_parent"
+                    android:layout_height="1dp"
+                    android:layout_marginStart="16dp"
+                    android:layout_marginEnd="16dp"
+                    android:background="@color/cairn_divider" />
 
                 <LinearLayout
                     android:id="@+id/containerBasicRows"
@@ -155,68 +512,137 @@
                     android:orientation="vertical" />
             </LinearLayout>
 
-            <!-- Section 3: Audio Specs -->
+            <!-- Section 03: Audio Specs -->
             <LinearLayout
                 android:id="@+id/cardAudioSpecs"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:orientation="vertical">
+                android:orientation="vertical"
+                android:paddingTop="20dp">
 
-                <View
-                    android:layout_width="match_parent"
-                    android:layout_height="1dp"
-                    android:background="@color/cairn_divider" />
-
-                <TextView
-                    android:id="@+id/headerAudioSpecs"
+                <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:paddingHorizontal="16dp"
-                    android:paddingTop="12dp"
-                    android:paddingBottom="4dp"
-                    android:text="音频规格"
-                    android:textAppearance="?attr/textAppearanceSubtitle2"
-                    android:textColor="@color/cairn_primary" />
+                    android:baselineAligned="true"
+                    android:orientation="horizontal"
+                    android:paddingStart="16dp"
+                    android:paddingEnd="16dp"
+                    android:paddingBottom="8dp">
+
+                    <TextView
+                        android:id="@+id/headerAudioSpecs"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:fontFamily="sans-serif-medium"
+                        android:text="@string/track_info_section_audio"
+                        android:textAppearance="?attr/textAppearanceSubtitle1"
+                        android:textColor="@color/cairn_text_primary" />
+
+                    <TextView
+                        android:id="@+id/indexAudioSpecs"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="8dp"
+                        android:fontFeatureSettings="tnum"
+                        android:letterSpacing="0.12"
+                        android:text="03"
+                        android:textAppearance="?attr/textAppearanceCaption"
+                        android:textColor="@color/cairn_secondary_text" />
+                </LinearLayout>
+
+                <View
+                    android:id="@+id/ruleAudioTop"
+                    android:layout_width="match_parent"
+                    android:layout_height="1dp"
+                    android:layout_marginStart="16dp"
+                    android:layout_marginEnd="16dp"
+                    android:background="@color/cairn_divider" />
 
                 <LinearLayout
                     android:id="@+id/containerAudioRows"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:orientation="vertical"
-                    android:paddingBottom="8dp" />
+                    android:orientation="vertical" />
             </LinearLayout>
 
-            <!-- Section 4: File & Pairing (Local Tracks) -->
+            <!-- Section 04: File & Pairing -->
             <LinearLayout
                 android:id="@+id/cardFileInfo"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
+                android:paddingTop="20dp"
                 android:visibility="gone">
 
-                <View
-                    android:layout_width="match_parent"
-                    android:layout_height="1dp"
-                    android:background="@color/cairn_divider" />
-
-                <TextView
-                    android:id="@+id/headerFileInfo"
+                <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:paddingHorizontal="16dp"
-                    android:paddingTop="12dp"
-                    android:paddingBottom="4dp"
-                    android:text="文件与配对"
-                    android:textAppearance="?attr/textAppearanceSubtitle2"
-                    android:textColor="@color/cairn_primary" />
+                    android:baselineAligned="true"
+                    android:orientation="horizontal"
+                    android:paddingStart="16dp"
+                    android:paddingEnd="16dp"
+                    android:paddingBottom="8dp">
+
+                    <TextView
+                        android:id="@+id/headerFileInfo"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:fontFamily="sans-serif-medium"
+                        android:text="@string/track_info_section_file"
+                        android:textAppearance="?attr/textAppearanceSubtitle1"
+                        android:textColor="@color/cairn_text_primary" />
+
+                    <TextView
+                        android:id="@+id/indexFileInfo"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="8dp"
+                        android:fontFeatureSettings="tnum"
+                        android:letterSpacing="0.12"
+                        android:text="04"
+                        android:textAppearance="?attr/textAppearanceCaption"
+                        android:textColor="@color/cairn_secondary_text" />
+                </LinearLayout>
+
+                <View
+                    android:id="@+id/ruleFileTop"
+                    android:layout_width="match_parent"
+                    android:layout_height="1dp"
+                    android:layout_marginStart="16dp"
+                    android:layout_marginEnd="16dp"
+                    android:background="@color/cairn_divider" />
 
                 <LinearLayout
                     android:id="@+id/containerFileRows"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:orientation="vertical"
-                    android:paddingBottom="8dp" />
+                    android:orientation="vertical" />
             </LinearLayout>
+
+            <!-- Colophon Footer -->
+            <View
+                android:id="@+id/ruleColophon"
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:layout_marginStart="16dp"
+                android:layout_marginTop="16dp"
+                android:layout_marginEnd="16dp"
+                android:background="@color/cairn_divider" />
+
+            <TextView
+                android:id="@+id/tvLinerColophon"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:letterSpacing="0.06"
+                android:paddingStart="16dp"
+                android:paddingTop="16dp"
+                android:paddingEnd="16dp"
+                android:text="@string/track_info_colophon_hint"
+                android:textAppearance="?attr/textAppearanceCaption"
+                android:textColor="@color/cairn_text_secondary" />
         </LinearLayout>
     </androidx.core.widget.NestedScrollView>
 </LinearLayout>

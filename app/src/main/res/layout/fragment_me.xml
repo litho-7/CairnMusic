@@ -11,7 +11,7 @@
         android:layout_height="wrap_content"
         android:orientation="vertical">
 
-        <!-- Flat MD2 Listening Stats Summary Strip -->
+        <!-- Unified Listening Stats Editorial Block -->
         <LinearLayout
             android:id="@+id/cardListeningStats"
             android:layout_width="match_parent"
@@ -20,132 +20,244 @@
             android:clickable="true"
             android:contentDescription="@string/stats_title"
             android:focusable="true"
-            android:gravity="center_vertical"
-            android:minHeight="68dp"
-            android:orientation="horizontal"
+            android:orientation="vertical"
             android:paddingStart="16dp"
-            android:paddingTop="14dp"
-            android:paddingEnd="12dp"
-            android:paddingBottom="14dp">
+            android:paddingTop="20dp"
+            android:paddingEnd="16dp"
+            android:paddingBottom="16dp">
 
+            <!-- Masthead Title Row above Double-Rule -->
             <LinearLayout
-                android:layout_width="0dp"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:orientation="vertical">
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingBottom="12dp">
 
                 <TextView
-                    android:id="@+id/tvMeStatOpens"
-                    android:layout_width="wrap_content"
+                    android:id="@+id/textMeMastheadTitle"
+                    android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:fontFeatureSettings="tnum"
-                    android:text="0"
-                    android:textAppearance="?attr/textAppearanceSubtitle1"
-                    android:textColor="@color/cairn_primary"
-                    android:textStyle="bold" />
+                    android:layout_weight="1"
+                    android:ellipsize="end"
+                    android:importantForAccessibility="no"
+                    android:maxLines="1"
+                    android:text="@string/stats_title"
+                    android:textAppearance="?attr/textAppearanceHeadline4"
+                    android:textColor="@color/cairn_text_primary" />
 
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="2dp"
-                    android:text="@string/stats_short_opens"
-                    android:textAppearance="?attr/textAppearanceCaption"
-                    android:textColor="@color/cairn_text_secondary" />
+                <ImageView
+                    android:id="@+id/ivStatsChevron"
+                    android:layout_width="24dp"
+                    android:layout_height="24dp"
+                    android:layout_marginStart="8dp"
+                    android:contentDescription="@null"
+                    android:importantForAccessibility="no"
+                    android:src="@drawable/ic_chevron_right"
+                    app:tint="@color/cairn_text_secondary" />
             </LinearLayout>
 
+            <!-- Cairn Editorial Double-Rule -->
+            <View
+                android:id="@+id/statsRuleThick"
+                android:layout_width="match_parent"
+                android:layout_height="2dp"
+                android:background="@color/cairn_primary" />
+
+            <View
+                android:id="@+id/statsRuleThin"
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:layout_marginTop="4dp"
+                android:background="@color/cairn_primary" />
+
+            <!-- Editorial Listening Stats Ledger Strip -->
             <LinearLayout
-                android:layout_width="0dp"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:orientation="vertical">
+                android:gravity="center_vertical"
+                android:minHeight="64dp"
+                android:orientation="horizontal"
+                android:paddingTop="16dp">
 
-                <TextView
-                    android:id="@+id/tvMeStatCompleted"
-                    android:layout_width="wrap_content"
+                <LinearLayout
+                    android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:fontFeatureSettings="tnum"
-                    android:text="0"
-                    android:textAppearance="?attr/textAppearanceSubtitle1"
-                    android:textColor="@color/cairn_primary"
-                    android:textStyle="bold" />
+                    android:layout_weight="1"
+                    android:orientation="vertical"
+                    android:paddingEnd="12dp">
 
-                <TextView
-                    android:layout_width="wrap_content"
+                    <TextView
+                        android:id="@+id/tvMeStatOpens"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:ellipsize="end"
+                        android:fontFeatureSettings="tnum"
+                        android:maxLines="1"
+                        android:text="0"
+                        android:textAppearance="?attr/textAppearanceHeadline5"
+                        android:textColor="@color/cairn_primary"
+                        app:autoSizeMaxTextSize="24sp"
+                        app:autoSizeMinTextSize="16sp"
+                        app:autoSizeStepGranularity="2sp"
+                        app:autoSizeTextType="uniform" />
+
+                    <TextView
+                        android:id="@+id/tvMeStatOpensLabel"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:ellipsize="end"
+                        android:letterSpacing="0.06"
+                        android:maxLines="1"
+                        android:text="@string/stats_short_opens"
+                        android:textAppearance="?attr/textAppearanceCaption"
+                        android:textColor="@color/cairn_text_secondary" />
+                </LinearLayout>
+
+                <View
+                    android:id="@+id/dividerStat1"
+                    android:layout_width="1dp"
+                    android:layout_height="32dp"
+                    android:layout_gravity="center_vertical"
+                    android:background="@color/cairn_divider" />
+
+                <LinearLayout
+                    android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="2dp"
-                    android:text="@string/stats_short_completed"
-                    android:textAppearance="?attr/textAppearanceCaption"
-                    android:textColor="@color/cairn_text_secondary" />
+                    android:layout_weight="1"
+                    android:orientation="vertical"
+                    android:paddingStart="12dp"
+                    android:paddingEnd="12dp">
+
+                    <TextView
+                        android:id="@+id/tvMeStatCompleted"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:ellipsize="end"
+                        android:fontFeatureSettings="tnum"
+                        android:maxLines="1"
+                        android:text="0"
+                        android:textAppearance="?attr/textAppearanceHeadline5"
+                        android:textColor="@color/cairn_primary"
+                        app:autoSizeMaxTextSize="24sp"
+                        app:autoSizeMinTextSize="16sp"
+                        app:autoSizeStepGranularity="2sp"
+                        app:autoSizeTextType="uniform" />
+
+                    <TextView
+                        android:id="@+id/tvMeStatCompletedLabel"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:ellipsize="end"
+                        android:letterSpacing="0.06"
+                        android:maxLines="1"
+                        android:text="@string/stats_short_completed"
+                        android:textAppearance="?attr/textAppearanceCaption"
+                        android:textColor="@color/cairn_text_secondary" />
+                </LinearLayout>
+
+                <View
+                    android:id="@+id/dividerStat2"
+                    android:layout_width="1dp"
+                    android:layout_height="32dp"
+                    android:layout_gravity="center_vertical"
+                    android:background="@color/cairn_divider" />
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="vertical"
+                    android:paddingStart="12dp">
+
+                    <TextView
+                        android:id="@+id/tvMeStatDuration"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:ellipsize="end"
+                        android:fontFeatureSettings="tnum"
+                        android:maxLines="1"
+                        android:text="0m"
+                        android:textAppearance="?attr/textAppearanceHeadline5"
+                        android:textColor="@color/cairn_text_primary"
+                        app:autoSizeMaxTextSize="24sp"
+                        app:autoSizeMinTextSize="16sp"
+                        app:autoSizeStepGranularity="2sp"
+                        app:autoSizeTextType="uniform" />
+
+                    <TextView
+                        android:id="@+id/tvMeStatDurationLabel"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:ellipsize="end"
+                        android:letterSpacing="0.06"
+                        android:maxLines="1"
+                        android:text="@string/stats_short_duration"
+                        android:textAppearance="?attr/textAppearanceCaption"
+                        android:textColor="@color/cairn_text_secondary" />
+                </LinearLayout>
             </LinearLayout>
-
-            <LinearLayout
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:orientation="vertical">
-
-                <TextView
-                    android:id="@+id/tvMeStatDuration"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:fontFeatureSettings="tnum"
-                    android:text="0m"
-                    android:textAppearance="?attr/textAppearanceSubtitle1"
-                    android:textColor="@color/cairn_text_primary"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="2dp"
-                    android:text="@string/stats_short_duration"
-                    android:textAppearance="?attr/textAppearanceCaption"
-                    android:textColor="@color/cairn_text_secondary" />
-            </LinearLayout>
-
-            <ImageView
-                android:layout_width="24dp"
-                android:layout_height="24dp"
-                android:contentDescription="@null"
-                android:importantForAccessibility="no"
-                android:src="@drawable/ic_chevron_right"
-                app:tint="@color/cairn_text_secondary" />
         </LinearLayout>
 
         <View
+            android:id="@+id/dividerStatsBottom"
             android:layout_width="match_parent"
             android:layout_height="1dp"
+            android:layout_marginStart="16dp"
+            android:layout_marginEnd="16dp"
             android:background="@color/cairn_divider" />
 
-        <!-- Section Header: Playlist count + Import / Create actions -->
+        <!-- Section Header: Playlists title + tabular count + Import / Create actions -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
             android:gravity="center_vertical"
+            android:minHeight="56dp"
             android:orientation="horizontal"
             android:paddingStart="16dp"
-            android:paddingTop="8dp"
-            android:paddingEnd="4dp"
-            android:paddingBottom="4dp">
+            android:paddingEnd="4dp">
 
-            <TextView
-                android:id="@+id/textPlaylistsHeader"
+            <LinearLayout
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
+                android:layout_marginEnd="8dp"
                 android:layout_weight="1"
-                android:text="@string/me_playlists"
-                android:textAppearance="?attr/textAppearanceSubtitle2"
-                android:textColor="@color/cairn_text_secondary" />
+                android:baselineAligned="true"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/textPlaylistsHeader"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:text="@string/me_playlists"
+                    android:textAppearance="?attr/textAppearanceHeadline6"
+                    android:textColor="@color/cairn_text_primary" />
+
+                <TextView
+                    android:id="@+id/textPlaylistsCount"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:fontFeatureSettings="tnum"
+                    android:importantForAccessibility="no"
+                    android:letterSpacing="0.06"
+                    android:maxLines="1"
+                    android:textAppearance="?attr/textAppearanceCaption"
+                    android:textColor="@color/cairn_text_secondary"
+                    android:visibility="gone" />
+            </LinearLayout>
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnImportOnlinePlaylist"
-                style="@style/Widget.MaterialComponents.Button.TextButton"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:minWidth="0dp"
-                android:paddingHorizontal="12dp"
+                style="@style/HomeTextButton"
+                android:contentDescription="导入平台歌单"
                 android:text="导入"
-                android:textColor="@color/cairn_secondary_text"
                 android:visibility="gone" />
 
             <ImageButton
@@ -155,21 +267,25 @@
                 android:background="@drawable/ripple_circle_bounded"
                 android:contentDescription="@string/action_create_playlist"
                 android:src="@drawable/ic_add"
-                app:tint="@color/cairn_text_secondary" />
+                app:tint="@color/cairn_secondary_text" />
         </LinearLayout>
 
         <androidx.recyclerview.widget.RecyclerView
             android:id="@+id/recyclerPlaylists"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:nestedScrollingEnabled="false" />
+            android:nestedScrollingEnabled="false"
+            android:overScrollMode="never" />
 
         <TextView
             android:id="@+id/emptyText"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:gravity="center"
-            android:paddingVertical="32dp"
+            android:paddingStart="16dp"
+            android:paddingTop="32dp"
+            android:paddingEnd="16dp"
+            android:paddingBottom="32dp"
             android:text="@string/empty_playlists"
             android:textAppearance="?attr/textAppearanceBody2"
             android:textColor="@color/cairn_text_secondary"
@@ -182,12 +298,15 @@
             android:layout_weight="1" />
 
         <View
+            android:id="@+id/dividerSettings"
             android:layout_width="match_parent"
             android:layout_height="1dp"
+            android:layout_marginStart="16dp"
             android:layout_marginTop="8dp"
+            android:layout_marginEnd="16dp"
             android:background="@color/cairn_divider" />
 
-        <!-- Flat MD2 Settings Entry at the bottom of Me tab -->
+        <!-- Flat MD2 Settings Entry on strict 72dp text keyline -->
         <LinearLayout
             android:id="@+id/cardOpenSettings"
             android:layout_width="match_parent"
@@ -199,44 +318,56 @@
             android:gravity="center_vertical"
             android:minHeight="72dp"
             android:orientation="horizontal"
-            android:paddingHorizontal="16dp"
-            android:paddingVertical="12dp">
+            android:paddingStart="16dp"
+            android:paddingTop="12dp"
+            android:paddingEnd="16dp"
+            android:paddingBottom="12dp">
 
             <ImageView
+                android:id="@+id/ivSettingsIcon"
                 android:layout_width="24dp"
                 android:layout_height="24dp"
                 android:contentDescription="@null"
+                android:importantForAccessibility="no"
                 android:src="@drawable/ic_settings"
                 app:tint="@color/cairn_primary" />
 
             <LinearLayout
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="16dp"
+                android:layout_marginStart="32dp"
                 android:layout_weight="1"
                 android:orientation="vertical">
 
                 <TextView
+                    android:id="@+id/tvSettingsTitle"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:maxLines="1"
                     android:text="@string/me_settings"
                     android:textAppearance="?attr/textAppearanceSubtitle1"
                     android:textColor="@color/cairn_text_primary" />
 
                 <TextView
+                    android:id="@+id/tvSettingsSummary"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
+                    android:ellipsize="end"
+                    android:maxLines="1"
                     android:text="@string/me_settings_summary"
                     android:textAppearance="?attr/textAppearanceBody2"
                     android:textColor="@color/cairn_text_secondary" />
             </LinearLayout>
 
             <ImageView
+                android:id="@+id/ivSettingsChevron"
                 android:layout_width="24dp"
                 android:layout_height="24dp"
                 android:layout_marginStart="16dp"
                 android:contentDescription="@null"
+                android:importantForAccessibility="no"
                 android:src="@drawable/ic_chevron_right"
                 app:tint="@color/cairn_text_secondary" />
         </LinearLayout>

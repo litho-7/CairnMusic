@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="about_colophon_version">v%1$s</string>
+    <string name="about_colophon_edition_channel">%1$s · %2$s</string>
+    <string name="about_colophon_build">Build %1$d</string>
+    <string name="about_colophon_commit">Commit %1$s</string>
+    <string name="about_colophon_commit_unknown">Commit unknown</string>
+</resources>

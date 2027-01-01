@@ -22,11 +22,16 @@ import com.litho.cairn.ui.common.CairnMotion
 import com.litho.cairn.ui.common.enableSeamlessEdgeToEdge
 
 /**
- * Dedicated MD2 screen displaying Cairn version metadata, edition info, and build details.
+ * Editorial colophon and MD2 info screen displaying Cairn version metadata, edition info,
+ * support links, and runtime environment details.
  */
 class AboutActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityAboutBinding
+
+    private val themeListener = CairnTheme.Listener {
+        if (!isDestroyed) applyMastheadThemeColors()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -44,18 +49,80 @@ class AboutActivity : AppCompatActivity() {
         }
 
         binding.toolbar.setNavigationOnClickListener { finish() }
-        binding.imgAboutLogo.setTag(R.id.cairn_theme_skip, true)
-        binding.dividerAboutTop.setBackgroundColor(CairnTheme.color(this, R.color.cairn_divider))
-        CairnTypography.markRole(binding.textAboutAppName, CairnTypography.Role.SERIF_DISPLAY)
-        if (savedInstanceState == null) {
-            binding.textAboutAppName.holdHiddenForEntrance()
-        }
 
         val edition = if (BuildConfig.IS_FULL) "Full" else "Store"
-        val channelLabel = if (BuildConfig.VERSION_CHANNEL == "stable") "" else " · ${BuildConfig.VERSION_CHANNEL}"
-        binding.textAboutVersion.text = "版本 ${BuildConfig.VERSION_NAME} ($edition$channelLabel)"
+        bindColophonMasthead(edition, savedInstanceState == null)
+        applyMastheadThemeColors()
+        CairnTheme.addListener(themeListener)
 
         buildInfoRows(edition)
+    }
+
+    private fun bindColophonMasthead(edition: String, animateEntrance: Boolean) {
+        binding.textAboutEditionKicker.setText(
+            if (BuildConfig.IS_FULL) R.string.welcome_hero_edition_full else R.string.welcome_hero_edition_store
+        )
+        binding.textAboutVersion.text = getString(
+            R.string.about_colophon_version,
+            BuildConfig.BASE_VERSION_NAME
+        )
+        binding.textAboutEditionChannel.text = getString(
+            R.string.about_colophon_edition_channel,
+            edition,
+            BuildConfig.VERSION_CHANNEL
+        )
+        binding.textAboutBuildMeta.text = getString(
+            R.string.about_colophon_build,
+            BuildConfig.VERSION_CODE
+        )
+        binding.textAboutCommit.text = formatShortCommitLabel(BuildConfig.GIT_COMMIT)
+
+        CairnTypography.markRole(binding.textAboutEditionKicker, CairnTypography.Role.SANS_MEDIUM)
+        CairnTypography.markRole(binding.textAboutAppName, CairnTypography.Role.SERIF_DISPLAY)
+        CairnTypography.markRole(binding.textAboutVersion, CairnTypography.Role.SANS_MEDIUM)
+        CairnTypography.markRole(binding.textAboutEditionChannel, CairnTypography.Role.SANS_MEDIUM)
+        CairnTypography.markRole(binding.textAboutBuildMeta, CairnTypography.Role.SANS_REGULAR)
+        CairnTypography.markRole(binding.textAboutCommit, CairnTypography.Role.SANS_REGULAR)
+        ViewCompat.setAccessibilityHeading(binding.textAboutAppName, true)
+
+        if (animateEntrance) {
+            binding.textAboutAppName.holdHiddenForEntrance()
+            binding.aboutColophonMark.holdArcForEntrance()
+        } else {
+            binding.aboutColophonMark.showSettled()
+        }
+    }
+
+    private fun applyMastheadThemeColors() {
+        val primary = CairnTheme.color(this, R.color.cairn_primary)
+        val secondaryText = CairnTheme.color(this, R.color.cairn_secondary_text)
+        val textPrimary = CairnTheme.color(this, R.color.cairn_text_primary)
+        val textSecondary = CairnTheme.color(this, R.color.cairn_text_secondary)
+        val divider = CairnTheme.color(this, R.color.cairn_divider)
+
+        binding.aboutColophonMark.refreshThemeColors()
+        binding.textAboutEditionKicker.setTextColor(secondaryText)
+        binding.textAboutAppName.setTextColor(textPrimary)
+        binding.ruleAboutThick.setBackgroundColor(primary)
+        binding.ruleAboutThin.setBackgroundColor(primary)
+        binding.textAboutVersion.setTextColor(textPrimary)
+        binding.textAboutEditionChannel.setTextColor(secondaryText)
+        binding.textAboutBuildMeta.setTextColor(textSecondary)
+        binding.textAboutCommit.setTextColor(textSecondary)
+        binding.dividerAboutTop.setBackgroundColor(divider)
+    }
+
+    private fun formatShortCommitLabel(rawCommit: String): String {
+        val trimmed = rawCommit.trim()
+        if (trimmed.isEmpty() || trimmed.equals("unknown", ignoreCase = true)) {
+            return getString(R.string.about_colophon_commit_unknown)
+        }
+        val shortHash = if (trimmed.length > SHORT_COMMIT_LENGTH) {
+            trimmed.substring(0, SHORT_COMMIT_LENGTH)
+        } else {
+            trimmed
+        }
+        return getString(R.string.about_colophon_commit, shortHash)
     }
 
     override fun onEnterAnimationComplete() {
@@ -66,11 +133,25 @@ class AboutActivity : AppCompatActivity() {
         } else {
             title.cancelReveal()
         }
+        val mark = binding.aboutColophonMark
+        if (mark.getLocalVisibleRect(Rect())) {
+            mark.playHeldEntrance(startDelayMs = 40L)
+        } else {
+            mark.showSettled()
+        }
     }
 
     override fun onStop() {
         binding.textAboutAppName.cancelReveal()
+        binding.aboutColophonMark.cancelEntrance()
         super.onStop()
+    }
+
+    override fun onDestroy() {
+        CairnTheme.removeListener(themeListener)
+        binding.textAboutAppName.cancelReveal()
+        binding.aboutColophonMark.cancelEntrance()
+        super.onDestroy()
     }
 
     private fun buildInfoRows(edition: String) {
@@ -176,6 +257,7 @@ class AboutActivity : AppCompatActivity() {
     }
 
     companion object {
+        private const val SHORT_COMMIT_LENGTH = 7
         private const val GITHUB_URL = "https://github.com/litho-7/CairnMusic"
         private const val AFDIAN_URL = "https://ifdian.net/a/litho_7"
 
